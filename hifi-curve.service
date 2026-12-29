@@ -1,0 +1,22 @@
+[Unit]
+Description=Hi-Fi Curve stereo playback filters
+After=pipewire.service wireplumber.service
+Wants=pipewire.service wireplumber.service
+StartLimitIntervalSec=60
+StartLimitBurst=3
+
+[Service]
+Type=exec
+Environment=HIFI_CURVE_OPTIONS=balanced
+EnvironmentFile=-%E/hifi-curve/service.conf
+ExecStart=%h/.local/bin/hifi-curve run $HIFI_CURVE_OPTIONS
+Restart=on-failure
+RestartSec=3
+KillMode=mixed
+TimeoutStopSec=5
+UMask=0077
+NoNewPrivileges=true
+RestrictAddressFamilies=AF_UNIX
+
+[Install]
+WantedBy=default.target

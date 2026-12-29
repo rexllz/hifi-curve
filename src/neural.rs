@@ -1,0 +1,358 @@
+//! Stereo envelope prediction and residual synthesis at 48 kHz.
+//! This is synthesis, never a reconstruction guarantee.
+use realfft::{ComplexToReal, RealFftPlanner, RealToComplex, num_complex::Complex32 as C};
+use std::{array::from_fn, f32::consts::PI, sync::Arc};
+
+pub const N: usize = 240;
+pub const FLOOR: f32 = 0.02 / 16.;
+const BAND: usize = N / 48;
+pub const HOP: usize = N / 2;
+pub const BINS: usize = HOP + 1;
+pub const BANDS: usize = 22;
+pub const LO: usize = 12;
+pub const OUT: usize = 8;
+pub const INPUT: usize = BANDS * 2 + 2;
+pub const WIDTH: usize = 32;
+pub const PARAMS: usize = WIDTH * (INPUT + 1) + OUT * (WIDTH + 1);
+pub type Stereo = [f32; 2];
+pub type Frame = [[C; BINS]; 2];
+pub type Energy = [f32; BANDS];
+pub type Features = [f32; INPUT];
+pub type Output = [f32; OUT];
+
+pub struct Stft {
+    win: [f32; N],
+    tmp: [f32; N],
+    scratch: Vec<C>,
+    f: Arc<dyn RealToComplex<f32>>,
+    i: Arc<dyn ComplexToReal<f32>>,
+}
+impl Default for Stft {
+    fn default() -> Self {
+        let mut plan = RealFftPlanner::<f32>::new();
+        let (f, i) = (plan.plan_fft_forward(N), plan.plan_fft_inverse(N));
+        let scratch = vec![C::default(); f.get_scratch_len().max(i.get_scratch_len())];
+        Self {
+            win: from_fn(|i| (PI * (i as f32 + 0.5) / N as f32).sin()),
+            tmp: [0.; N],
+            scratch,
+            f,
+            i,
+        }
+    }
+}
+impl Stft {
+    pub fn analyze(&mut self, x: &[Stereo]) -> Frame {
+        assert_eq!(x.len(), N);
+        from_fn(|ch| {
+            let mut out = [C::default(); BINS];
+            for ((t, s), w) in self.tmp.iter_mut().zip(x).zip(&self.win) {
+                *t = s[ch] * w;
+            }
+            self.f
+                .process_with_scratch(&mut self.tmp, &mut out, &mut self.scratch)
+                .unwrap();
+            out
+        })
+    }
+    fn add_frame(&mut self, frame: &mut Frame, y: &mut [Stereo]) {
+        for (ch, row) in frame.iter_mut().enumerate() {
+            self.i
+                .process_with_scratch(row, &mut self.tmp, &mut self.scratch)
+                .unwrap();
+            for ((out, t), w) in y.iter_mut().zip(self.tmp.iter()).zip(&self.win) {
+                out[ch] += *t * w / N as f32;
+            }
+        }
+    }
+}
+pub fn band_energy(z: &Frame) -> Energy {
+    from_fn(|b| {
+        (b * BAND..b * BAND + BAND)
+            .map(|j| z[0][j].norm_sqr() + z[1][j].norm_sqr())
+            .sum()
+    })
+}
+pub fn total(p: &Energy) -> f32 {
+    p.iter().sum::<f32>().max(1e-14)
+}
+pub fn relative(p: &Energy) -> Energy {
+    let s = total(p);
+    p.map(|v| 10. * (v / s).max(1e-8).log10())
+}
+pub fn features(z: &Frame, p: &Energy, prev: &mut Option<Energy>) -> Features {
+    let level = total(p);
+    let db = relative(p);
+    let old = prev.unwrap_or(db);
+    *prev = Some(db);
+    let mut x = [0.; INPUT];
+    for i in 0..BANDS {
+        x[i] = (db[i] + 40.) / 30.;
+        x[i + BANDS] = ((db[i] - old[i]) / 24.).clamp(-1., 1.);
+    }
+    x[INPUT - 2] = (level.log10() / 4.).clamp(-1.5, 1.5);
+    let side: f32 = (0..BANDS * BAND)
+        .map(|i| (z[0][i] - z[1][i]).norm_sqr())
+        .sum();
+    x[INPUT - 1] = side / level - 1.;
+    x
+}
+#[derive(Clone)]
+pub struct Model(pub [f32; PARAMS]);
+impl Model {
+    pub const SECOND: usize = WIDTH * (INPUT + 1);
+    pub fn forward(&self, x: &Features) -> ([f32; WIDTH], Output) {
+        let mut hidden = [0.; WIDTH];
+        for (h, row) in hidden
+            .iter_mut()
+            .zip(self.0.as_chunks::<{ INPUT + 1 }>().0.iter())
+        {
+            let s = row[..INPUT]
+                .iter()
+                .zip(x)
+                .fold(row[INPUT], |a, (b, c)| a + b * c);
+            *h = s.max(0.05 * s);
+        }
+        let out = from_fn(|i| {
+            let row = &self.0[Self::SECOND + i * (WIDTH + 1)..];
+            row[..WIDTH]
+                .iter()
+                .zip(hidden.iter())
+                .fold(row[WIDTH], |a, (b, c)| a + b * c)
+        });
+        (hidden, out)
+    }
+    pub fn load() -> Self {
+        let buf = include_bytes!("../model/fast.f32le");
+        Self(from_fn(|j| {
+            f32::from_le_bytes(buf[4 * j..4 * j + 4].try_into().unwrap())
+        }))
+    }
+}
+/// Predict eight envelope corrections from the same stereo features. The
+/// offline evaluation can substitute a linear baseline without changing the
+/// gate, donor selection or residual rendering in the production engine.
+pub trait Predictor {
+    fn predict(&self, features: &Features) -> Output;
+}
+
+impl Predictor for Model {
+    fn predict(&self, features: &Features) -> Output {
+        self.forward(features).1
+    }
+}
+
+pub struct Processor<'a, P = Model> {
+    stft: Stft,
+    model: &'a P,
+    prev: Option<Energy>,
+    smoothed: Energy,
+    envelope: f32,
+    gated: bool,
+}
+
+// Require a steep edge with evidence across multiple donor bands. Continuous
+// slopes from a natural roll-off and isolated narrow tones are poor evidence.
+fn confidence(p: &Energy) -> f32 {
+    let db = relative(p);
+    let max = |v: &[f32]| v.iter().copied().fold(-80f32, f32::max);
+    let ramp = |v: f32| v.clamp(0., 1.);
+    let low = &p[6..12];
+    let strongest = low.iter().copied().fold(0., f32::max);
+    let spread = ramp((1. - strongest / low.iter().sum::<f32>().max(1e-20) - 0.08) / 0.35);
+    let edge = (LO..LO + OUT)
+        .map(|b| {
+            let lo = max(&db[b - 3..b]);
+            let hi = max(&db[b..b + 3]);
+            ramp((lo - hi - 13.) / 14.) * ramp((lo + 53.) / 15.) * ramp((-45. - hi) / 15.)
+        })
+        .fold(0., f32::max);
+    edge * spread
+}
+
+impl<'a, P: Predictor> Processor<'a, P> {
+    pub fn new(model: &'a P) -> Self {
+        Self {
+            stft: Stft::default(),
+            model,
+            prev: None,
+            smoothed: [0.; BANDS],
+            envelope: 0.,
+            gated: true,
+        }
+    }
+    // The caller starts with a dry copy and overlaps consecutive residual frames.
+    // No allocation or blocking I/O in this function.
+    pub fn process(&mut self, input: &[Stereo], output: &mut [Stereo]) -> bool {
+        let z = self.stft.analyze(input);
+        let p = band_energy(&z);
+        let s = total(&p);
+        let initial = self.prev.is_none();
+        let x = features(&z, &p, &mut self.prev);
+        if self.gated {
+            // At a 2.5 ms hop the time constants are 80 ms for evidence,
+            // 15 ms on attack and 80 ms on release. Reuse the analysis FFT.
+            const SLOW: f32 = 0.030766765;
+            const FAST: f32 = 0.15351827;
+            for (a, v) in self.smoothed.iter_mut().zip(p) {
+                *a += if initial { v - *a } else { (v - *a) * SLOW };
+            }
+            let goal = if s < FLOOR {
+                0.
+            } else {
+                confidence(&self.smoothed)
+            };
+            self.envelope +=
+                (goal - self.envelope) * if goal > self.envelope { FAST } else { SLOW };
+            if self.envelope < 0.0001 {
+                self.envelope = 0.;
+            }
+        } else {
+            self.envelope = 1.;
+        }
+        if s < FLOOR || self.envelope == 0. {
+            return false;
+        }
+        let db = relative(&p);
+        let pred = self.model.predict(&x);
+        let mut r = [[C::default(); BINS]; 2];
+        let mut changed = false;
+        // Shift by a multiple of two FFT bins to keep the shift coherent at 50% overlap.
+        // A single gain for both channels keeps the donor's interchannel phase.
+        for (i, prediction) in pred.iter().enumerate() {
+            let b = i + LO;
+            let donor = 6 + i % 6;
+            let gap = prediction * 40.;
+            if gap < 10. || db[b] > -41. || db[donor] < -64. {
+                continue;
+            }
+            let aim = (db[b] + gap - 4.).min(db[donor]).min(-26.);
+            if aim <= db[b] + 2. {
+                continue;
+            }
+            let gain = ((10f32.powf(aim / 10.) * s - p[b]).max(0.) / p[donor].max(1e-25))
+                .sqrt()
+                .min(1.);
+            for ch in 0..2 {
+                for k in 0..BAND {
+                    r[ch][BAND * b + k] = z[ch][BAND * donor + k] * (gain * self.envelope);
+                }
+            }
+            changed = true;
+        }
+        if changed {
+            self.stft.add_frame(&mut r, output)
+        }
+        changed
+    }
+}
+pub fn target(clean: &Energy, damaged: &Energy) -> Output {
+    let (a, b) = (relative(clean), relative(damaged));
+    from_fn(|i| ((a[LO + i] - b[LO + i]) / 40.).clamp(-0.5, 1.5))
+}
+
+// A low, fixed residual mix allows deterministic comparisons to balanced.
+// The confidence rules inside Processor are evaluated per spectral band.
+pub const MIX: f32 = 0.22;
+static WEIGHTS: std::sync::OnceLock<Model> = std::sync::OnceLock::new();
+
+pub struct Stream {
+    fx: Processor<'static>,
+    frame: [Stereo; N],
+    render: [Stereo; N],
+    out: [Stereo; HOP],
+    index: usize,
+    ready: bool,
+}
+
+impl Default for Stream {
+    fn default() -> Self {
+        Self {
+            fx: Processor::new(WEIGHTS.get_or_init(Model::load)),
+            frame: [[0.; 2]; N],
+            render: [[0.; 2]; N],
+            out: [[0.; 2]; HOP],
+            index: 0,
+            ready: false,
+        }
+    }
+}
+impl Stream {
+    /// Identical synthesis with the source-level gate disabled, for ablation.
+    pub fn ungated() -> Self {
+        let mut state = Self::default();
+        state.fx.gated = false;
+        state
+    }
+    pub fn reset(&mut self) {
+        self.index = 0;
+        self.ready = false;
+        self.fx.prev = None;
+        self.fx.smoothed.fill(0.);
+        self.fx.envelope = 0.;
+    }
+    #[inline]
+    pub fn push(&mut self, input: Stereo) -> Stereo {
+        let y = if self.ready {
+            self.out[self.index - HOP]
+        } else {
+            [0.; 2]
+        };
+        self.frame[self.index] = input;
+        self.render[self.index] = input;
+        self.index += 1;
+        if self.index == N {
+            self.fx.process(&self.frame, &mut self.render);
+            for i in 0..HOP {
+                self.out[i] = from_fn(|c| {
+                    let x = self.frame[i][c];
+                    x + MIX * (self.render[i][c] - x)
+                });
+            }
+            self.frame.copy_within(HOP.., 0);
+            self.render.copy_within(HOP.., 0);
+            self.ready = true;
+            self.index = HOP;
+        }
+        y
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn streamed_residual_matches_offline_overlap_add() {
+        let mut stream = Stream::ungated();
+        let x: Vec<_> = (0..N * 30)
+            .map(|i| {
+                let a = 0.1 * (2. * PI * 7600. * i as f32 / 48000.).sin();
+                [a, -0.5 * a]
+            })
+            .collect();
+        let mut rendered = x.clone();
+        let model = Model::load();
+        let mut fx = Processor::new(&model);
+        fx.gated = false;
+        for i in (0..=x.len() - N).step_by(HOP) {
+            fx.process(&x[i..i + N], &mut rendered[i..i + N]);
+        }
+        let y: Vec<_> = x.iter().copied().map(|a| stream.push(a)).collect();
+        assert!(
+            rendered
+                .iter()
+                .zip(&x)
+                .any(|(a, b)| (a[0] - b[0]).abs() > 1e-6)
+        );
+        for (i, a) in y[N..].iter().enumerate() {
+            for c in 0..2 {
+                assert!((a[c] - (x[i][c] + MIX * (rendered[i][c] - x[i][c]))).abs() < 1e-6);
+            }
+        }
+        stream.reset();
+        for _ in 0..N * 4 {
+            assert_eq!(stream.push([0.; 2]), [0.; 2]);
+        }
+    }
+}
