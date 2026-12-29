@@ -2,7 +2,9 @@
 use hifi_curve::neural::*;
 use std::fs;
 pub fn tracks(part: &str) -> impl Iterator<Item = &'static str> + '_ {
-    (if part == "audit" {
+    (if part == "holdout" {
+        include_str!("../../model/holdout.txt")
+    } else if part == "audit" {
         include_str!("../../model/unseen.txt")
     } else {
         include_str!("../../model/sources.txt")

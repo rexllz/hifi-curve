@@ -11,11 +11,11 @@ Air is an optional stereo-linked high-band envelope estimator. The model and wei
 | Features | 22 relative band energies, 22 temporal differences, level and stereo difference |
 | Objective | Robust error on the correction needed in eight 1 kHz bands from 12 to 20 kHz |
 | Rendering | Donors from 6–12 kHz, common stereo gains, upper-band residual at up to 22% mix |
-| Splits | 14 training files, 3 validation files and 8 original test files. A separate 32-file audit is reported. |
+| Splits | 14 training files, 3 validation files and 8 original test files. Two additional 32-file evaluation panels. |
 
 ## Provenance and fitting
 
-[Source manifest](sources.txt) and [audit manifest](unseen.txt) contain partitions, public recording IDs, SHA-256 values and paths in a [pinned CC0 music archive](https://github.com/SoundSafari/CC0-1.0-Music/tree/655388f987eacf6d08d73080fcc3e727f267bfde). The project does not host the audio. Only recordings in the training partition are used for gradients. A different validation partition chooses the saved epoch. The fixed listening preference has a separate seven-clip origin documented in [preference.csv](preference.csv). The leading c in four IDs identifies excerpts from an earlier evaluation. It is separate from Air's network training.
+[Source manifest](sources.txt), [audit manifest](unseen.txt) and [0.2 holdout](holdout.txt) contain partitions, public recording IDs, SHA-256 values and paths in a [pinned music archive](https://github.com/SoundSafari/CC0-1.0-Music/tree/655388f987eacf6d08d73080fcc3e727f267bfde). See [source and license checks](PROVENANCE.md) for exceptions to the archive label. The project does not host the audio. Only recordings in the training partition are used for gradients. A different validation partition chooses the saved epoch. The fixed listening preference has a separate seven-clip origin documented in [preference.csv](preference.csv). The leading c in four IDs identifies excerpts from an earlier evaluation. It is separate from Air's network training.
 
 The Rust trainer uses deterministic shuffling from seed 812314557, Adam updates, 128-frame batches and 20 epochs. Inputs are the first 25 seconds or less of each example, plus locally encoded AAC-LC at 64, 96 and 160 kb/s. The reference is the decoded source. The cited run used 521,014 training frames and 113,504 validation frames. Overlapping windows are correlated. The chosen epoch was 5. Validation target MAE was 3.291 dB versus 8.356 dB for a zero-correction predictor. This measures envelope prediction before rendering. It is insufficient to establish generalization or subjective quality.
 
@@ -43,8 +43,15 @@ cargo run --release --locked --example prepare -- --audit --extended
 cargo run --release --locked --features neural --example predictors > my-predictors.csv
 ```
 
-See [the comparisons](../docs/results/predictors.csv) and [protocol](../docs/method.md). Repeated encodes of the same recording are correlated. Additional conditions extend the analysis of the same material, without increasing the number of independent artists.
+Allow about 8 GB in total to include the 0.2 panel. Keep the original training pairs for fitting the control.
+
+```sh
+cargo run --release --locked --example prepare -- --holdout --extended --download
+cargo run --release --locked --features neural --example predictors -- --holdout > my-holdout.csv
+```
+
+See [the current comparisons](../docs/validation.md) and [protocol](../docs/method.md). Repeated encodes of the same recording are correlated. Additional conditions extend the analysis of the same material, without increasing the number of independent artists.
 
 ## Limitations
 
-An upper-band envelope cannot identify the missing waveform or reconstruct a listener's acoustic transfer function. Generated partials can add false detail and change spatial cues. Even clean recordings can have intentional spectral gaps. The controller suppresses isolated tones and favors broad donors with a clear edge. On the separate panel, mean AAC error improved while mean Opus and clean-input errors increased relative to leaving the signal alone. See [the complete results](../docs/results.md). Use Balanced or Reference for material where this trade-off is inappropriate.
+An upper-band envelope cannot identify the missing waveform or reconstruct a listener's acoustic transfer function. Generated partials can add false detail and change spatial cues. Even clean recordings can have intentional spectral gaps. The controller suppresses isolated tones and favors broad donors with a clear edge. The gate can still mistake intentional filtering for codec damage. See the [current results](../docs/validation.md) for regressions by condition. Use Balanced or Reference for material where this trade-off is inappropriate.

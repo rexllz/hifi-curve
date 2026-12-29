@@ -2,7 +2,7 @@
 //! The manual taps make the timing test independent of policy and monitor routing.
 use crate::{Result, Rig, Task, ensure, wait_for};
 use hifi_curve::{Engine, Profile, Stereo};
-use std::fs::{self, File};
+use std::fs;
 
 fn stimulus(rate: usize) -> Vec<Stereo> {
     let mut x = vec![[0.; 2]; rate * 2];
@@ -32,47 +32,19 @@ fn measure(rig: &Rig, profile: Profile, rate: u32, quantum: u32) -> Result<i64> 
             .flat_map(|x| x.to_le_bytes())
             .collect::<Vec<_>>(),
     )?;
-    let common = [
-        "-a",
-        "--target",
-        "0",
-        "--format",
-        "f32",
-        "--rate",
-        &rate.to_string(),
-        "--latency",
-        &quantum.to_string(),
-    ];
-    let mut rec = Task(
-        rig.cmd("pw-cat")
-            .args(common)
-            .args([
-                "-r",
-                "--channels",
-                "4",
-                "--channel-map",
-                "FL,FR,RL,RR",
-                "-P",
-                "{node.name=test.taps adapter.auto-port-config={mode=dsp position=preserve}}",
-                "-",
-            ])
-            .stdout(File::create(&output)?)
-            .spawn()?,
-    );
-    let mut play = Task(
-        rig.cmd("pw-cat")
-            .args(common)
-            .args([
-                "-p",
-                "--channels",
-                "2",
-                "-P",
-                "{node.name=test.input adapter.auto-port-config={mode=dsp position=preserve}}",
-                "-",
-            ])
-            .stdin(File::open(wave)?)
-            .spawn()?,
-    );
+    let done = rig.home.path().join("finish-capture");
+    if done.exists() {
+        fs::remove_file(&done)?;
+    }
+    let client = |kind: &str| -> Result<Task> {
+        Ok(Task(
+            rig.cmd(std::env::current_exe()?)
+                .args([kind, &rate.to_string(), &quantum.to_string()])
+                .spawn()?,
+        ))
+    };
+    let mut rec = client("capture")?;
+    let mut play = client("play")?;
     rig.ports("test.taps:input_RR")?;
     rig.ports("test.input:output_FR")?;
     let inputs = rig.output("pw-link", &["-i"])?;
@@ -123,8 +95,10 @@ fn measure(rig: &Rig, profile: Profile, rate: u32, quantum: u32) -> Result<i64> 
         })?;
     }
     wait_for("timing stimulus", || Ok(play.0.try_wait()?.is_some()))?;
-    rec.0.kill()?;
-    rec.0.wait()?;
+    ensure(play.0.wait()?.success(), "test source failed")?;
+    fs::write(done, [])?;
+    wait_for("capture exit", || Ok(rec.0.try_wait()?.is_some()))?;
+    ensure(rec.0.wait()?.success(), "recording failed")?;
     let raw = fs::read(output)?;
     let data: Vec<[f32; 4]> = raw
         .as_chunks::<16>()

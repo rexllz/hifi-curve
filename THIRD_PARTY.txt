@@ -1140,7 +1140,7 @@ SOFTWARE.
 
 
 MIT License
-  hifi-curve 0.1.0
+  hifi-curve 0.2.0
 
 MIT License
 
