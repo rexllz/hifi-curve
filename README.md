@@ -26,7 +26,7 @@ cargo build --release --locked
 ./target/release/hifi-curve run balanced
 ```
 
-Keep the terminal open. Start playback in any normal client, then run the status command in a second terminal. Look for incoming streams and two active return channels. Press **Ctrl+C** to stop the foreground session. Leave the sound card selected in the desktop. A mixer can list an additional filter endpoint while it runs.
+Keep the terminal open. Start playback in any normal client, then run the status command in a second terminal. Look for incoming streams, two active return channels and no unexpected direct streams. The status command distinguishes application formats, the estimated filter clock and the sink format. A confirmed DSP delay means the server reports the expected frame count. Press **Ctrl+C** to stop the foreground session. Leave the sound card selected in the desktop. A mixer can list an additional filter endpoint while it runs.
 
 The following commands are individual trials. Stop one before starting another.
 

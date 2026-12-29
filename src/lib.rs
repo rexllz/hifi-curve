@@ -12,6 +12,10 @@ pub use peak::factor;
 use tone::Tone;
 
 pub type Stereo = [f32; 2];
+// The private PipeWire loader reads latency on activation, before any audio.
+// Pass the initial mode separately so no uninitialized control has to be read.
+#[cfg(target_os = "linux")]
+pub const START_PROFILE: &str = "HIFI_CURVE_INITIAL_PROFILE";
 pub const HEADROOM: f32 = 0.7943282; // -2 dB ahead of the oversampled detector.
 // Game cannot see future peaks. Keep a further 3 dB of fixed stereo headroom.
 pub const GAME_HEADROOM: f32 = 0.56234133; // -5 dB
@@ -48,10 +52,23 @@ impl Profile {
     pub fn available(self) -> bool {
         self != Self::Air || cfg!(feature = "neural")
     }
+
+    /// Algorithmic buffering in stereo frames, independent of host metadata.
+    pub fn delay_frames(self, rate: u32) -> usize {
+        if !(32000..=768000).contains(&rate) || matches!(self, Self::Game | Self::Bypass) {
+            return 0;
+        }
+        #[cfg(feature = "neural")]
+        if self == Self::Air && rate == 48000 {
+            return peak::delay_frames(rate) + neural::N;
+        }
+        peak::delay_frames(rate)
+    }
 }
 
 pub struct Engine {
     profile: Profile,
+    rate: u32,
     supported: bool,
     tone: Tone,
     peak: Peak,
@@ -62,9 +79,11 @@ pub struct Engine {
 impl Engine {
     pub fn new(rate: u32, profile: Profile) -> Self {
         let supported = (32000..=768000).contains(&rate);
+        let requested_rate = rate;
         let rate = rate.clamp(32000, 768000);
         Self {
             profile,
+            rate: requested_rate,
             supported,
             tone: Tone::new(rate, profile != Profile::Game),
             peak: Peak::new(rate),
@@ -74,14 +93,7 @@ impl Engine {
     }
 
     pub fn latency(&self) -> usize {
-        if !self.supported || matches!(self.profile, Profile::Game | Profile::Bypass) {
-            return 0;
-        }
-        #[cfg(feature = "neural")]
-        if self.profile == Profile::Air && self.air.is_some() {
-            return self.peak.delay() + neural::N;
-        }
-        self.peak.delay()
+        self.profile.delay_frames(self.rate)
     }
 
     pub fn adjustment(&self) -> [f64; 5] {

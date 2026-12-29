@@ -1,12 +1,17 @@
 //! LADSPA host adapter. No system calls, logging, locks or heap allocation in run().
-use crate::{Engine, Profile};
+use crate::{Engine, Profile, START_PROFILE};
+use std::{ffi::c_ulong, ptr, sync::OnceLock};
 use tympan_ladspa::{
-    InstantiateError, Plugin, plugin_entry,
+    InstantiateError, Plugin,
+    descriptor::{Callbacks, DescriptorBundle},
+    entry,
     port::{PortDefault, PortDescriptor, Ports},
+    raw::{Descriptor, Handle},
     realtime::RealtimeContext,
 };
 
 struct Curve(Engine);
+const LATENCY: usize = 5;
 
 impl Plugin for Curve {
     // Private development range. The launcher always selects by explicit path and label.
@@ -45,7 +50,7 @@ impl Plugin for Curve {
                 .copied()
                 .unwrap_or(Profile::Balanced),
         );
-        *ports.control_output(5) = self.0.latency() as f32;
+        *ports.control_output(LATENCY) = self.0.latency() as f32;
         for i in 0..frames {
             let x = [ports.audio_input(0)[i], ports.audio_input(1)[i]];
             let [l, r] = self.0.process(x);
@@ -54,4 +59,138 @@ impl Plugin for Curve {
         }
     }
 }
-plugin_entry!(Curve);
+// PipeWire samples the latency control immediately after LADSPA activation.
+// The safe Plugin::activate hook has no ports. Retain only the output slot
+// around the normal framework shims. Other hosts may activate before binding
+// any ports. Never read a control or audio buffer before the first run.
+struct Binding {
+    inner: Handle,
+    latency: *mut f32,
+    initial: Option<f32>,
+}
+
+unsafe extern "C" fn create(desc: *const Descriptor, rate: c_ulong) -> Handle {
+    // SAFETY: the descriptor and sample rate come from our own callback table.
+    let inner = unsafe { entry::instantiate_shim::<Curve>(desc, rate) };
+    if inner.is_null() {
+        return ptr::null_mut();
+    }
+    let initial = std::env::var(START_PROFILE).ok().and_then(|mode| {
+        Profile::ALL
+            .into_iter()
+            .find(|p| p.name() == mode)
+            .map(|p| p.delay_frames(rate as u32) as f32)
+    });
+    Box::into_raw(Box::new(Binding {
+        inner,
+        latency: ptr::null_mut(),
+        initial,
+    }))
+    .cast()
+}
+
+unsafe extern "C" fn connect(handle: Handle, port: c_ulong, data: *mut f32) {
+    // SAFETY: the host serializes access and keeps each port live until the
+    // next connection to that port or destruction of this instance.
+    unsafe {
+        let binding = &mut *handle.cast::<Binding>();
+        if port as usize == LATENCY {
+            binding.latency = data;
+        }
+        entry::connect_port_shim::<Curve>(binding.inner, port, data);
+    }
+}
+
+unsafe extern "C" fn activate(handle: Handle) {
+    // SAFETY: a connected output is one writable scalar. A host is allowed to
+    // activate before connect, so a missing output must be left alone.
+    unsafe {
+        let binding = &*handle.cast::<Binding>();
+        entry::activate_shim::<Curve>(binding.inner);
+        if let Some(delay) = binding.initial
+            && !binding.latency.is_null()
+        {
+            binding.latency.write(delay);
+        }
+    }
+}
+
+unsafe extern "C" fn run(handle: Handle, frames: c_ulong) {
+    // SAFETY: run is called with live, connected ports by the LADSPA host.
+    unsafe { entry::run_shim::<Curve>((*handle.cast::<Binding>()).inner, frames) }
+}
+
+unsafe extern "C" fn deactivate(handle: Handle) {
+    // SAFETY: the inner instance stays live until cleanup.
+    unsafe { entry::deactivate_shim::<Curve>((*handle.cast::<Binding>()).inner) }
+}
+
+unsafe extern "C" fn cleanup(handle: Handle) {
+    // SAFETY: cleanup consumes the unique handle returned by create once.
+    unsafe {
+        let binding = Box::from_raw(handle.cast::<Binding>());
+        entry::cleanup_shim::<Curve>(binding.inner);
+    }
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn ladspa_descriptor(index: c_ulong) -> *const Descriptor {
+    static TABLE: OnceLock<DescriptorBundle<Curve>> = OnceLock::new();
+    if index != 0 {
+        return ptr::null();
+    }
+    TABLE
+        .get_or_init(|| {
+            DescriptorBundle::build(Callbacks {
+                instantiate: create,
+                connect_port: connect,
+                run,
+                cleanup,
+                activate: Some(activate),
+                deactivate: Some(deactivate),
+            })
+        })
+        .descriptor_ptr()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn handles_early_activation_rebinding_and_the_first_audio_block() {
+        let desc = ladspa_descriptor(0);
+        assert!(!desc.is_null());
+        assert!(ladspa_descriptor(1).is_null());
+        let mut ports = [0.25, -0.125, 0., 0., Profile::Balanced as u8 as f32, -1.];
+        let mut another = -1.;
+        // SAFETY: the instance belongs only to this test. All six writable
+        // slots stay live and bound for the call to run. The early activation
+        // deliberately precedes connection, as permitted by LADSPA.
+        unsafe {
+            let d = &*desc;
+            let handle = d.instantiate.unwrap()(desc, 48000);
+            assert!(!handle.is_null());
+            (*handle.cast::<Binding>()).initial = Some(56.);
+            d.activate.unwrap()(handle);
+            d.deactivate.unwrap()(handle);
+            for (slot, data) in ports.iter_mut().enumerate() {
+                d.connect_port.unwrap()(handle, slot as c_ulong, data);
+            }
+            d.activate.unwrap()(handle);
+            assert_eq!(ports[LATENCY], 56.);
+            assert_eq!(ports[..4], [0.25, -0.125, 0., 0.]);
+            d.deactivate.unwrap()(handle);
+            ports[LATENCY] = -2.;
+            d.connect_port.unwrap()(handle, LATENCY as c_ulong, &mut another);
+            d.activate.unwrap()(handle);
+            assert_eq!(another, 56.);
+            assert_eq!(ports[LATENCY], -2.);
+            d.run.unwrap()(handle, 1);
+            assert_eq!(another, 56.);
+            assert_eq!(&ports[2..4], &[0., 0.]);
+            d.deactivate.unwrap()(handle);
+            d.cleanup.unwrap()(handle);
+        }
+    }
+}

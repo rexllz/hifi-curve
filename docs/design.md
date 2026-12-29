@@ -15,6 +15,7 @@ Each [PipeWire filter-chain](https://docs.pipewire.org/page_module_filter_chain.
 | `stream_rates_hz` | Distinct active input formats, including any direct streams |
 | `rate_hz` | Device node's negotiated PCM format |
 | `filter_rate_hz`, `filter_rate_source` | Return or input format where specified. A rate-less adapter uses the scheduling driver's format, marked `driver`. Unknown values stay null. |
+| `algorithmic_delay_frames` | Expected buffering from the selected DSP and the estimated graph rate |
 | `reported_delay_frames` | Frame component of the filter's SPA process latency. Excludes queueing, device and acoustic delay. |
 | `best_high_rate_hz` | Highest candidate advertised by a qualifying wired node. The server's allowed rates can further restrict this. |
 | `profile`, `effective_profile` | Requested profile and estimated active DSP mode using the filter rate or, if unknown, the device rate |
@@ -58,6 +59,10 @@ Balanced, Reference and Air use âˆ’2 dB trim, a linked detector with a nominal â
 
 ## Audio-thread constraints
 
-The audio callback designs no filters, holds no mutexes and performs no filesystem operations. State is per instance, with constant-sized history, no per-frame heap work and shared stereo controls. The optional model reuses preplanned FFT scratch buffers. A dedicated integration test counts heap operations around the first and subsequent frames and reset. The LADSPA control output reports algorithmic delay. The host may not propagate it to application lip-sync compensation.
+The audio callback designs no filters, holds no mutexes and performs no filesystem operations. State is per instance, with constant-sized history, no per-frame heap work and shared stereo controls. The optional model reuses preplanned FFT scratch buffers. A dedicated integration test counts heap operations around the first and subsequent frames and reset.
+
+PipeWire's [filter graph](https://github.com/PipeWire/pipewire/blob/1.6.12/spa/plugins/filter-graph/filter-graph.c) reads the latency control during activation. Waiting for the first audio buffer can leave it at zero. The worker passes the initial profile at construction and the adapter publishes latency on activation when the scalar output is already connected. The [LADSPA lifecycle](https://www.ladspa.org/ladspa_sdk/ladspa.h.txt) also permits early activation. The adapter tolerates missing ports and reads no audio or control input until processing begins. Each run updates the latency control for the actual mode.
+
+The status command compares the nominal algorithm delay to PipeWire's reported frame count. A match is labeled `confirmed`. This describes agreement between metadata and the DSP calculation. It cannot establish whether the player applies lip-sync compensation. The independent timing test also measures actual samples.
 
 The LADSPA numeric ID is a private development ID. Loading uses the explicit library path and the `hifi_curve` label. Reserve an assigned ID before distributing it as a general-purpose plugin in a shared LADSPA directory.

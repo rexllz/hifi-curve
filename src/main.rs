@@ -108,9 +108,16 @@ fn status(json: bool) -> Result<()> {
                 };
                 format!("  filter {hz} Hz{via}")
             });
-        let delay = node["reported_delay_frames"]
-            .as_u64()
-            .map_or_else(String::new, |frames| format!("  DSP {frames} frames"));
+        let delay = match (
+            node["algorithmic_delay_frames"].as_u64(),
+            node["reported_delay_frames"].as_u64(),
+        ) {
+            (Some(a), Some(b)) if a == b => format!("  DSP {a} frames (confirmed)"),
+            (Some(a), Some(b)) => format!("  DSP {a} frames (server reports {b})"),
+            (Some(a), None) => format!("  DSP {a} frames (estimate)"),
+            (None, Some(b)) => format!("  server reports {b} frames"),
+            _ => String::new(),
+        };
         let preference = if node["eligible"] != true {
             "unsupported playback layout or call profile".to_string()
         } else if node["wireless"] == true {

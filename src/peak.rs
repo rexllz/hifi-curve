@@ -31,6 +31,18 @@ pub fn factor(rate: u32) -> usize {
     }
 }
 
+fn attack_frames(rate: u32) -> usize {
+    ((rate as usize) / 2000).clamp(8, MAX_ATTACK)
+}
+
+fn lookback_frames(multiple: usize) -> usize {
+    if multiple == 1 { 0 } else { TAPS / 2 }
+}
+
+pub(crate) fn delay_frames(rate: u32) -> usize {
+    attack_frames(rate) + lookback_frames(factor(rate))
+}
+
 pub(crate) struct Peak {
     ring: [Stereo; RING * 2],
     at: usize,
@@ -59,7 +71,7 @@ impl Peak {
         let quarter = phase(0.25);
         let half = phase(0.5);
         let l1 = |h: &[f32; TAPS]| h.iter().map(|x| x.abs()).sum::<f32>();
-        let attack = ((rate as usize) / 2000).clamp(8, MAX_ATTACK);
+        let attack = attack_frames(rate);
         Self {
             ring: [[0.; 2]; RING * 2],
             at: 0,
@@ -97,7 +109,7 @@ impl Peak {
     }
 
     fn lookback(&self) -> usize {
-        if self.multiple == 1 { 0 } else { TAPS / 2 }
+        lookback_frames(self.multiple)
     }
 
     pub fn delay(&self) -> usize {

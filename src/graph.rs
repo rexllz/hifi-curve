@@ -219,18 +219,16 @@ impl Graph {
             let frames = inlet
                 .and_then(|n| n.process_frames)
                 .or_else(|| outlet.and_then(|n| n.process_frames));
-            let effective =
-                input
-                    .zip(filter_rate.or(output.current_rate))
-                    .map(|((_, mode), rate)| {
-                        if !(32000..=768000).contains(&rate) {
-                            Profile::Bypass
-                        } else if mode == Profile::Air && rate != 48000 {
-                            Profile::Balanced
-                        } else {
-                            mode
-                        }
-                    });
+            let rate = filter_rate.or(output.current_rate);
+            let effective = input.zip(rate).map(|((_, mode), rate)| {
+                if !(32000..=768000).contains(&rate) {
+                    Profile::Bypass
+                } else if mode == Profile::Air && rate != 48000 {
+                    Profile::Balanced
+                } else {
+                    mode
+                }
+            });
             outputs.push(json!({
                 "id": id,
                 "eligible": eligible,
@@ -240,6 +238,8 @@ impl Graph {
                 "filter_rate_hz": filter_rate,
                 "filter_rate_source": stream_rate.map(|_| "format").or_else(|| driver_rate.map(|_| "driver")),
                 "reported_delay_frames": frames,
+                "algorithmic_delay_frames": effective.filter(|p| p.available()).zip(rate)
+                    .map(|(p, r)| p.delay_frames(r)),
                 "best_high_rate_hz": if wireless || !eligible { None } else { output.best() },
                 "profile": input.map(|(_,mode)| mode.name()),
                 "effective_profile":effective.map(Profile::name),
@@ -528,6 +528,7 @@ mod tests {
         assert_eq!(out["filter_rate_hz"], 96000);
         assert_eq!(out["rate_hz"], 48000);
         assert_eq!(out["effective_profile"], "balanced");
+        assert_eq!(out["algorithmic_delay_frames"], 80);
         assert_eq!(out["streams_into_filter"], 1);
         assert_eq!(out["direct_streams"], 1);
         assert_eq!(out["active_filter_channels"], 2);

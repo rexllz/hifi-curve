@@ -43,7 +43,9 @@ The high-rate case used 48 kHz SDL and Firefox clients on a 192 kHz simulated ou
 
 The fixture also checked duplicate startup, and two simulated stereo sinks marked as Bluetooth. A music profile received a filter with no high-rate hint. A headset call profile received no filter even with two channels advertised. No wireless transmission or Bluetooth codec was involved.
 
-The [27 timing cases](results/timing.csv) compare the same simultaneous dry and output taps. The worst normalized output error was −78.22 dB. A −150 dB display value is the analysis floor. The null sink monitor itself measured one quantum behind the dry split. The added delay below subtracts that baseline.
+The [30 timing cases](results/timing.csv) compare simultaneous dry and output taps. The worst normalized output error in this run was −81.78 dB. A −150 dB display value is the analysis floor. The null sink monitor itself measured one quantum behind the dry split. The added delay below subtracts that baseline. Each of the 24 processed cases also required the live filter rate and reported delay to match the expected values.
+
+An earlier build published latency at the first audio block. During activation the server sometimes reported zero frames for Air at 48 kHz, even though the measured response was 296 frames late relative to direct playback. Publishing the initial value on activation fixed the discrepancy. A separate playback run with the installed binary and service restrictions confirmed the transition from 48 to 96, 44.1, 192 and back to 48 kHz, with 296, 80, 54, 96 and 296 frames reported.
 
 | Graph rate | Tested quantums | Game | Balanced or Reference | Air |
 | ---: | --- | ---: | ---: | ---: |

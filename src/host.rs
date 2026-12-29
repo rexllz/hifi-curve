@@ -109,6 +109,7 @@ impl Host {
         let mut cmd = Command::new("pipewire");
         cmd.arg("-c")
             .arg(file.path())
+            .env(hifi_curve::START_PROFILE, self.profile.name())
             .stdin(Stdio::null())
             .env_remove("PIPEWIRE_CONFIG_DIR")
             .env_remove("PIPEWIRE_CONFIG_NAME")

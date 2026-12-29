@@ -104,6 +104,24 @@ fn measure(rig: &Rig, profile: Profile, rate: u32, quantum: u32) -> Result<i64> 
             &format!("test.taps:input_{rear}"),
         )?;
     }
+    if profile != Profile::Bypass {
+        let expected = profile.delay_frames(rate);
+        wait_for("reported delay and graph sampling rate", || {
+            let outputs = rig.status()?;
+            if play.0.try_wait()?.is_some() {
+                return Err(
+                    format!("missing {expected} frame delay at {rate} Hz: {outputs:?}").into(),
+                );
+            }
+            Ok(outputs.iter().any(|n| {
+                n["running"] == true
+                    && n["profile"] == profile.name()
+                    && n["filter_rate_hz"] == rate
+                    && n["algorithmic_delay_frames"] == expected
+                    && n["reported_delay_frames"] == expected
+            }))
+        })?;
+    }
     wait_for("timing stimulus", || Ok(play.0.try_wait()?.is_some()))?;
     rec.0.kill()?;
     rec.0.wait()?;
@@ -181,7 +199,7 @@ pub fn tests(rig: &Rig, full: bool) -> Result<()> {
             Profile::Reference,
             Profile::Air,
         ] {
-            if !profile.available() || profile == Profile::Air && rate != 48000 {
+            if !profile.available() {
                 continue;
             }
             let mut controller = rig.run(profile.name(), false)?;
