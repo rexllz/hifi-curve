@@ -1,0 +1,51 @@
+[package]
+name = "hifi-curve"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.89"
+description = "A low-latency, stereo-linked playback filter for PipeWire and WirePlumber"
+license = "MIT"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+realfft = { version = "3.5.1", optional = true }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+tympan-ladspa = "0.1.0"
+pipewire = "0.10.1"
+libc = "0.2"
+tempfile = "3.27"
+serde_json = "1.0"
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+ebur128 = "0.1.11"
+
+[features]
+default = []
+neural = ["dep:realfft"]
+
+[dev-dependencies]
+base64 = "0.22.1"
+ebur128 = "0.1.11"
+sdl2 = "0.38"
+
+[profile.release]
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true
+
+[[example]]
+name = "train"
+required-features = ["neural"]
+
+[[example]]
+name = "audit"
+required-features = ["neural"]
+
+[[example]]
+name = "predictors"
+required-features = ["neural"]

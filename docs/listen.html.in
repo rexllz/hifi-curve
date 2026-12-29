@@ -1,0 +1,299 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; base-uri 'none'">
+<title>Hi-Fi Curve · Listening room</title>
+<style>
+:root{--bg:#eae9e3;--paper:#faf9f4;--ink:#202826;--sub:#59625d;--line:#cfcfc6;--panel:#172120;--mint:#a5eac7;--em:#0c6646;--flame:#ff895f;color-scheme:light}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}main{max-width:1150px;margin:auto;padding:24px 28px 45px}button,label.file,select{font:inherit;color:inherit;cursor:pointer;border-radius:7px;padding:9px 14px;background:none;border:1px solid var(--line);font-weight:580;transition:background .14s}button:hover,label.file:hover{background:#dfece3;color:var(--ink)}:focus-visible{outline:3px solid #ea9443;outline-offset:4px}button:disabled{cursor:default;opacity:.45}input{accent-color:var(--em)}a{color:var(--em);text-underline-offset:4px}h1,h2,h3,p{margin:0}h1{font-size:clamp(33px,5vw,56px);font-weight:640;line-height:1.14;letter-spacing:-.04em}h2{font-size:1.42rem;line-height:1.35;letter-spacing:-.015em}p{color:var(--sub)}.mono,.kicker,code,output{font:13px/1.5 ui-monospace,monospace;font-variant-numeric:tabular-nums}.kicker{color:var(--em);font-size:12px;text-transform:uppercase;letter-spacing:.105em;font-weight:650}.flex{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}.top{padding-bottom:19px;border-bottom:1px solid #bdbfb7}.mark{display:flex;align-items:center;gap:11px;letter-spacing:-.025em;font-size:21px}.mark svg{color:var(--em)}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--em);margin-right:5px}header{padding:26px 0 22px}header p{margin-top:10px;max-width:830px}.deck{display:grid;grid-template-columns:1.08fr 1fr;border-radius:18px;overflow:hidden;background:var(--panel);color:#eff4ec;box-shadow:0 8px 30px #18211b0c}.deck>div{min-width:0;padding:26px}.deck .right{border-left:1px solid #354341}.deck p,.deck .mono{color:#b9c7c4}.deck .kicker{color:var(--mint)}.deck button,.deck label.file{border-color:#435453;padding:7px 12px;font-size:14px;background:#21302f}.deck button:hover,.deck label.file:hover{color:white;background:#354a44}.deck button[aria-pressed=true],.deck .play{color:#10261d;background:var(--mint);border-color:var(--mint)}.deck .play{height:46px;min-width:110px;font-size:16px}.deck .play:hover{background:#c8f6dd;color:#101917}.deck input{accent-color:var(--mint)}.name{font-size:20px;margin:20px 0 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.wave{position:relative;height:91px;margin:14px 0 7px;background:#111a19;border-radius:6px;overflow:hidden}.wave canvas,#time{position:absolute;inset:0;width:100%;height:100%}#time{opacity:0;margin:0;cursor:ew-resize}#cursor{width:2px;height:100%;background:var(--flame);position:absolute;top:0;pointer-events:none}#level{max-width:103px}.modes{display:flex;gap:6px;flex-wrap:wrap;margin:17px 0 8px}.modes button{flex:1;white-space:nowrap;padding:7px 9px}#chart{display:block;width:100%;height:auto;min-height:140px}#summary{min-height:47px;font-size:14px}.help{font-size:13px;line-height:1.65;margin-top:13px}#feedback{min-height:24px;font-size:14px;color:#c4d4cb;margin-top:12px}#offsetBox{margin-top:12px}#offset{max-width:100%}#upload{position:absolute;opacity:0;width:1px;height:1px}.quiet{font-size:13px;color:var(--sub)}.route{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:23px;margin:18px 0}.stage{position:relative;border:1px solid var(--line);background:var(--paper);padding:16px;border-radius:11px}.stage:not(:last-child):after{content:"→";position:absolute;right:-19px;top:42%;color:var(--em);font:19px monospace}.stage b,.stage select{font-size:16px}.stage select{width:100%;margin:7px 0 6px;padding:6px 10px;background:white}.stage small{display:block;margin-top:4px;font-size:13px;color:var(--sub)}section{margin-top:32px}section>h2{margin-top:3px}.cmd{padding:13px 16px;background:#e1e7dd;border:1px solid #c3d1c0;border-radius:9px;margin:14px 0 9px}.cmd code{color:#153e32;overflow-wrap:anywhere;font-size:14px}.cmd button{font-size:13px;padding:5px 12px;background:var(--paper)}.smallgrid{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin-top:15px}.card{background:var(--paper);border:1px solid var(--line);padding:20px 22px;border-radius:12px;min-width:0}.card h3{font-size:17px;line-height:1.4;margin-bottom:14px}.card p{font-size:14px;margin-top:12px}table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:9px 0;border-bottom:1px solid #dedfd8;text-align:right}th{font-size:12px;color:var(--sub);font-weight:550}th:first-child,td:first-child{text-align:left}.bars{display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px 16px;font-size:14px;margin:12px 0}.bars>span:nth-of-type(2n){font-variant-numeric:tabular-nums;font-weight:650}.rail{height:7px;background:#e5e7df;border-radius:6px;overflow:hidden;grid-column:1/-1;margin-bottom:8px}.rail i{display:block;background:#177a55;height:100%;border-radius:6px}details{border-top:1px solid var(--line);padding:12px 0;font-size:14px}summary{font-weight:600;cursor:pointer}details p{margin:7px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:260px;overflow-y:auto}.notes{padding-top:10px;margin-top:18px}.badge{border:1px solid #9dab9f;border-radius:50px;padding:5px 12px;line-height:1.3;font-size:12px}.badge span{vertical-align:1px}footer{border-top:1px solid var(--line);margin-top:14px;padding-top:15px}.hidden,[hidden]{display:none!important}
+@media(max-width:850px){main{padding:18px}.deck,.smallgrid{grid-template-columns:1fr}.deck .right{border:0;border-top:1px solid #354341}.deck>div{padding:20px}.route{grid-template-columns:1fr;gap:11px}.stage:not(:last-child):after{display:none}.card{padding:18px}.name{font-size:18px}.badge{font-size:11px}.deck .play{min-width:92px}}@media(max-width:480px){main{padding:12px}.mark{font-size:17px;gap:7px}.deck>div{padding:16px}.deck button,.deck label.file{padding:7px 9px}.top{padding:6px 0 13px}.modes button{font-size:13px}.flex{gap:8px}#level{max-width:76px}.cmd code{font-size:12px}th,td{padding:9px 3px}}
+header p{max-width:1030px;text-wrap:pretty}
+#blind{border-top:1px solid #384743;padding-top:12px;margin-top:12px}
+#blind button{min-width:54px}
+#test{margin:9px 0;font-size:13px}
+#trialMsg{font-size:14px;line-height:1.65;margin-top:10px;color:#d8e8df}
+#blindHead{margin-bottom:9px}
+#votes{margin-top:13px}
+#trialLog{font-size:13px;color:var(--mint)}
+.trial #chart,.trial #modes,.trial #lufs,.trial #summary,.trial .chartNote{display:none}
+</style>
+<main>
+<div class="top flex between"><strong class="mark"><svg width="35" height="30" viewBox="0 0 35 30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M2 12v6M8 7v16M14 3v24M20 10v10M26 5v20M32 13v4"/></svg>Hi-Fi Curve</strong><span class="badge"><span class="dot"></span> LOCAL · 0.1.0</span></div>
+<header><h1>Listen at the same loudness.</h1><p>Compare five versions of one passage. Use the same headphones throughout. The preview runs in your browser at 48 kHz and leaves desktop routing alone.</p></header>
+<div class="deck">
+<div>
+<div class="flex between"><span class="kicker">01 / Source</span><div class="flex"><button id="demo">Demo</button><input id="upload" type="file" accept="audio/*"><label class="file" for="upload" tabindex="0">Open audio</label></div></div>
+<h2 id="track" class="name">Choose a local recording</h2>
+<div class="flex between"><span id="sampleInfo" class="mono">48 kHz · Stereo</span><output id="counter">0:00 / 0:00</output></div>
+<div class="wave"><canvas id="wave"></canvas><div id="cursor"></div><input aria-label="Playback position" id="time" type="range" min="0" max="1" step=".001" value="0" disabled></div>
+<div id="offsetBox" hidden><label for="offset" id="offsetLabel"></label> <input id="offset" type="range" min="0" max="10" value="0" step="1"></div>
+<div class="flex between" style="margin-top:16px"><button id="play" class="play" disabled>▶ Play</button><div class="flex"><label for="level" class="mono">Volume</label><input id="level" type="range" min="0" max="1" value=".48" step=".01"></div></div>
+<div id="feedback" aria-live="polite"></div>
+<p class="help">Playback loops. Switching modes keeps your place. Disable any other EQ for a clean comparison. Local files stay on this device.</p>
+</div>
+<div class="right">
+<div class="flex between"><span class="kicker">02 / Processing</span><label class="mono"><input type="checkbox" id="match" checked> Match loudness</label></div>
+<div class="modes" id="modes"></div>
+<svg id="chart" role="img" aria-label="Five-band EQ response" viewBox="0 0 470 155"></svg>
+<p id="summary"></p>
+<div class="mono" style="margin-top:11px" id="lufs"></div>
+<p class="help chartNote">The graph shows the final EQ setting. It excludes volume trim, peak protection and generated high frequencies.</p>
+<div class="flex between"><button id="test" disabled>Start ABX · 12 trials</button><output id="trialLog"></output></div>
+<div id="blind" hidden>
+<div id="blindHead" class="mono"></div>
+<div id="audition" class="flex"><button>A</button><button>B</button><button>X</button></div>
+<p id="trialMsg">X is either A or B. Listen to all three, then choose which one matches X. Loudness is matched and curves stay hidden.</p>
+<div id="votes" class="flex"><button disabled>X = A</button><button disabled>X = B</button></div>
+</div>
+</div></div>
+<section>
+<div class="flex between"><div><div class="kicker">03 / Linux</div><h2>Trace a playback path</h2></div><label class="quiet"><input type="checkbox" id="hi"> Prefer a higher rate</label></div>
+<div class="route">
+<div class="stage"><div class="kicker">A · Client</div><select aria-label="Source" id="source"><option value="48000">Web audio · 48 kHz</option><option value="48000">Game · 48 kHz</option><option value="44100">Music · 44.1 kHz</option><option value="96000">Hi-Res · 96 kHz</option></select><small>PipeWire or PulseAudio compatibility</small></div>
+<div class="stage"><div class="kicker">B · PipeWire</div><select aria-label="System profile" id="mode"></select><small id="delay"></small></div>
+<div class="stage"><div class="kicker">C · Output</div><select aria-label="Device" id="device"><option value="48">Stereo · 48 kHz</option><option value="192">USB · 192 kHz</option><option value="bt">Bluetooth · A2DP</option><option value="skip">Mono / 5.1 / 7.1</option></select><small id="result"></small></div>
+</div>
+<p id="caveat"></p>
+<div class="cmd flex between"><code id="command"></code><button id="copy">Copy command</button></div>
+<p class="quiet">Illustration only. A rate request needs an idle graph and an allowed rate. Read the actual routing with <code>hifi-curve status</code>. Press Ctrl+C to stop a foreground run.</p>
+</section>
+<section>
+<div class="kicker">04 / Evidence</div><h2>What the tests found</h2>
+<div class="smallgrid"><article class="card"><h3>Five-band preference and recovery</h3>
+<div class="bars"><span>Closer to the preference</span><span>31 / 32</span><div class="rail"><i style="width:96.875%"></i></div><span>Closer to the original after a 3 dB cut</span><span>15 / 32</span><div class="rail"><i style="width:46.875%"></i></div><span>Closer after a 3 dB boost</span><span>17 / 32</span><div class="rail"><i style="width:53.125%"></i></div></div>
+<p>The test shifts 2.3 kHz before adding the same fixed curve to both paths. The adaptive layer can move the mix toward a preference without recovering its original balance.</p>
+</article><article class="card"><h3>Air · Upper-band error in dB</h3>
+<table><thead><tr><th>Input</th><th>Unprocessed</th><th>Air</th><th>Improved</th></tr></thead><tbody><tr><td>AAC 96 kb/s</td><td>11.49</td><td>9.22</td><td>27 / 32</td></tr><tr><td>Opus 96 kb/s</td><td>2.49</td><td>2.91</td><td>8 / 32</td></tr><tr><td>Unencoded</td><td>0.00</td><td>0.47</td><td>0 / 32</td></tr></tbody></table>
+<p>Lower is closer to the original 12–20 kHz envelope. A smaller error is no guarantee of better sound. Air is off by default.</p>
+</article></div>
+<div class="smallgrid"><article class="card"><h3>Added delay at 48 kHz</h3>
+<table><thead><tr><th>Profile</th><th>Frames</th><th>Time</th></tr></thead><tbody><tr><td>Game</td><td>0</td><td>0 ms</td></tr><tr><td>Balanced</td><td>56</td><td>1.17 ms</td></tr><tr><td>Reference</td><td>56</td><td>1.17 ms</td></tr><tr><td>Air</td><td>296</td><td>6.17 ms</td></tr></tbody></table>
+<p>Differences from the same direct path on a virtual device at 128, 256 and 512 frames. Wireless encoding and physical hardware add further delay.</p>
+</article><article class="card"><h3>Compatibility</h3><p>Firefox Web Audio played alongside native PipeWire and PulseAudio SDL streams, routed ALSA and a Windows XAudio2 probe under Proton’s Wine loader. All four pairings passed the stereo test on a virtual output.</p><p>Exclusive ALSA playback, manual JACK links, bitstream passthrough and physical device latency require separate checks. Mono calls and surround outputs are deliberately skipped.</p></article></div>
+</section>
+<div class="notes">
+<details><summary>Does the model generalize?</summary><p>The 1,768-parameter predictor had 1.58 dB of target error in training and 4.53 dB on 32 other recordings. A linear model scored 5.00 dB on the same panel. After mixing AAC with another intact recording, their rendered envelope errors differed by only 0.01 dB on average. Clean audio and three single-generation Opus settings became less accurate with synthesis. A low score cannot establish a listening preference.</p></details>
+<details><summary>Why does my DAC still show 48 kHz?</summary><p>Balanced uses up to 4× interpolation to estimate peaks between samples. This internal measurement does not change the output clock. A higher transport rate does not recreate details missing from a lossy file. Use the status command to distinguish the two.</p></details>
+<details><summary>Where did the methods come from?</summary><p><a href="https://pipewire.pages.freedesktop.org/wireplumber/policies/smart_filters.html">WirePlumber Smart Filters</a> · <a href="https://arxiv.org/abs/2607.12872">Low-Latency Neural Models for Real-Time Music Enhancement</a> · <a href="https://arxiv.org/abs/2609.28683">RESTORE</a> · <a href="https://magenta.withgoogle.com/magenta-realtime-3">Magenta RealTime 3</a></p></details>
+<details><summary>Source and licenses</summary><p id="credit"></p><pre>@@LICENSES@@</pre></details>
+</div>
+<footer class="flex between quiet"><b>Hi-Fi Curve</b><span>Rust / WebAssembly · Offline playback</span></footer>
+</main>
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const modes=["Balanced","Game","Reference","Air","Original"];
+const notes=[
+"Fixed voicing with subtle stereo-linked adjustments. Estimated peaks include the spaces between samples.",
+"Fixed voicing and 5 dB of headroom. No adaptive processing or lookahead.",
+"Flat EQ with the same 2 dB trim and peak protection as Balanced. Use this for a fair EQ comparison.",
+"Optional 48 kHz high-band synthesis, then Balanced. Added tones may be wrong. Check cymbals and consonants.",
+"Unprocessed browser decode. The loudness control still applies when enabled."
+];
+const modeOrder=[4,2,1,0,3];
+const wasmData="@@WASM@@",demoData="@@SAMPLE@@";
+const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const wasm=WebAssembly.instantiate(decode(wasmData),{}).then(r=>r.instance.exports);
+let selected=0,source=null,stems=[],ctx=null,master=null,playing=false,at=0,started=0,playingNodes=[],animation=0,job=0,quiz=null,resumeSeek=false;
+const rate=48000;
+let playTicket=0;
+const sec=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0");
+const duration=()=>stems[0]?.buffer.duration||0;
+const current=()=>playing?(Math.max(0,ctx.currentTime-started)+at)%duration():at;
+function chart(){
+ const w=470,h=155,l=31,r=456,mid=72;
+ const x=f=>l+Math.log(f/30)/Math.log(18000/30)*(r-l), y=db=>mid-34*db;
+ let html="";
+ const rule=(a,b,c,d)=>'<path d="M'+a+' '+b+'L'+c+' '+d+'" stroke="#41524d" stroke-width=".8"/>';
+ const label=(a,b,str,anchor="middle")=>'<text x="'+a+'" y="'+b+'" fill="#afc3b9" font-size="12" font-family="monospace" text-anchor="'+anchor+'">'+str+'</text>';
+ for(const n of [-1,0,1])html+=rule(l,y(n),r,y(n))+label(22,y(n)+4,n>0?"+1":String(n),"end");
+ for(const f of [50,130,350,1000,2300,5000,10000])html+=rule(x(f),11,x(f),127)+label(x(f),145,f>=1000?f/1000+"k":f);
+ const adjust=stems[selected]?.stats.slice(2)||[0,0,0,0,0];
+ const curve=f=>{
+    if(selected===2||selected===4)return 0;
+    let re=1,im=0;
+    const w=2*Math.PI*f/rate, c=Math.cos(w),s=Math.sin(w),cc=Math.cos(2*w),ss=Math.sin(2*w);
+    [130,350,2300,5000,10000].forEach((hz,k)=>{
+      const t=2*Math.PI*hz/rate;
+      const a=Math.sin(t)/(2*[.75,.9,1.15,1.5,.85][k]);
+      const ar=(1+a)-2*Math.cos(t)*c+(1-a)*cc,ai=2*Math.cos(t)*s-(1-a)*ss;
+      const br=a*(1-cc),bi=a*ss,m=(10**([.5,-.75,1,0,.5][k]/20)-1+adjust[k])/(ar*ar+ai*ai);
+      re+=(br*ar+bi*ai)*m;im+=(bi*ar-br*ai)*m;
+    });
+    return 20*Math.log10(Math.hypot(re,im));
+ };
+ let path="";
+ for(let i=0;i<=300;i++){let f=30*(18000/30)**(i/300);path+=(i?" L":"M")+x(f).toFixed(2)+" "+y(curve(f)).toFixed(2);}
+ html+='<path d="'+path+'" stroke="#a5eac7" stroke-width="2.5" stroke-linecap="round" fill="none"/>';
+ for(const f of [130,350,2300,5000,10000])html+='<circle cx="'+x(f)+'" cy="'+y(curve(f))+'" fill="#a5eac7" r="3.3"/>';
+ $("chart").innerHTML=html;
+}
+function wave(){
+ const canvas=$("wave"),w=canvas.width=1200,h=canvas.height=200;
+ const c=canvas.getContext("2d");c.fillStyle="#88b99f";
+ const a=stems[4]?.buffer.getChannelData(0);
+ if(!a){c.fillRect(0,100,w,1);return;}
+ let peak=1e-6;for(let i=0;i<a.length;i++)peak=Math.max(peak,Math.abs(a[i]));
+ for(let x=0;x<w;x+=5){let n=0;for(let i=Math.floor(x*a.length/w);i<Math.floor((x+5)*a.length/w);i++)n=Math.max(n,Math.abs(a[i]));let v=Math.max(1,n*91/peak);c.fillRect(x,h/2-v,3,2*v);}
+}
+function position(){
+ const t=current();$("time").value=t;$("counter").textContent=sec(t)+" / "+sec(duration());
+ $("cursor").style.left=(duration()?t*100/duration():0)+"%";
+}
+function draw(){position();if(playing)animation=requestAnimationFrame(draw);}
+function trim(k){
+ if(!stems.length)return 1;
+ const gain=$("match").checked?stems[k].gain:Math.min(1,10**((-1-stems[k].stats[1])/20));
+ return Number.isFinite(gain)?gain:1;
+}
+function update(){
+ $("summary").textContent=notes[selected];
+ [...$("modes").children].forEach(b=>b.setAttribute("aria-pressed",Number(b.dataset.id)===selected));
+ playingNodes.forEach(({g},i)=>g.gain.setTargetAtTime(i===selected?trim(i):0,ctx.currentTime,.009));
+ const item=stems[selected];
+ if(item){
+  const db=20*Math.log10(trim(selected));
+  $("lufs").textContent=Number.isFinite(item.stats[0])?(item.stats[0]+db).toFixed(1)+" LUFS   ·   "+(item.stats[1]+db).toFixed(1)+" dBTP   ·   Δ "+db.toFixed(1)+" dB":"—";
+ }else $("lufs").textContent="EQ · dB / Hz";
+ chart();
+}
+function stop(){
+ ++playTicket;
+ if(!playing)return;
+ at=current();playing=false;cancelAnimationFrame(animation);
+ for(const {b,g} of playingNodes){g.gain.setTargetAtTime(0,ctx.currentTime,.006);b.stop(ctx.currentTime+.04);}
+ playingNodes=[];$("play").textContent="▶ Play";position();
+}
+async function play(){
+ if(playing){stop();return;}
+ if(!stems.length)return;
+ const request=++playTicket;
+ if(!ctx){ctx=new AudioContext();master=ctx.createGain();master.connect(ctx.destination);}
+ await Promise.race([ctx.resume(),new Promise((_,reject)=>setTimeout(()=>reject(new Error("Device timeout")),4500))]);
+ if(request!==playTicket||!stems.length)return;
+ master.gain.value=Number($("level").value);
+ started=ctx.currentTime+.025;
+ playingNodes=stems.map(({buffer},i)=>{
+   const b=ctx.createBufferSource(),g=ctx.createGain();b.buffer=buffer;b.loop=true;g.gain.value=i===selected?trim(i):0;
+   b.connect(g).connect(master);b.start(started,Math.min(duration()-.0001,Math.max(0,at)));return {b,g};
+ });
+ playing=true;$("play").textContent="Ⅱ Pause";draw();
+}
+function closeTest(done=false){
+ if(!quiz)return;
+ const q=quiz;
+ quiz=null;selected=q.original;$("match").disabled=false;$("match").checked=q.matched;
+ document.querySelector(".right").classList.remove("trial");$("blind").hidden=true;
+ $("test").textContent="Start ABX · 12 trials";$("trialLog").textContent=done?q.score+" / 12":"";
+ $("feedback").textContent=done?"ABX "+q.score+"/12 · This measures discrimination. Repeated attempts can inflate the score.":"";
+ update();
+}
+function nextTrial(){
+ const q=quiz;
+ q.answer=crypto.getRandomValues(new Uint8Array(1))[0]&1;q.heard=0;
+ $("trialLog").textContent=(q.number+1)+" / 12";
+ $("blindHead").textContent="A · "+modes[q.pair[0]]+"   B · "+modes[q.pair[1]];
+ for(const button of $("votes").children)button.disabled=true;
+ for(const button of $("audition").children)button.setAttribute("aria-pressed","false");
+ selected=q.pair[0];update();
+}
+$("test").onclick=()=>{
+ if(quiz){closeTest();return;}
+ const pair=selected===3?[0,3]:selected===2?[4,2]:selected===4?[4,0]:[2,selected];
+ quiz={original:selected,matched:$("match").checked,pair,number:0,score:0};
+ $("match").checked=true;$("match").disabled=true;
+ document.querySelector(".right").classList.add("trial");$("blind").hidden=false;
+ $("test").textContent="End test";$("feedback").textContent="";nextTrial();
+};
+[...$("audition").children].forEach((b,k)=>b.onclick=async()=>{
+ const q=quiz;if(!q)return;
+ selected=q.pair[k===2?q.answer:k];update();
+ [...$("audition").children].forEach((v,i)=>v.setAttribute("aria-pressed",i===k));
+ if(!playing){try{await play();}catch(e){error(e);return;}}
+ if(quiz!==q||!playing)return;
+ q.heard|=1<<k;
+ if(q.heard===7)for(const button of $("votes").children)button.disabled=false;
+});
+[...$("votes").children].forEach((b,k)=>b.onclick=()=>{
+ if(!quiz||quiz.heard!==7)return;
+ if(quiz.answer===k)quiz.score++;
+ if(++quiz.number===12)closeTest(true);else nextTrial();
+});
+function error(e){$("feedback").textContent="Cannot play this file. Try a local WAV, FLAC or MP3 file supported by the browser.";console.warn(e.message);}
+async function prepare(ticket){
+ closeTest();stop();at=0;stems=[];$("play").disabled=true;$("test").disabled=true;$("trialLog").textContent="";
+ $("feedback").textContent="Preparing matched audio…";
+ const fx=await wasm;
+ const offset=Number($("offset").value);
+ const start=offset*rate,len=Math.min(20*rate,source.length-start);
+ const ptr=fx.reserve_input(len);if(!ptr)throw new Error("Length outside range");
+ const samples=new Float32Array(fx.memory.buffer,ptr,2*len);
+ const left=source.getChannelData(0),right=source.getChannelData(source.numberOfChannels>1?1:0);
+ for(let i=0;i<len;i++){samples[i*2]=left[i+start];samples[i*2+1]=right[i+start];}
+ let results=[];
+ for(let k=0;k<5;k++){
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+   if(ticket!==job)return;
+   const out=fx.render_audio(k);if(!out)throw new Error("Missing processing mode");
+   const buf=new Float32Array(fx.memory.buffer,out,2*len);
+   const stats=Array.from(new Float32Array(fx.memory.buffer,fx.statistics(),7));
+   const buffer=new AudioBuffer({length:len,numberOfChannels:2,sampleRate:rate});
+   const l=buffer.getChannelData(0),r=buffer.getChannelData(1);
+   for(let i=0;i<len;i++){l[i]=buf[2*i];r[i]=buf[2*i+1];}
+   results.push({buffer,stats});
+ }
+ const target=Math.min(...results.map(({stats:s})=>s[0]+Math.min(0,-1-s[1])));
+ results.forEach(item=>item.gain=Number.isFinite(target)?Math.min(1,10**((target-item.stats[0])/20)):1);
+ stems=results;$("offsetLabel").textContent="Start "+sec(offset);
+ $("time").max=duration();$("time").disabled=false;$("play").disabled=false;$("test").disabled=false;
+ $("feedback").textContent="Ready · "+sec(duration())+" · 48 kHz";
+ wave();position();update();
+}
+async function load(data,label){
+ closeTest();stop();const ticket=++job;$("play").disabled=true;$("test").disabled=true;$("feedback").textContent="Decoding audio…";
+ source=null;stems=[];at=0;resumeSeek=false;$("time").disabled=true;$("offsetBox").hidden=true;$("trialLog").textContent="";
+ $("track").textContent=label;$("sampleInfo").textContent="";wave();position();update();
+ try{
+  const decoder=new OfflineAudioContext(2,1,rate);
+  const audio=await decoder.decodeAudioData(await data);
+  if(ticket!==job)return;
+  if(audio.numberOfChannels>2||audio.length<rate/2)throw new Error("Choose a mono or stereo file at least half a second long");
+  source=audio;$("track").textContent=label;
+  $("sampleInfo").textContent="48 kHz · "+(source.numberOfChannels===1?"Mono × 2":"Stereo")+" · "+sec(source.duration);
+  $("offset").value=0;$("offset").max=Math.max(0,Math.floor(audio.duration-20));$("offsetBox").hidden=audio.duration<21;
+  await prepare(ticket);
+ }catch(e){if(ticket===job)error(e);}
+}
+function route(){
+ const mode=Number($("mode").value),dev=$("device").value;
+ const high=$("hi");
+ high.disabled=![0,2].includes(mode)||dev!=="192";if(high.disabled)high.checked=false;
+ const rate=high.checked?192000:dev==="192"?Number($("source").value):48000;
+ const dsp=mode===1?0:(rate<=96000?32:0)+Math.min(96,Math.floor(rate/2000))+((mode===3&&rate===48000)?240:0);
+ const raw=dev==="skip"||mode===4;
+ $("result").textContent=raw?"Direct":(rate/1000)+" kHz"+(dev==="bt"?" · PCM → codec":" · PCM");
+ $("delay").textContent=raw?"No filter":"DSP +"+(dsp*1000/rate).toFixed(2)+" ms";
+ $("caveat").textContent=raw?"Leave the original channel layout intact.":dev==="bt"?"Bluetooth re-encodes the signal after filtering. Transport delay depends on the codec.":mode===3&&rate!==48000?"Air uses Balanced outside 48 kHz.":high.checked?"Suggest 192 kHz without forcing a shared clock.":"The system keeps its current default device and negotiates the rate.";
+ $("command").textContent=raw?"hifi-curve status":"hifi-curve run "+["balanced","game","reference","air"][mode]+(high.checked?" --high-rate":"");
+}
+for(const i of modeOrder){
+ const b=document.createElement("button");b.textContent=modes[i];b.dataset.id=i;b.onclick=()=>{selected=i;update();$("mode").value=i;route();};$("modes").append(b);
+}
+modes.forEach((text,i)=>$("mode").add(new Option(text,i)));
+for(const k of ["source","device","hi","mode"])$(k).onchange=route;
+$("play").onclick=()=>play().catch(error);
+$("match").onchange=update;
+$("level").oninput=()=>{if(master)master.gain.setTargetAtTime(+$("level").value,ctx.currentTime,.012);};
+$("time").oninput=()=>{let t=Number($("time").value);resumeSeek=resumeSeek||playing;stop();at=t;position();};
+$("time").onchange=()=>{if(resumeSeek&&!playing)play().catch(error);resumeSeek=false;};
+$("offset").onchange=()=>prepare(++job).catch(error);
+$("offset").oninput=()=>$("offsetLabel").textContent="Start "+sec(+$("offset").value);
+$("upload").onchange=async e=>{let file=e.target.files[0];if(file)await load(file.arrayBuffer(),file.name);};
+$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("command").textContent);$("copy").textContent="Copied";setTimeout(()=>$("copy").textContent="Copy command",1500);}catch{const r=document.createRange();r.selectNodeContents($("command"));getSelection().removeAllRanges();getSelection().addRange(r);}};
+$("demo").hidden=!demoData;$("demo").onclick=()=>load(decode(demoData).buffer,"BaDoink · Rock Loop 132 BPM");
+$("credit").textContent=demoData?"Local example · BaDoink, Rock Loop 132 BPM, Freesound 566507 (CC0). Six-second excerpt from an AAC 96 kb/s decode.":"No recording bundled.";
+document.querySelector(".file").onkeydown=e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();$("upload").click();}};
+route();chart();wave();update();if(demoData)$("demo").click();
+</script>
+</html>

@@ -1,0 +1,29 @@
+# Contributing
+
+This project focuses on low-latency local stereo playback. Keep the audio callback allocation-free and avoid network access, personal identifiers and application-specific routing rules. Separate small, reviewable changes from experimental model updates.
+
+## Before sending a change
+
+Read the [routing and DSP design](docs/design.md) and [validation report](docs/results.md). Include a short description of the problem, how to reproduce it and checks you ran. Use a synthetic signal or material cleared for redistribution. For UI changes include a screenshot with public example content. Keep raw graph dumps, home paths, hardware identifiers, recording metadata and private audio out of reports.
+
+```sh
+cargo fmt --all --check
+rustfmt --check --edition 2024 tests/windows/xaudio.rs
+cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --all-targets --all-features -- -D warnings
+cargo test --locked
+cargo test --locked --all-features
+cargo test --locked --all-features --example predictors
+cargo build --release --locked --features neural
+bash -n install.sh
+cargo run --release --locked --features neural --example session -- --browser --matrix
+```
+
+Run the integration test as a regular user with the dependencies in the report. It creates a private sound server, session bus and optional browser profile. The desktop filter can remain off. For compatibility changes, also run the relevant ALSA or Wine probe. For a model change, freeze a fresh holdout set and describe the data rights, separation, runtime, clean-signal effects, failures and listening protocol. Do not select parameters on published test results.
+
+## Release checks
+
+- Review changes to the locked dependency tree. Run `cargo audit` with a current RustSec database. Regenerate the notices using `cargo about generate --all-features --frozen docs/licenses.hbs -o THIRD_PARTY.txt`, normalize line endings to LF and trim trailing whitespace and empty lines. Review the licenses as well as the generated report.
+- Build the [offline listening room](docs/browser.md) and verify a local clip, playback switching, loudness matching, ABX reset and the route diagram in a current browser. Test a narrow window.
+- Check a staged install with `DESTDIR="$(mktemp -d)" ./install.sh`. Verify that it copies the library, binary and unit without enabling the service. Test the packaged sources from an empty directory using the locked build. Do not include local recordings, profiles, executable test clients or generated caches in the archive.
+- Include a checksum and preserve the version, MIT license, model card and dependency notices. Review the [reporting guidance](SECURITY.md) before making a public tracker available.

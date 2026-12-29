@@ -1,0 +1,14 @@
+/target
+/dist
+*.wav
+*.flac
+*.raw
+*.log
+
+/cc0
+/pairs
+/trained.f32le
+/listening-room.html
+/my-audit.csv
+/my-predictors.csv
+/cpu.csv

@@ -1,0 +1,90 @@
+# Hi-Fi Curve
+
+A small Rust playback processor for Linux. Games, browsers and music players that use normal WirePlumber routing share the filter for their selected stereo device. Existing streams can move into the filter while playing. The physical sink remains the desktop default.
+
+**Experimental 0.1.0** runs locally with an optional user service. The audio path requires no account, telemetry or network access. The default profile applies a mild EQ. Neural high-band synthesis requires explicit selection.
+
+```text
+Native PipeWire / PulseAudio compatibility / routed ALSA
+                 │
+        WirePlumber smart policy
+                 │
+      stereo bus for the chosen device
+                 │
+      optional Air → tone → peak guard
+                 │
+        existing physical output
+```
+
+## Build and try
+
+Use a current Linux session with PipeWire, its filter-chain and LADSPA support, WirePlumber smart filters and an active stereo sink. Tested with PipeWire 1.6.12 and WirePlumber 0.5.21. Build with stable Rust, Cargo, pkg-config, libclang and the PipeWire / SPA development headers. Arch provides them through its Rust toolchain, pkgconf, clang and PipeWire packages. On Debian-family distributions look for pkg-config, libclang-dev, libpipewire-0.3-dev and libspa-0.2-dev. The browser and SDL2 are optional integration-test clients.
+
+```sh
+cargo build --release --locked
+./target/release/hifi-curve status
+./target/release/hifi-curve run balanced
+```
+
+Keep the terminal open. Start playback in any normal client, then run the status command in a second terminal. Look for incoming streams, two active return channels and no unexpected direct streams. The status command distinguishes application formats, the estimated filter clock and the sink format. A confirmed DSP delay means the server reports the expected frame count. Press **Ctrl+C** to stop the foreground session. Leave the sound card selected in the desktop. A mixer can list an additional filter endpoint while it runs.
+
+The following commands are individual trials. Stop one before starting another.
+
+| Foreground command | Processing | Additional DSP delay at 48 kHz |
+| --- | --- | ---: |
+| `hifi-curve run balanced` | Five fixed bands, slow linked adaptation and peak guard | 1.17 ms |
+| `hifi-curve run game` | Same fixed tone, no lookahead, −5 dB headroom, requests 128 frames at 48 kHz | 0 ms |
+| `hifi-curve run reference` | Flat tone, −2 dB headroom and the same peak guard as Balanced | 1.17 ms |
+| `hifi-curve run air` | Experimental synthesis at 48 kHz, then Balanced | 6.17 ms |
+| `hifi-curve run balanced --high-rate` | Suggest up to 192 kHz on a capable wired device | Depends on the negotiated rate |
+
+To include Air in a source build, use `cargo build --release --locked --features neural`. The default cargo build omits the FFT dependency and the model. The per-user installer includes both for easy comparison and leaves Air switched off. At rates other than 48 kHz the Air profile uses Balanced. High-rate preference is available with Balanced and Reference. For exact unprocessed routing, exit the foreground program or stop the service.
+
+## Install for one user
+
+```sh
+./install.sh
+~/.local/bin/hifi-curve run
+```
+
+The installer copies the command, the DSP library and a user unit. It preserves the service's existing enabled state and leaves a new install inactive. The optional `--without-neural` build is smaller. Add `~/.local/bin` to the shell search path if necessary. The foreground command works without systemd.
+
+After stopping the foreground process, choose any of the following user-service actions.
+
+```sh
+hifi-curve on balanced
+hifi-curve on game
+hifi-curve on balanced --high-rate
+hifi-curve status --json
+hifi-curve off
+```
+
+`on` enables login startup and restarts the service. Bare `on` reuses the last saved profile. `off` stops the service and disables autostart. Profile changes re-create the filters, so a short interruption is possible. No daemon restart or system-level installation is needed.
+
+To remove the installed files, run `hifi-curve off`, delete just the following files and run `systemctl --user daemon-reload`. The configuration root follows XDG_CONFIG_HOME, normally `~/.config`.
+
+- `~/.local/bin/hifi-curve`
+- `~/.local/lib/hifi-curve/libhifi_curve.so`
+- `~/.config/systemd/user/hifi-curve.service`
+- `~/.config/hifi-curve/service.conf` if a profile was saved
+
+## Rates, routing and limits
+
+* The native Rust controller follows sink changes through the PipeWire registry. It matches a device by its temporary PipeWire object number. The filter runs in a separate PipeWire client with a Rust LADSPA module. Closing it returns routing to WirePlumber. The service retries a failed process with a limit of three starts per minute.
+* Device-backed stereo FL/FR sinks are eligible. A two-channel sink without positions is accepted. Mono headset calls, true surround sinks, existing virtual endpoints and microphone chains are left alone. A game already downmixed to stereo is eligible. Stereo Bluetooth can be processed before encoding. No codec, profile, volume or default device is chosen by the program.
+* ALSA hardware-exclusive, encoded passthrough, manual JACK connections, unusual policies, virtual-device chains and role-specific routing can bypass the effect. Check actual links. A direct path is useful for bit-transparent listening. The active filter changes samples.
+* `--high-rate` checks advertised raw stereo formats, in order 192, 176.4, 96 and 88.2 kHz. It sets a PipeWire rate suggestion only on eligible wired outputs. The graph may decline it while busy or if a rate is absent from the server's allowed set. A filter can influence the shared graph quantum and rate when active. Source and sink formats can differ. `status` reports negotiated PCM formats, which do not identify the original master or prove a downstream DAC clock.
+* At 44.1/48 kHz, 4× windowed-sinc interpolation estimates peaks between samples. At 88.2/96 kHz it uses 2×. This detector leaves samples at the graph rate. The transport conversion for a higher-rate graph is performed by PipeWire. The optional recommendations in [the design notes](docs/design.md) describe resampling quality settings. No process forces system metadata.
+* There is no universal measured headphone correction. The reference describes a musical preference from seven example excerpts. Low-bitrate artifacts, channel mapping errors and headset call mode need separate diagnosis.
+
+## Evidence
+
+In a private server with a virtual sink, Firefox Web Audio played alongside four different clients. Stereo probes verified SDL via native PipeWire and PulseAudio, routed ALSA, and a Windows XAudio2 program using the Wine loader from Proton. The fixture used no commercial games. A simultaneous dry tap distinguished DSP delay from the fixture's own buffering. A 32-file independent check found improved high-band envelope error for 27 AAC files and 8 Opus files. Mean Opus error increased. **Air remains experimental.** None of these numbers measures human preference.
+
+Read the [results and reproduction commands](docs/results.md), [evaluation protocol](docs/method.md), [model card](model/README.md) and [research notes](docs/research.md). The [browser lab](docs/browser.md) runs the same DSP offline on your own clips.
+
+[![Offline listening room with a six-second stereo clip and the Balanced EQ response](docs/listening-room.png)](docs/browser.md)
+
+## License
+
+MIT for the project code and original learned weights. [Third-party notices](THIRD_PARTY.txt) cover locked Rust dependencies. PipeWire, WirePlumber, SDL, Firefox and the offline acquisition or encoding tools are separate system programs or libraries with their own licenses. The source distribution contains no music or third-party model checkpoints. See [contributing](CONTRIBUTING.md) for release checks.
