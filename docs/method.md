@@ -2,7 +2,9 @@
 
 This is a small engineering audit. A closer spectral match, lower error or higher rate cannot demonstrate a listening preference. There are no human ratings. Results apply to this collection and the specified implementations.
 
-## Unseen material
+## Original 0.1 evaluation panel
+
+The [0.2 validation report](validation.md) describes the new holdout. The original panel below now serves as regression data.
 
 The 32 files in [unseen.txt](../model/unseen.txt) are a deterministic new panel from the pinned [SoundSafari CC0 repository](https://github.com/SoundSafari/CC0-1.0-Music/tree/655388f987eacf6d08d73080fcc3e727f267bfde). The panel was fixed before evaluating this DSP version. No audio files are redistributed. File selection used these rules.
 

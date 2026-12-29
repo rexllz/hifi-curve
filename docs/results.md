@@ -1,4 +1,6 @@
-# Validation report
+# 0.1 validation archive
+
+See [0.2 validation](validation.md) for the current renderer and timing matrix. To reproduce the historical figures below, use the v0.1.0 tag. The current session command exercises the updated test clients.
 
 Reference run on 2026-12-29, Linux x86-64, Rust 1.101.0, PipeWire 1.6.12, WirePlumber 0.5.21, SDL 2.32.76 compatibility library, Firefox 162 and FFmpeg 9.1. The CPU was a Ryzen 9 9955HX. These are single-machine engineering measurements. See the [method](method.md) and raw tables below. No private music, microphone or desktop stream was recorded.
 

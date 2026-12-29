@@ -23,10 +23,13 @@ fn main() {
     let download = std::env::args().skip(1).any(|s| s == "--download");
     fs::create_dir_all("cc0").unwrap();
     fs::create_dir_all("pairs").unwrap();
-    let audit = std::env::args().skip(1).any(|s| s == "--audit");
+    let new_panel = std::env::args().any(|s| s == "--holdout");
+    let audit = new_panel || std::env::args().any(|s| s == "--audit");
     let extend = std::env::args().skip(1).any(|s| s == "--extended");
     assert!(!extend || audit, "--extended requires --audit");
-    let manifest = if audit {
+    let manifest = if new_panel {
+        include_str!("../model/holdout.txt")
+    } else if audit {
         include_str!("../model/unseen.txt")
     } else {
         include_str!("../model/sources.txt")
@@ -38,6 +41,7 @@ fn main() {
         };
         let raw = format!("cc0/{id}.raw");
         if !Path::new(&raw).exists() && download {
+            let partial = format!("{raw}.partial");
             execute(
                 "curl",
                 &[
@@ -51,10 +55,16 @@ fn main() {
                     "--retry",
                     "2",
                     "-o",
-                    &raw,
+                    &partial,
                     &format!("{ROOT}/{path}"),
                 ],
             );
+            let digest = Command::new("sha256sum").arg(&partial).output().unwrap();
+            assert!(
+                digest.status.success() && digest.stdout.starts_with(hash.as_bytes()),
+                "checksum mismatch for {id}"
+            );
+            fs::rename(partial, &raw).unwrap();
         }
         let check = Command::new("sha256sum").arg(&raw).output().unwrap();
         assert!(

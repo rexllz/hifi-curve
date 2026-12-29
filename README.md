@@ -2,7 +2,7 @@
 
 A small Rust playback processor for Linux. Games, browsers and music players that use normal WirePlumber routing share the filter for their selected stereo device. Existing streams can move into the filter while playing. The physical sink remains the desktop default.
 
-**Experimental 0.1.0** runs locally with an optional user service. The audio path requires no account, telemetry or network access. The default profile applies a mild EQ. Neural high-band synthesis requires explicit selection.
+**Experimental 0.2.0** runs locally with an optional user service. The audio path requires no account, telemetry or network access. The default profile applies a mild EQ. Neural high-band synthesis requires explicit selection.
 
 ```text
 Native PipeWire / PulseAudio compatibility / routed ALSA
@@ -16,11 +16,19 @@ Native PipeWire / PulseAudio compatibility / routed ALSA
         existing physical output
 ```
 
+[Download 0.2.0](https://github.com/rexllz/hifi-curve/releases/tag/v0.2.0) · [Validation and failure cases](docs/validation.md) · [Model and training](model/README.md) · [Security](SECURITY.md)
+
+## Try it without installing
+
+Download `listening-room.html` from the release, open it locally and choose a file. Compare Original, Reference, Game, Balanced and Air at matched loudness. The [offline player](docs/browser.md) runs the Rust engine in WebAssembly and includes an ABX test. It affects only the selected clip. Stop any system filter before comparing.
+
 ## Build and try
 
 Use a current Linux session with PipeWire, its filter-chain and LADSPA support, WirePlumber smart filters and an active stereo sink. Tested with PipeWire 1.6.12 and WirePlumber 0.5.21. Build with stable Rust, Cargo, pkg-config, libclang and the PipeWire / SPA development headers. Arch provides them through its Rust toolchain, pkgconf, clang and PipeWire packages. On Debian-family distributions look for pkg-config, libclang-dev, libpipewire-0.3-dev and libspa-0.2-dev. The browser and SDL2 are optional integration-test clients.
 
 ```sh
+git clone --branch v0.2.0 https://github.com/rexllz/hifi-curve.git
+cd hifi-curve
 cargo build --release --locked
 ./target/release/hifi-curve status
 ./target/release/hifi-curve run balanced
@@ -77,11 +85,23 @@ To remove the installed files, run `hifi-curve off`, delete just the following f
 * At 44.1/48 kHz, 4× windowed-sinc interpolation estimates peaks between samples. At 88.2/96 kHz it uses 2×. This detector leaves samples at the graph rate. The transport conversion for a higher-rate graph is performed by PipeWire. The optional recommendations in [the design notes](docs/design.md) describe resampling quality settings. No process forces system metadata.
 * There is no universal measured headphone correction. The reference describes a musical preference from seven example excerpts. Low-bitrate artifacts, channel mapping errors and headset call mode need separate diagnosis.
 
+## Troubleshooting
+
+| Symptom | First check |
+| --- | --- |
+| No effect in a game or browser | Run `hifi-curve status` during playback. Confirm a stereo device, incoming streams and both return links. Check for a direct or exclusive route. |
+| The DAC stays at 48 kHz | Check the negotiated sink rate separately from the client format. Stop other playback before trying `balanced --high-rate`. A 192 kHz transport cannot recover lost frequencies. |
+| The sound becomes dull during calls | Check the Bluetooth profile and channel count. The filter skips headset call mode. |
+| Air sounds harsh or changes little | Compare with Balanced at matched loudness. Air only synthesizes at 48 kHz with sufficient evidence of a cutoff. |
+| Silence or unexpected volume | Lower the volume and stop the foreground process or run `hifi-curve off`. Confirm normal direct playback before restarting. |
+
 ## Evidence
 
-In a private server with a virtual sink, Firefox Web Audio played alongside four different clients. Stereo probes verified SDL via native PipeWire and PulseAudio, routed ALSA, and a Windows XAudio2 program using the Wine loader from Proton. The fixture used no commercial games. A simultaneous dry tap distinguished DSP delay from the fixture's own buffering. A 32-file independent check found improved high-band envelope error for 27 AAC files and 8 Opus files. Mean Opus error increased. **Air remains experimental.** None of these numbers measures human preference.
+In the [0.2 evaluation](docs/validation.md), Air reduced the mean 12–20 kHz envelope error on AAC 96 kb/s from 11.699 to 10.751 dB across 32 new recordings. Opus 96 showed no measurable benefit. On the older regression panel, cases worsening by more than 1 dB fell from 20 to 5 out of 320, with smaller improvements on AAC. These measurements say nothing about listener preference.
 
-Read the [results and reproduction commands](docs/results.md), [evaluation protocol](docs/method.md), [model card](model/README.md) and [research notes](docs/research.md). The [browser lab](docs/browser.md) runs the same DSP offline on your own clips.
+The isolated playback matrix tests Firefox alongside SDL clients on a virtual sink. The earlier report also covers routed ALSA and a Windows XAudio2 probe through Wine. Commercial games and physical playback latency remain unverified.
+
+Read the [earlier results and reproduction commands](docs/results.md), [evaluation protocol](docs/method.md), [model card](model/README.md) and [research notes](docs/research.md). The [browser lab](docs/browser.md) runs the same DSP offline on your own clips.
 
 [![Offline listening room with a six-second stereo clip and the Balanced EQ response](docs/listening-room.png)](docs/browser.md)
 

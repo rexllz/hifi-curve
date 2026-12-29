@@ -156,7 +156,12 @@ fn main() {
     println!(
         "split,id,input,target_values,zero_mae,linear_mae,model_mae,spectral_values,dry_error,linear_error,air_error"
     );
-    for split in ["train", "dev", "test", "audit"] {
+    let panels: &[&str] = if std::env::args().any(|s| s == "--holdout") {
+        &["holdout"]
+    } else {
+        &["train", "dev", "test", "audit"]
+    };
+    for &split in panels {
         let ids: Vec<_> = tracks(split).collect();
         for (k, id) in ids.iter().enumerate() {
             let clean = pcm(id, "clean");
@@ -165,7 +170,7 @@ fn main() {
             for codec in ["clean", "aac64", "aac96", "aac160"] {
                 run(codec);
             }
-            if split == "audit" {
+            if matches!(split, "audit" | "holdout") {
                 for codec in ["mp396", "opus64", "opus96", "opus160", "aac96_opus96"] {
                     run(codec);
                 }
@@ -213,7 +218,11 @@ mod tests {
         let x: Vec<_> = (0..N * 30 + 27)
             .map(|i| {
                 let t = std::f32::consts::TAU * i as f32 / 48000.;
-                let l = 0.05 * ((6900. * t).sin() + (7800. * t).sin() + (9800. * t).sin());
+                // A comb with a sharp low-pass edge exercises the active renderer.
+                let l = (30..=74)
+                    .step_by(2)
+                    .map(|k| 0.01 * ((k as f32 + 0.5) * 200. * t).sin())
+                    .sum::<f32>();
                 [l, -0.25 * l]
             })
             .collect();

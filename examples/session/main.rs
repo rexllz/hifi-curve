@@ -1,4 +1,5 @@
 //! End-to-end test on a new, hardware-free server. No desktop configuration.
+mod client;
 mod compat;
 mod game;
 mod server;
@@ -310,6 +311,16 @@ fn high(rig: &Rig, web: bool) -> Result<()> {
 
 fn main() -> Result<()> {
     let opts: Vec<String> = env::args().skip(1).collect();
+    if let [side, rate, q] = opts.as_slice()
+        && matches!(side.as_str(), "play" | "capture")
+    {
+        let (rate, q) = (rate.parse()?, q.parse()?);
+        ensure(
+            (44100..=192000).contains(&rate) && (128..=1024).contains(&q),
+            "invalid test format",
+        )?;
+        return client::worker(side == "play", rate, q);
+    }
     let has = |arg: &str| opts.iter().any(|s| s == arg);
     if has("--game-worker") {
         return Ok(game::play()?);

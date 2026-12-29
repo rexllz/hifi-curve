@@ -147,8 +147,29 @@ pub struct Processor<'a, P = Model> {
     model: &'a P,
     prev: Option<Energy>,
     smoothed: Energy,
+    bins: [f32; BINS],
     envelope: f32,
     gated: bool,
+}
+
+// Check the local shape at 200 Hz resolution. A gradual taper can look
+// like a brick wall when comparing bands several kHz apart.
+fn cutoff(bins: &[f32; BINS], level: f32) -> f32 {
+    let max = |v: &[f32]| v.iter().copied().fold(0., f32::max);
+    let mut score = 0f32;
+    for k in LO * BAND..=(LO + OUT) * BAND {
+        let last = bins[k - 1];
+        if last < level * 1e-6 || last < 10. * bins[k] {
+            continue;
+        }
+        let before = &bins[k - BAND..k - 1];
+        let support = before.iter().copied().fold(last, f32::min);
+        let flat = support / max(&bins[k - BAND..k]);
+        let tail = max(&bins[k + 1..k + BAND]);
+        let drop = (1. - 100. * tail / last).clamp(0., 1.);
+        score = score.max(((flat - 0.2) / 0.3).clamp(0., 1.) * drop);
+    }
+    score
 }
 
 // Require a steep edge with evidence across multiple donor bands. Continuous
@@ -177,6 +198,7 @@ impl<'a, P: Predictor> Processor<'a, P> {
             model,
             prev: None,
             smoothed: [0.; BANDS],
+            bins: [0.; BINS],
             envelope: 0.,
             gated: true,
         }
@@ -197,10 +219,20 @@ impl<'a, P: Predictor> Processor<'a, P> {
             for (a, v) in self.smoothed.iter_mut().zip(p) {
                 *a += if initial { v - *a } else { (v - *a) * SLOW };
             }
+            for (i, a) in self
+                .bins
+                .iter_mut()
+                .enumerate()
+                .take(BANDS * BAND)
+                .skip((LO - 1) * BAND)
+            {
+                let v = z[0][i].norm_sqr() + z[1][i].norm_sqr();
+                *a += if initial { v - *a } else { (v - *a) * SLOW };
+            }
             let goal = if s < FLOOR {
                 0.
             } else {
-                confidence(&self.smoothed)
+                confidence(&self.smoothed) * cutoff(&self.bins, total(&self.smoothed))
             };
             self.envelope +=
                 (goal - self.envelope) * if goal > self.envelope { FAST } else { SLOW };
@@ -289,6 +321,7 @@ impl Stream {
         self.ready = false;
         self.fx.prev = None;
         self.fx.smoothed.fill(0.);
+        self.fx.bins.fill(0.);
         self.fx.envelope = 0.;
     }
     #[inline]
@@ -321,6 +354,24 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn require_a_supported_cutoff_and_clear_history_on_reset() {
+        let mut bins = [0.; BINS];
+        assert_eq!(cutoff(&bins, 1.), 0.);
+        bins[74] = 1.;
+        assert_eq!(cutoff(&bins, 1.), 0.);
+        bins[..75].fill(1.);
+        assert_eq!(cutoff(&bins, 75.), 1.);
+        for (i, x) in bins.iter_mut().skip(68).enumerate() {
+            *x = 0.4f32.powi(i as i32);
+        }
+        assert_eq!(cutoff(&bins, 70.), 0.);
+        let mut stream = Stream::default();
+        stream.fx.bins = bins;
+        stream.reset();
+        assert_eq!(stream.fx.bins, [0.; BINS]);
+    }
 
     #[test]
     fn streamed_residual_matches_offline_overlap_add() {

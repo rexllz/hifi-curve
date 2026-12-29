@@ -4,7 +4,7 @@ This project focuses on low-latency local stereo playback. Keep the audio callba
 
 ## Before sending a change
 
-Read the [routing and DSP design](docs/design.md) and [validation report](docs/results.md). Include a short description of the problem, how to reproduce it and checks you ran. Use a synthetic signal or material cleared for redistribution. For UI changes include a screenshot with public example content. Keep raw graph dumps, home paths, hardware identifiers, recording metadata and private audio out of reports.
+Read the [routing and DSP design](docs/design.md) and [current validation](docs/validation.md) and [integration commands](docs/results.md). Include a short description of the problem, how to reproduce it and checks you ran. Use a synthetic signal or material cleared for redistribution. For UI changes include a screenshot with public example content. Keep raw graph dumps, home paths, hardware identifiers, recording metadata and private audio out of reports.
 
 ```sh
 cargo fmt --all --check

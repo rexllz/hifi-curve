@@ -19,7 +19,7 @@ header p{max-width:1030px;text-wrap:pretty}
 .trial #chart,.trial #modes,.trial #lufs,.trial #summary,.trial .chartNote{display:none}
 </style>
 <main>
-<div class="top flex between"><strong class="mark"><svg width="35" height="30" viewBox="0 0 35 30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M2 12v6M8 7v16M14 3v24M20 10v10M26 5v20M32 13v4"/></svg>Hi-Fi Curve</strong><span class="badge"><span class="dot"></span> LOCAL · 0.1.0</span></div>
+<div class="top flex between"><strong class="mark"><svg width="35" height="30" viewBox="0 0 35 30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M2 12v6M8 7v16M14 3v24M20 10v10M26 5v20M32 13v4"/></svg>Hi-Fi Curve</strong><span class="badge"><span class="dot"></span> LOCAL · 0.2.0</span></div>
 <header><h1>Listen at the same loudness.</h1><p>Compare five versions of one passage. Use the same headphones throughout. The preview runs in your browser at 48 kHz and leaves desktop routing alone.</p></header>
 <div class="deck">
 <div>
@@ -63,8 +63,8 @@ header p{max-width:1030px;text-wrap:pretty}
 <div class="smallgrid"><article class="card"><h3>Five-band preference and recovery</h3>
 <div class="bars"><span>Closer to the preference</span><span>31 / 32</span><div class="rail"><i style="width:96.875%"></i></div><span>Closer to the original after a 3 dB cut</span><span>15 / 32</span><div class="rail"><i style="width:46.875%"></i></div><span>Closer after a 3 dB boost</span><span>17 / 32</span><div class="rail"><i style="width:53.125%"></i></div></div>
 <p>The test shifts 2.3 kHz before adding the same fixed curve to both paths. The adaptive layer can move the mix toward a preference without recovering its original balance.</p>
-</article><article class="card"><h3>Air · Upper-band error in dB</h3>
-<table><thead><tr><th>Input</th><th>Unprocessed</th><th>Air</th><th>Improved</th></tr></thead><tbody><tr><td>AAC 96 kb/s</td><td>11.49</td><td>9.22</td><td>27 / 32</td></tr><tr><td>Opus 96 kb/s</td><td>2.49</td><td>2.91</td><td>8 / 32</td></tr><tr><td>Unencoded</td><td>0.00</td><td>0.47</td><td>0 / 32</td></tr></tbody></table>
+</article><article class="card"><h3>Air · 0.2 holdout error in dB</h3>
+<table><thead><tr><th>Input</th><th>Unprocessed</th><th>Air</th><th>Improved</th></tr></thead><tbody><tr><td>AAC 96 kb/s</td><td>11.70</td><td>10.75</td><td>26 / 32</td></tr><tr><td>Opus 96 kb/s</td><td>2.45</td><td>2.45</td><td>0 / 32</td></tr><tr><td>Unencoded</td><td>0.00</td><td>0.00</td><td>0 / 32</td></tr></tbody></table>
 <p>Lower is closer to the original 12–20 kHz envelope. A smaller error is no guarantee of better sound. Air is off by default.</p>
 </article></div>
 <div class="smallgrid"><article class="card"><h3>Added delay at 48 kHz</h3>
@@ -73,7 +73,7 @@ header p{max-width:1030px;text-wrap:pretty}
 </article><article class="card"><h3>Compatibility</h3><p>Firefox Web Audio played alongside native PipeWire and PulseAudio SDL streams, routed ALSA and a Windows XAudio2 probe under Proton’s Wine loader. All four pairings passed the stereo test on a virtual output.</p><p>Exclusive ALSA playback, manual JACK links, bitstream passthrough and physical device latency require separate checks. Mono calls and surround outputs are deliberately skipped.</p></article></div>
 </section>
 <div class="notes">
-<details><summary>Does the model generalize?</summary><p>The 1,768-parameter predictor had 1.58 dB of target error in training and 4.53 dB on 32 other recordings. A linear model scored 5.00 dB on the same panel. After mixing AAC with another intact recording, their rendered envelope errors differed by only 0.01 dB on average. Clean audio and three single-generation Opus settings became less accurate with synthesis. A low score cannot establish a listening preference.</p></details>
+<details><summary>Does the model generalize?</summary><p>The 1,768-parameter predictor had 1.58 dB of target error in training and 4.53 dB on 32 other recordings. A linear model scored 5.00 dB on the same panel. The new gate leaves most clean and Opus examples alone. On the older regression panel it still increased error by over 1 dB in five of 320 cases. A low score cannot establish a listening preference.</p></details>
 <details><summary>Why does my DAC still show 48 kHz?</summary><p>Balanced uses up to 4× interpolation to estimate peaks between samples. This internal measurement does not change the output clock. A higher transport rate does not recreate details missing from a lossy file. Use the status command to distinguish the two.</p></details>
 <details><summary>Where did the methods come from?</summary><p><a href="https://pipewire.pages.freedesktop.org/wireplumber/policies/smart_filters.html">WirePlumber Smart Filters</a> · <a href="https://arxiv.org/abs/2607.12872">Low-Latency Neural Models for Real-Time Music Enhancement</a> · <a href="https://arxiv.org/abs/2609.28683">RESTORE</a> · <a href="https://magenta.withgoogle.com/magenta-realtime-3">Magenta RealTime 3</a></p></details>
 <details><summary>Source and licenses</summary><p id="credit"></p><pre>@@LICENSES@@</pre></details>
@@ -220,7 +220,7 @@ $("test").onclick=()=>{
  if(quiz.answer===k)quiz.score++;
  if(++quiz.number===12)closeTest(true);else nextTrial();
 });
-function error(e){$("feedback").textContent="Cannot play this file. Try a local WAV, FLAC or MP3 file supported by the browser.";console.warn(e.message);}
+function error(e){$("feedback").textContent=e.message==="Device timeout"?"Audio output timed out. Check the playback device and browser permissions, then press Play again.":"Cannot play this file. Try a local WAV, FLAC or MP3 file supported by the browser.";console.warn(e.message);}
 async function prepare(ticket){
  closeTest();stop();at=0;stems=[];$("play").disabled=true;$("test").disabled=true;$("trialLog").textContent="";
  $("feedback").textContent="Preparing matched audio…";
