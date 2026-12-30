@@ -1,0 +1,21 @@
+id = "rexllz/hifi-curve"
+name = "Hi-Fi Curve"
+version = "0.3.0"
+plugin_api = 60
+author = "rexllz"
+license = "MIT"
+icon = "volume"
+description = "Playback profiles and the default output, controlled by hifi-control."
+
+tags = ["panel", "audio", "controls"]
+dependencies = ["hifi-control", "hifi-curve", "wpctl"]
+
+[[panel]]
+id = "panel"
+entry = "panel.luau"
+width = 408
+height = "content"
+max_height = 460
+placement = "attached"
+position = "auto"
+open_near_click = true

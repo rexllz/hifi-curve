@@ -2,7 +2,7 @@
 
 A small Rust playback processor for Linux. Games, browsers and music players that use normal WirePlumber routing share the filter for their selected stereo device. Existing streams can move into the filter while playing. The physical sink remains the desktop default.
 
-**Experimental 0.2.0** runs locally with an optional user service. The audio path requires no account, telemetry or network access. The default profile applies a mild EQ. Neural high-band synthesis requires explicit selection.
+**Experimental 0.3.0** runs locally with an optional user service. The audio path requires no account, telemetry or network access. The default profile applies a mild EQ. Neural high-band synthesis requires explicit selection.
 
 ```text
 Native PipeWire / PulseAudio compatibility / routed ALSA
@@ -16,7 +16,24 @@ Native PipeWire / PulseAudio compatibility / routed ALSA
         existing physical output
 ```
 
-[Download 0.2.0](https://github.com/rexllz/hifi-curve/releases/tag/v0.2.0) · [Validation and failure cases](docs/validation.md) · [Model and training](model/README.md) · [Security](SECURITY.md)
+[Download 0.3.0](https://github.com/rexllz/hifi-curve/releases/tag/v0.3.0) · [Validation and failure cases](docs/validation.md) · [Model and training](model/README.md) · [Security](SECURITY.md)
+
+## Live dashboard and desktop controls
+
+The [Web UI and Noctalia panel](docs/controls.md) control session profiles, volume and the high-rate preference. The dashboard shows the negotiated rate and DSP delay while audio is playing. Noctalia and Niri are optional.
+
+[Download the Linux x86-64 bundle](https://github.com/rexllz/hifi-curve/releases/download/v0.3.0/hifi-curve-0.3.0-linux-x86_64.tar.gz) for glibc 2.43+ and follow the [checksum and install instructions](docs/controls.md#prebuilt-bundle). To build from source with the prerequisites below, use the following commands.
+
+```sh
+git clone --depth 1 --branch v0.3.0 https://github.com/rexllz/hifi-curve.git
+cd hifi-curve
+./install.sh
+~/.local/bin/hifi-control web
+```
+
+For Noctalia, use `./install.sh --bind-volume` to open the panel with a middle click on the volume icon. The controller uses systemd user services, wpctl and xdg-open. The installer leaves processing off on a fresh setup.
+
+![Hi-Fi Curve desktop controller](docs/control.png)
 
 ## Try it without installing
 
@@ -27,7 +44,7 @@ Download `listening-room.html` from the release, open it locally and choose a fi
 Use a current Linux session with PipeWire, its filter-chain and LADSPA support, WirePlumber smart filters and an active stereo sink. Tested with PipeWire 1.6.12 and WirePlumber 0.5.21. Build with stable Rust, Cargo, pkg-config, libclang and the PipeWire / SPA development headers. Arch provides them through its Rust toolchain, pkgconf, clang and PipeWire packages. On Debian-family distributions look for pkg-config, libclang-dev, libpipewire-0.3-dev and libspa-0.2-dev. The browser and SDL2 are optional integration-test clients.
 
 ```sh
-git clone --branch v0.2.0 https://github.com/rexllz/hifi-curve.git
+git clone --branch v0.3.0 https://github.com/rexllz/hifi-curve.git
 cd hifi-curve
 cargo build --release --locked
 ./target/release/hifi-curve status
@@ -55,7 +72,7 @@ To include Air in a source build, use `cargo build --release --locked --features
 ~/.local/bin/hifi-curve run
 ```
 
-The installer copies the command, the DSP library and a user unit. It preserves the service's existing enabled state and leaves a new install inactive. The optional `--without-neural` build is smaller. Add `~/.local/bin` to the shell search path if necessary. The foreground command works without systemd.
+The installer copies both commands, the DSP library and a user unit. It preserves the service's existing enabled state and leaves a new install inactive. The optional `--without-neural` build is smaller. Add `~/.local/bin` to the shell search path if necessary. The foreground command works without systemd.
 
 After stopping the foreground process, choose any of the following user-service actions.
 
@@ -69,7 +86,7 @@ hifi-curve off
 
 `on` enables login startup and restarts the service. Bare `on` reuses the last saved profile. `off` stops the service and disables autostart. Profile changes re-create the filters, so a short interruption is possible. No daemon restart or system-level installation is needed.
 
-To remove the installed files, run `hifi-curve off`, delete just the following files and run `systemctl --user daemon-reload`. The configuration root follows XDG_CONFIG_HOME, normally `~/.config`.
+To remove the [optional controls](docs/controls.md#remove-the-integration), stop the preview and remove any volume binding first. To remove the engine, run `hifi-curve off`, delete just the following files and run `systemctl --user daemon-reload`. The configuration root follows XDG_CONFIG_HOME, normally `~/.config`.
 
 - `~/.local/bin/hifi-curve`
 - `~/.local/lib/hifi-curve/libhifi_curve.so`

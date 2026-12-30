@@ -19,7 +19,7 @@ header p{max-width:1030px;text-wrap:pretty}
 .trial #chart,.trial #modes,.trial #lufs,.trial #summary,.trial .chartNote{display:none}
 </style>
 <main>
-<div class="top flex between"><strong class="mark"><svg width="35" height="30" viewBox="0 0 35 30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M2 12v6M8 7v16M14 3v24M20 10v10M26 5v20M32 13v4"/></svg>Hi-Fi Curve</strong><span class="badge"><span class="dot"></span> LOCAL · 0.2.0</span></div>
+<div class="top flex between"><strong class="mark"><svg width="35" height="30" viewBox="0 0 35 30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M2 12v6M8 7v16M14 3v24M20 10v10M26 5v20M32 13v4"/></svg>Hi-Fi Curve</strong><span class="badge"><span class="dot"></span> LOCAL · 0.3.0</span></div>
 <header><h1>Listen at the same loudness.</h1><p>Compare five versions of one passage. Use the same headphones throughout. The preview runs in your browser at 48 kHz and leaves desktop routing alone.</p></header>
 <div class="deck">
 <div>

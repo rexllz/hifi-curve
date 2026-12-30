@@ -1,0 +1,3 @@
+# Optional Hi-Fi Curve shortcut. Remove this file to restore the previous binding.
+[widget.volume.actions]
+middle = "panel-toggle rexllz/hifi-curve:panel"

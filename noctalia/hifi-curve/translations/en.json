@@ -1,0 +1,22 @@
+{
+  "title": "Hi-Fi Curve",
+  "off": "Off",
+  "balanced": "Balanced",
+  "air": "Air",
+  "game": "Game",
+  "reference": "Reference",
+  "web": "Web UI",
+  "idle": "Idle · Start playback to check the rate",
+  "unavailable": "Default route unavailable or excluded",
+  "fallback": "  ·  Air needs 48 kHz",
+  "direct": "Direct playback  ·  ",
+  "prefer": "Prefer high sample rates",
+  "wired": "Up to 192 kHz on wired outputs",
+  "compatible": "Available with Balanced and Reference",
+  "applying": "Applying…",
+  "temporary": "Current session only",
+  "unmute": "Unmute",
+  "mute": "Mute",
+  "loading": "Reading playback…",
+  "missing": "Install Hi-Fi Curve and hifi-control under ~/.local/bin first."
+}
