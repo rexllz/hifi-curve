@@ -1,0 +1,12 @@
+[package]
+name = "hifi-control"
+version = "0.3.0"
+license = "MIT"
+rust-version = "1.89"
+publish = false
+description = "Local session controls and web dashboard for Hi-Fi Curve"
+edition = "2024"
+
+[dependencies]
+serde_json = "1"
+tiny_http = "0.12"
