@@ -26,11 +26,18 @@ use std::{
 // These are candidate music rates, in order of preference, never a forced clock.
 const RATES: [u32; 4] = [192000, 176400, 96000, 88200];
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Layout {
+    Stereo,
+    Other,
+    InspectFormat,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Kind {
     Output {
         target: u64,
-        eligible: bool,
+        layout: Layout,
         wireless: bool,
     },
     Input {
@@ -102,10 +109,20 @@ fn classify(p: &DictRef) -> Kind {
             .iter()
             .any(|prefix| v.starts_with(prefix))
     });
-    let eligible = stereo(p.get("audio.position"), p.get("audio.channels")) && !call;
+    let position = p.get("audio.position");
+    let channels = p.get("audio.channels");
+    let layout = if call {
+        Layout::Other
+    } else if position.is_none() && channels.is_none() {
+        Layout::InspectFormat
+    } else if stereo(position, channels) {
+        Layout::Stereo
+    } else {
+        Layout::Other
+    };
     Kind::Output {
         target,
-        eligible,
+        layout,
         wireless,
     }
 }
@@ -119,6 +136,19 @@ struct Endpoint {
     process_frames: Option<u32>,
 }
 impl Endpoint {
+    fn eligible(&self) -> bool {
+        match self.kind {
+            Kind::Output {
+                layout: Layout::Stereo,
+                ..
+            } => true,
+            Kind::Output {
+                layout: Layout::InspectFormat,
+                ..
+            } => self.formats.iter().any(Format::is_stereo),
+            _ => false,
+        }
+    }
     fn best(&self) -> Option<u32> {
         RATES
             .into_iter()
@@ -138,10 +168,9 @@ impl Graph {
         let mut desired = BTreeMap::new();
         for (id, output) in &self.nodes {
             if let Kind::Output {
-                target,
-                eligible: true,
-                wireless,
+                target, wireless, ..
             } = output.kind
+                && output.eligible()
             {
                 let hint = if host.high && !wireless {
                     output.best()
@@ -165,13 +194,12 @@ impl Graph {
         let mut outputs = Vec::new();
         for (id, output) in &self.nodes {
             let Kind::Output {
-                target,
-                eligible,
-                wireless,
+                target, wireless, ..
             } = output.kind
             else {
                 continue;
             };
+            let eligible = output.eligible();
             let input = self
                 .nodes
                 .iter()
@@ -383,6 +411,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                     return;
                 };
                 let info_query = query.clone();
+                let param_query = query.clone();
                 let params = graph.clone();
                 let listener = node
                     .add_listener_local()
@@ -417,11 +446,15 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                         };
                         match kind {
                             ParamType::EnumFormat => {
+                                let was_eligible = node.eligible();
                                 if index == 0 {
                                     node.formats.clear();
                                 }
                                 if let Some(f) = pod.and_then(Format::parse) {
                                     node.formats.push(f);
+                                }
+                                if node.eligible() != was_eligible {
+                                    param_query();
                                 }
                             }
                             ParamType::Format => {
@@ -489,7 +522,7 @@ mod tests {
         let mut graph = Graph::default();
         let output = Kind::Output {
             target: 200,
-            eligible: true,
+            layout: Layout::Stereo,
             wireless: false,
         };
         let input = Kind::Input {
@@ -545,5 +578,37 @@ mod tests {
         assert_eq!(out["filter_rate_source"], "driver");
         assert_eq!(out["reported_delay_frames"], 296);
         assert_eq!(out["effective_profile"], "air");
+    }
+
+    #[test]
+    fn wireless_outputs_without_layout_props_use_enum_format() {
+        let mut graph = Graph::default();
+        graph.nodes.insert(
+            64,
+            Endpoint {
+                kind: Kind::Output {
+                    target: 789,
+                    layout: Layout::InspectFormat,
+                    wireless: true,
+                },
+                running: false,
+                formats: vec![],
+                current_rate: None,
+                driver: None,
+                process_frames: None,
+            },
+        );
+        assert_eq!(graph.snapshot()["outputs"][0]["eligible"], false);
+
+        graph
+            .nodes
+            .get_mut(&64)
+            .unwrap()
+            .formats
+            .push(Format::stereo_for_test());
+        let out = &graph.snapshot()["outputs"][0];
+        assert_eq!(out["eligible"], true);
+        assert_eq!(out["wireless"], true);
+        assert_eq!(out["best_high_rate_hz"], Value::Null);
     }
 }

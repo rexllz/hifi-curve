@@ -1,7 +1,8 @@
 //! Read raw PCM capabilities from SPA rather than guessing from a device name.
 use pipewire::spa::{
     param::format::{FormatProperties as Key, MediaSubtype},
-    pod::{ChoiceValue, Pod, Value, deserialize::PodDeserializer},
+    pod::{ChoiceValue, Pod, Value, ValueArray, deserialize::PodDeserializer},
+    sys::{SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR},
     utils::{Choice, ChoiceEnum},
 };
 
@@ -9,6 +10,7 @@ use pipewire::spa::{
 pub struct Format {
     rate: Option<Value>,
     channels: Option<Value>,
+    position: Option<Vec<u32>>,
 }
 
 /// The SPA process-latency "rate" field counts frames, not hertz. Read just
@@ -61,6 +63,10 @@ impl Format {
                 format.rate = Some(prop.value);
             } else if prop.key == Key::AudioChannels.0 {
                 format.channels = Some(prop.value);
+            } else if prop.key == Key::AudioPosition.0
+                && let Value::ValueArray(ValueArray::Id(ids)) = prop.value
+            {
+                format.position = Some(ids.into_iter().map(|id| id.0).collect());
             }
         }
         raw.then_some(format)
@@ -73,10 +79,39 @@ impl Format {
             _ => None,
         }
     }
+    pub fn is_stereo(&self) -> bool {
+        let two = self.channels.as_ref().is_some_and(exact_two);
+        if !two {
+            return false;
+        }
+        match self.position.as_deref() {
+            Some([a, b]) => {
+                (*a == SPA_AUDIO_CHANNEL_FL && *b == SPA_AUDIO_CHANNEL_FR)
+                    || (*a == SPA_AUDIO_CHANNEL_FR && *b == SPA_AUDIO_CHANNEL_FL)
+            }
+            Some(_) => false,
+            None => true,
+        }
+    }
     pub fn supports(&self, rate: u32) -> bool {
         self.rate.as_ref().is_some_and(|r| permits(r, rate as i32))
             && self.channels.as_ref().is_none_or(|v| permits(v, 2))
     }
+    #[cfg(test)]
+    pub fn stereo_for_test() -> Self {
+        Self {
+            rate: Some(Value::Int(48000)),
+            channels: Some(Value::Int(2)),
+            position: Some(vec![SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR]),
+        }
+    }
+}
+
+fn exact_two(value: &Value) -> bool {
+    matches!(
+        value,
+        Value::Int(2) | Value::Choice(ChoiceValue::Int(Choice(_, ChoiceEnum::None(2))))
+    )
 }
 
 fn permits(value: &Value, v: i32) -> bool {
@@ -119,9 +154,18 @@ mod tests {
                 max: 48000,
             }),
             channels: Some(Value::Int(2)),
+            position: None,
         };
         assert!(fmt.supports(44100));
         assert!(!fmt.supports(192000));
+        assert!(fmt.is_stereo());
+        fmt.position = Some(vec![SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR]);
+        assert!(fmt.is_stereo());
+        fmt.position = Some(vec![SPA_AUDIO_CHANNEL_FR, SPA_AUDIO_CHANNEL_FL]);
+        assert!(fmt.is_stereo());
+        fmt.position = Some(vec![0x1000, 0x1001]);
+        assert!(!fmt.is_stereo());
+        fmt.position = None;
         fmt.rate = rate(ChoiceEnum::None(44100));
         assert_eq!(fmt.current(), Some(44100));
         fmt.rate = rate(ChoiceEnum::Enum {
@@ -132,5 +176,6 @@ mod tests {
         assert!(fmt.supports(192000));
         fmt.channels = Some(Value::Int(6));
         assert!(!fmt.supports(192000));
+        assert!(!fmt.is_stereo());
     }
 }
