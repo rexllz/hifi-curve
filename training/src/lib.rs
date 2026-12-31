@@ -252,9 +252,28 @@ mod recipe_tests {
         let challenge = read("challenge.txt");
         let context = read("context.txt");
         let treble = read("treble.txt");
-        let all =
-            parse_tracks(&[&base[..], &first, &last, &challenge, &context, &treble].join("\n"));
-        assert_eq!(all.len(), 286 + 44 + 87 + 38 + 40 + 37);
+        let narrow = read("narrow.txt");
+        let all = parse_tracks(
+            &[
+                &base[..],
+                &first,
+                &last,
+                &challenge,
+                &context,
+                &treble,
+                &narrow,
+            ]
+            .join("\n"),
+        );
+        assert_eq!(all.len(), 286 + 44 + 87 + 38 + 40 + 37 + 48);
+        let declared = parse_tracks(&narrow);
+        assert_eq!(declared.len(), 48);
+        assert!(declared.iter().all(|t| t.split == "audit"));
+        assert!(declared.windows(2).all(|pair| pair[0].sha < pair[1].sha));
+        assert_eq!(
+            format!("{:x}", Sha256::digest(narrow.as_bytes())),
+            "26a993587d5be99e617d168078c2144e6cdeb1819604692e827a7a08b569dffc"
+        );
         let external = parse_tracks(&treble);
         assert_eq!(external.len(), 37);
         assert!(external.iter().all(|t| t.split == "audit"));

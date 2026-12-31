@@ -1,6 +1,6 @@
 # Session controls
 
-The development build ships a Rust controller, a browser dashboard and an optional Noctalia panel. They use the same installed engine. Start by closing any foreground `hifi-curve run`. Keep the physical output selected.
+Hi-Fi Curve includes a local dashboard, a command line and an optional Noctalia panel. They use the same installed engine. Start by closing any foreground `hifi-curve run`. Keep the physical output selected.
 
 ## Install
 
@@ -8,19 +8,23 @@ Use Linux with PipeWire, WirePlumber including `wpctl`, systemd user services an
 
 ### Prebuilt bundle
 
-The 0.3 binary has the original profile selector. Build from current source for independent switches. The 0.3 binary targets x86-64 Linux with glibc 2.43 or newer. Check with `uname -m` and `getconf GNU_LIBC_VERSION`. Use the source build for other systems. Review the release and installer before running it. From a new download directory, run the following commands.
+The prebuilt bundle targets x86-64 Linux with glibc 2.43 or newer. Check with `uname -m` and `getconf GNU_LIBC_VERSION`. Use the source build for other systems. Review the release and installer before running it. From a new download directory, run the following commands.
+
+Run in a fresh directory. This checks the archive against the published checksum before extracting it.
 
 ```sh
-set -e
-url=https://github.com/rexllz/hifi-curve/releases/download/v0.3.0
-file=hifi-curve-0.3.0-linux-x86_64.tar.gz
+(
+set -eu
+url=https://github.com/rexllz/hifi-curve/releases/download/v0.4.0
+file=hifi-curve-0.4.0-linux-x86_64.tar.gz
 curl -fLO "$url/$file"
 curl -fLO "$url/SHA256SUMS"
 grep "  $file$" SHA256SUMS | sha256sum -c -
 tar -xzf "$file"
-cd hifi-curve-0.3.0-linux-x86_64
+cd hifi-curve-0.4.0-linux-x86_64
 ./install.sh --prebuilt
 ~/.local/bin/hifi-control web
+)
 ```
 
 For the volume shortcut use `./install.sh --prebuilt --bind-volume` in that directory. The checksum verifies file integrity against this release. It is unsigned.
@@ -32,7 +36,7 @@ Use the [build prerequisites](../README.md#build-and-try). Choose one installer 
 | Command | Result |
 | --- | --- |
 | `./install.sh` | Engine, DSP library, user service and dashboard |
-| `./install.sh --control-only` | Only the dashboard and control command for the matching development engine in `~/.local/bin` |
+| `./install.sh --control-only` | Only the dashboard and control command for the matching 0.4 engine in `~/.local/bin` |
 | `./install.sh --noctalia` | Standard install plus the enabled panel |
 | `./install.sh --bind-volume` | Standard install, enabled panel and middle-click action |
 | `./install.sh --noctalia-files` | Standard install and panel files, with enablement left to your desktop configuration |
@@ -40,6 +44,21 @@ Use the [build prerequisites](../README.md#build-and-try). Choose one installer 
 Combine `--control-only` with a panel option to keep an existing engine. Source builds also accept `--without-neural`. Selecting Air then returns an error before stopping a running filter. Installation leaves playback and login startup unchanged. Close existing dashboards and reopen them after updating. A running filter still has its old code until restarted. If the dashboard preview is running, use `~/.local/bin/hifi-control reload` while playback is paused. It reopens the same session settings with the installed binaries. A failed start triggers a second attempt with the prior settings. Keep the previous install if you may need to restore its binaries.
 
 For a running login service, use `systemctl --user restart hifi-curve.service` instead. A foreground session can be stopped with Ctrl+C and started again with the same command. Skip these steps when processing is already off.
+
+### Foreground playback
+
+From the source checkout, run the following as your normal user. Start a stereo stream, keep your physical output selected and use Ctrl+C to end the trial.
+
+```sh
+cargo build --locked --release --workspace --features neural --lib --bins
+./target/release/hifi-curve run auto
+```
+
+In another terminal, use `./target/release/hifi-curve status`. Select `run eq` for EQ alone or `run air-only --adaptive` to hear Air 2 without EQ. For a separate rate preference, append `--high-rate` to either choice.
+
+### Start on login
+
+Only use these commands if you want persistent processing. End the dashboard session using `~/.local/bin/hifi-control off`, then run `~/.local/bin/hifi-curve on eq-air --adaptive`. This enables the user service and restarts playback. Run `~/.local/bin/hifi-curve off` to stop it and disable startup.
 
 ## Web UI
 
@@ -215,4 +234,5 @@ Volume and mute affect the real system output. Lower the listening level before 
 
 1. Stop the session with `~/.local/bin/hifi-control off` and close the dashboard.
 2. If installed, disable the panel with `noctalia msg plugins disable rexllz/hifi-curve`. Remove only the installer-created `hifi-curve.toml` in the Noctalia config directory or the action you added by hand. Remove the `hifi-curve` plugin directory under the Noctalia data directory. Defaults are `~/.config/noctalia` and `~/.local/share/noctalia/plugins/hifi-curve`. Run `noctalia msg config-reload`.
-3. Remove `~/.local/bin/hifi-control`. The engine can stay installed. See the [engine removal instructions](../README.md#install-for-one-user) for a full uninstall.
+3. Remove `~/.local/bin/hifi-control`. The engine can stay installed.
+4. For a full uninstall, first run `~/.local/bin/hifi-curve off`. Remove `~/.local/bin/hifi-curve`, `~/.local/lib/hifi-curve/libhifi_curve.so` and `~/.config/systemd/user/hifi-curve.service`. Run `systemctl --user daemon-reload`. To forget saved profiles, remove just `service-v4.conf` and `service.conf` in `~/.config/hifi-curve/` if present. If you set `XDG_CONFIG_HOME`, use it in place of `~/.config`.

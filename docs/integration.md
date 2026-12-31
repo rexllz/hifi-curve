@@ -1,4 +1,4 @@
-# Playback checks for the 0.4 development build
+# Linux playback checks
 
 Run from the project root as a normal user. Use a local PipeWire and WirePlumber installation with filter-chain, pipewire-pulse, ALSA's PipeWire plugin, SDL2, D-Bus, Firefox, FFmpeg with AAC and libopus, aplay and PipeWire's command-line tools. The fixture launches a temporary session bus and a separate sound server with virtual outputs, sample-rate policy, loopback monitors and a fresh browser profile. Stop on a failed command. Never install the fixture configuration on a desktop.
 
@@ -101,7 +101,7 @@ Two simultaneous ten-minute runs used separate virtual servers on the same Linux
 | One 48 kHz low-pass demo | 192 kHz wired | 1,024 frames | 598 verified route reads, 382 active at the sampled instant |
 | Firefox and SDL | 48 kHz | 256 frames | Mixed playback through EQ, Air 2 held |
 
-Neither run emitted a WirePlumber assertion during playback or orderly removal. In a separate stress test the deliberate controller and worker kills could still produce policy warnings. The [timing CSV](results/adaptive/timing.csv) includes 24 direct, Air 2 and EQ + Air 2 measurements. See the [CPU runs](adaptive.md#real-time-budget) for callback cost.
+Neither run emitted a WirePlumber assertion during playback or orderly removal. In a separate stress test the deliberate controller and worker kills could still produce policy warnings. The [timing CSV](results/adaptive/timing.csv) includes 24 direct, Air 2 and EQ + Air 2 measurements. See the [CPU runs](adaptive.md#processing-delay) for callback cost.
 
 ### Film timing
 

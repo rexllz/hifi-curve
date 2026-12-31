@@ -33,7 +33,7 @@
   <noscript>JavaScript is needed for playback and interactive examples. 请启用 JavaScript 以试听和操作示例。</noscript>
   <section class="hero" id="listen">
     <div class="intro">
-      <div class="kicker"><i></i> LINUX &nbsp;/&nbsp; PIPEWIRE &nbsp;·&nbsp; <span data-zh="0.4 开发预览">0.4 PREVIEW</span></div>
+      <div class="kicker"><i></i> LINUX &nbsp;/&nbsp; PIPEWIRE &nbsp;·&nbsp; <span data-zh="0.4.0 预发布版">0.4.0 PRE-RELEASE</span></div>
       <h1><span data-zh="音色由你调。">Shape the tone.</span><br><em data-zh="高频按需补。">Listen for detail.</em></h1>
       <p class="lead" data-zh="游戏、音乐和网页视频，共用一套均衡器。高频被截掉时，Air 2 会尝试补一点细节。两个开关独立，随时能关。">One desktop equalizer for music, games and web video. When the upper frequencies appear to have been cut away, Air 2 can add a little synthetic treble. Try either effect or use them together.</p>
       <div class="actions">
@@ -167,7 +167,7 @@
   <section class="chapter" id="start">
     <div class="sectionhead">
       <div><span class="over" data-zh="03 / 在 Linux 上使用">03 / LINUX SETUP</span><h2 data-zh="把开关放到桌面上。">Put the controls on your desktop.</h2></div>
-      <p data-zh="先试听，再决定要不要装。Air 2 目前是 0.4 源码预览版，旧的 0.3 安装包里没有它。第一次安装后默认关闭，登录时也不会自动开启。">Listen before installing. Air 2 is in the 0.4 source preview. The older 0.3 download lacks these features. A fresh installation leaves processing and login startup off.</p>
+      <p data-zh="先试听，再决定要不要装。0.4.0 安装包已包含 EQ、Air 2 和 Film。首次安装后处理默认关闭，登录时也不会自动开启。">Try it first. The 0.4.0 bundle includes EQ, Air 2 and Film. A new installation leaves processing and login startup off.</p>
     </div>
     <div class="getGrid">
       <div class="steps">
@@ -178,14 +178,22 @@
             <a href="https://github.com/rexllz/hifi-curve#build-and-try" data-zh="查看编译前的准备工作 ↗">See build requirements ↗</a>
           </details>
         </div>
-        <div><h3 data-zh="安装源码版，打开控制面板">Install and open the dashboard</h3>
-          <p data-zh="只想试听可以跳过。在一个空目录打开终端，先看一眼下方的安装脚本链接。确认后逐行运行，保持普通用户身份。下载源码和编译依赖时需要网络。">You can skip this for the demo. Open a terminal in an empty folder. Review the installer, then run the lines below as your normal user. Downloading source and dependencies requires internet access.</p>
+        <div><h3 data-zh="安装并打开控制面板">Install and open the dashboard</h3>
+          <p data-zh="Linux x86-64 且 glibc 版本至少为 2.43，可直接下载预编译包。在下载目录打开终端，校验文件后，用普通用户运行下面三行。">On Linux x86-64 with glibc 2.43 or later, download the binary bundle. Verify the file and run these three lines in your download folder as a regular user.</p>
+          <a href="https://github.com/rexllz/hifi-curve/releases/download/v0.4.0/hifi-curve-0.4.0-linux-x86_64.tar.gz" data-zh="下载 Linux 安装包 ↓">Download for Linux ↓</a> · <a class="smallLink" href="https://github.com/rexllz/hifi-curve/blob/main/docs/controls.md#prebuilt-bundle" data-zh="检查系统版本和校验文件 ↗">Check requirements and verify ↗</a>
+          <div class="code"><div class="between"><span>Linux x86-64</span><button type="button" class="copy" data-for="bundle" data-zh="复制命令">Copy</button></div>
+          <pre id="bundle">tar -xzf hifi-curve-0.4.0-linux-x86_64.tar.gz &amp;&amp;
+./hifi-curve-0.4.0-linux-x86_64/install.sh --prebuilt &amp;&amp;
+~/.local/bin/hifi-control web</pre></div>
+          <details><summary data-zh="其他 Linux 版本，或想从源码安装">Other Linux systems or source install</summary>
+          <p data-zh="先准备上面列出的编译工具。在空目录打开终端，检查脚本后运行这些命令。下载源码和编译依赖时需要网络。">Install the build tools above. Review the script and run these commands in an empty folder. Source and dependency downloads require internet access.</p>
           <div class="code"><div class="between"><span>Terminal</span><button type="button" class="copy" data-for="cmd" data-zh="复制命令">Copy</button></div>
-          <pre id="cmd">git clone --depth 1 https://github.com/rexllz/hifi-curve.git
-cd hifi-curve
-./install.sh
+          <pre id="cmd">git clone --depth 1 https://github.com/rexllz/hifi-curve.git &amp;&amp;
+cd hifi-curve &amp;&amp;
+./install.sh &amp;&amp;
 ~/.local/bin/hifi-control web</pre></div>
           <a class="smallLink" href="https://github.com/rexllz/hifi-curve/blob/main/install.sh" data-zh="检查安装脚本 ↗">Review install.sh ↗</a>
+          </details>
         </div>
         <div><h3 data-zh="选回平常的耳机，播放一段熟悉的声音">Keep your normal output selected</h3>
           <p data-zh="先调到舒适的低音量，打开游戏、播放器或视频。想一键试用，在 Air 关闭时点 Auto setup，一次开 EQ、Air 2 和有线高采样率偏好。只想比较音色，就只开 EQ。">Start at a low, comfortable level. Play familiar music, a game or a video. With Air off, Auto setup turns on EQ, Air 2 and a wired high-rate preference. For tone adjustments alone, switch on only EQ.</p>
@@ -239,12 +247,9 @@ cd hifi-curve
         <p data-zh="看电影也建议先选普通 Air 2。两部完整短片和一支预告片各试了 8 种压缩。Film 在一份原声上略好，另外两份略差。四档 Opus 上两个版本都几乎没动。">Start with regular Air 2 even for movies. We tried eight encodes each of two short films and a trailer. Film did slightly better on one soundtrack and slightly worse on two. Both versions made very little change on all four Opus settings.</p>
         <p class="caption" data-zh="试听室会对齐响度和起点。用六轮盲选看自己偏爱哪版，也可以选平手。再用十二轮 ABX 看能否听出区别。桌面版要另外检查口型同步。玩游戏建议用常规 Air 2 或只开 EQ。">The listening room matches levels and start times. Pick a favorite or a tie over six blind trials. Try twelve ABX rounds to check whether you hear a difference. Check lip sync separately on your desktop. Use regular Air 2 or EQ alone for games.</p>
         <details><summary data-zh="我们为什么只把 Film 作为可选项？">Why is Film optional?</summary>
-          <p data-zh="前 96 次训练里，单纯延长等待时间并不可靠。一款 65 毫秒的模型换到另外 44 段音乐上，平均表现反而落后。后来选出的 Film 达到了预先定下的试用标准，仍有误判。">In our first 96 training runs, waiting longer was an unreliable way to improve sound. A 65 ms candidate fell behind on 44 fresh recordings. Film met our criteria for a listening trial. It still makes mistakes.</p>
-          <p data-zh="随后又训练了 177 次，共 273 次。试过缩小模型、向大模型学习、让第三个模型检查有没有补过头。最后一项在一些刻意削掉高音的片段上有帮助，但在 370 段录音的常规测试中，三组录音在 8–20 kHz 的平均误差都略有增加。专门处理低采样率的模型也让部分片段变差。这些结果都可以查阅，试听仍用原来的两个版本。">Another 177 runs brought the total to 273. We tried smaller models, teaching from larger ones and checking for excessive corrections with a third network. The last idea helped some artificially filtered clips. Across 370 recordings, ordinary inputs had slightly higher average 8–20 kHz error in all three groups. A model for low sample rates also made some clips worse. We kept the existing versions and published the results.</p>
-          <a href="https://github.com/rexllz/hifi-curve/blob/main/training/studies/reduce.md#outcome" data-zh="第三个模型在哪些地方失手了 ↗">Where the third model fell short ↗</a><br>
-          <a href="https://github.com/rexllz/hifi-curve/blob/main/training/studies/context.md" data-zh="查看 Film 数据和失败案例 ↗">Film measurements and failure cases ↗</a><br>
-          <a href="https://github.com/rexllz/hifi-curve/blob/main/training/studies/soundtracks.md#results" data-zh="查看电影原声测试 ↗">Read the movie tests ↗</a><br>
-          <a data-page="listening-lab" href="https://rexllz.github.io/hifi-curve/listening-lab.html?lang=en" data-zh="试听较早的 65 毫秒实验模型 ↗">Hear the earlier 65 ms experiment ↗</a>
+          <p data-zh="另测了 48 段录音，每段转成 6 种低采样率。36 段有足够的高频可供比较。按 12–20 kHz 误差相差至少 1 个百分点来算，普通 Air 2 有 152 次更接近原声，51 次变化小，13 次更差。其中一段人声被补得太多，拉高了整组的平均误差，Film 也有同样的问题。如果齿音变尖，请关掉 Air，保留喜欢的 EQ。">We also tried six low sample rates on 48 recordings. Of the 36 with enough treble to compare, Air 2 came closer on 152 versions, changed little on 51 and did worse on 13, using a one-point change in 12–20 kHz error. One vocal sample received so much extra treble that the average error rose for the group. Film had the same problem. If voices sound sharp, turn off Air and keep the EQ you like.</p>
+          <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/adaptive.md#low-rate-inputs" data-zh="查看低采样率测试和人声失败案例 ↗">Low-rate playback and vocal errors ↗</a><br>
+          <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/adaptive.md#film" data-zh="查看电影和音乐对比 ↗">Film and music comparisons ↗</a>
         </details>
       </div>
       <a class="primary" data-page="listening-room" href="https://rexllz.github.io/hifi-curve/listening-room.html?lang=en&amp;compare=film" data-zh="对比 Air 2 与 Film ↗">Air 2 vs Film ↗</a>
@@ -262,7 +267,7 @@ cd hifi-curve
       <details><summary data-zh="数字变好，我就一定更喜欢吗？">Do better numbers mean I’ll like it more?</summary>
         <p data-zh="高频误差只看一部分声音。我们对照了 ODAQ 公开听音实验的打分，单看高频误差，很难排出人们喜欢的顺序。那批听众没有评价过 Air 2。">Treble error tells only part of the story. It was a weak guide to listener rankings on the public ODAQ test set. Those listeners never rated Air 2.</p>
         <p data-zh="试着选一段熟悉的歌，不看答案，听同一句人声末尾的齿音，或鼓镲消失前的余音。能稳定听出差别后，再判断哪版更舒服。觉得一样好就选平手。">Try a familiar song without seeing the labels. Listen to the end of a word or the decay of a cymbal. Once you can hear a difference, consider which version you prefer. A tie is a valid choice.</p>
-        <a href="https://github.com/rexllz/hifi-curve/blob/main/training/studies/odaq.md" data-zh="查看听音数据的对照 ↗">Read the listening score comparison ↗</a>
+        <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/adaptive.md#listening" data-zh="查看听音数据的对照 ↗">Read the listening score comparison ↗</a>
       </details>
       <details><summary data-zh="游戏或电影播到一半，可以直接换音色吗？">Can I change the sound in the middle of a game or movie?</summary>
         <p data-zh="可以。先打开 EQ，保持 Air 的选择不变。在桌面面板点左右箭头会立即切换。Web UI 中绿色实线是正在生效的 EQ，橙色虚线是预览，点击 Apply EQ 才会改变声音。先听 Flat，再试 Warm，留意人物对白和低音。点 Use auto 可恢复每个耳机自己的匹配结果。">Yes. Leave EQ enabled and keep the same Air setting. The desktop panel arrows apply immediately. In the Web UI, the solid green line shows the active EQ and the dashed amber line previews your choice. Press Apply EQ to hear it. Compare Flat with Warm and listen to voices and bass. Use auto restores the match for each output.</p>
@@ -311,7 +316,7 @@ cd hifi-curve
         <a href="https://github.com/rexllz/hifi-curve/blob/main/SECURITY.md" data-zh="隐私与安全说明 ↗">Privacy and security ↗</a>
       </details>
       <details><summary data-zh="如何升级、重启或卸载？">How do I update or remove it?</summary>
-        <p data-zh="在没有本地修改的源码目录中执行 git pull --ff-only，再用和上次一样的安装选项。暂停播放，运行 ~/.local/bin/hifi-control reload 可让正在运行的临时会话加载新版本。重新打开控制面板。">In an unchanged source checkout, run git pull --ff-only and repeat your original installation options. Pause playback. Use ~/.local/bin/hifi-control reload for a running dashboard preview, then reopen the dashboard.</p>
+        <p data-zh="安装包用户下载新版，解压后在新目录中重新运行 ./install.sh --prebuilt。源码用户可以在没有本地修改的目录中执行 git pull --ff-only，然后按原选项安装。暂停播放，用 ~/.local/bin/hifi-control reload 重启正在运行的临时会话，再重新打开面板。">For a binary upgrade, extract the new bundle and run ./install.sh --prebuilt in its folder. In a clean source checkout, run git pull --ff-only and repeat your install command. Pause playback, use ~/.local/bin/hifi-control reload for an active dashboard session and reopen the dashboard.</p>
         <p data-zh="如果另行启用了登录服务，hifi-curve off 会停止该服务并关闭自动启动。只想结束这次试听请用 hifi-control off。卸载时按说明移除相应文件和自己添加的快捷键。">For a separately enabled login service, hifi-curve off stops it and disables startup. Use hifi-control off for the current session only. Follow the instructions to remove installed files and shortcuts.</p>
         <a href="https://github.com/rexllz/hifi-curve#install-for-one-user" data-zh="安装和移除步骤 ↗">Install and remove ↗</a>
       </details>
