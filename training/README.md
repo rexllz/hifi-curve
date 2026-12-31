@@ -8,6 +8,8 @@ The [detailed spectrum study](studies/detailed.md) tested 24 further fits of the
 
 The [five-fold experiment](studies/crossfit.md) tested new first-stage corrections and low-pass training inputs. It reduced errors in the low-pass stress test but changed an original too much. [Stronger penalties on unwanted edits](studies/protected.md) also missed that control. The [two-prediction study](studies/blend.md) helped on six artificial filters but regressed on ordinary treble-rich clips. Use `summarize MANIFEST audit --paired-cuts OLD.csv NEW.csv` for these extended reports. The standard command rejects extra or missing conditions.
 
+A [final check with twelve more fits](studies/reduce.md#outcome) tested whether a network that only reduces a proposed edit could help on all three panels. It missed the broader-band requirement. Together the 13 sets of epoch logs in [the results directory](../docs/results/adaptive) record 261 fits and 4,176 epochs, including retries of an earlier configuration and intermediate fits for cross-validation. Only two of these fitted models are in the Air 2 and Film playback paths.
+
 The [continuous movie check](studies/soundtracks.md) evaluates two short films and a trailer with both fixed renderers. It does not train on them.
 
 The [ODAQ study](studies/odaq.md) asks how well the frequency metrics follow existing listening scores on other audio. The desktop outputs have no human ratings. Recompute the statistics from the [paired table](../docs/results/adaptive/odaq.csv) without downloading any recordings.

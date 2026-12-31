@@ -34,6 +34,20 @@ A separate run with the six external test conditions enabled regenerated the Sig
 
 Apply the [blend regression criteria](blend.md#external-decision-rule) unchanged on the 264 earlier recordings, 37 additional bright recordings and 69 instruments. Score just the chosen model and threshold. Compare against the published Film rows for 16 normal conditions, including the unencoded control, and six filters per recording. Use 10,000 paired resamples of whole recordings for each interval. These are reused stress tests. A pass would still require fresh independent evidence, listening and streaming checks.
 
+## Outcome
+
+**Keep Film unchanged.** A model that can only subtract from the proposed edit still made some recordings worse. Each cell shows the change in mean error reduction compared with Film, in percentage points, followed by its 95% paired interval. Positive favors the candidate. Cases with little reference energy are kept for the control checks and excluded from these means.
+
+| Recordings | Ordinary 12–20 kHz | Ordinary 8–20 kHz | Six filters 12–20 kHz | Six filters 8–20 kHz |
+| --- | ---: | ---: | ---: | ---: |
+| [264 earlier](../../docs/results/adaptive/reduce-recheck.csv) | +0.005 [−0.015, +0.038] | −0.004 [−0.009, +0.002] | +0.287 [+0.105, +0.549] | +0.067 [+0.034, +0.109] |
+| [37 bright](../../docs/results/adaptive/reduce-treble.csv) | −0.015 [−0.040, +0.007] | −0.007 [−0.013, −0.001] | +0.157 [+0.024, +0.323] | +0.025 [−0.002, +0.063] |
+| [69 instruments](../../docs/results/adaptive/reduce-instruments.csv) | −0.020 [−0.046, +0.002] | −0.016 [−0.031, −0.004] | −0.010 [−0.090, +0.073] | −0.011 [−0.055, +0.032] |
+
+The [complete paired results](../../docs/results/adaptive/reduce-check.csv) cover 8,140 aligned renders. One useful effect was a reduction in the largest 12–20 kHz loss on the earlier filtered examples, from 376.24 to 263.80 pp against the damaged input. This still leaves a very large error. In ordinary conditions the broader band missed the mean requirement on both of the first two panels. The bright panel also missed the lower bound on filtered examples. The instrument results give little support for a general improvement.
+
+No additional sample overs or unencoded edits above −60 dB relative RMS appeared. The largest control edits still reached −37.72 and −44.36 dB on the first two panels. Reducing the correction sometimes discards useful detail. These data give no reason to add a third network to playback.
+
 ## Reproduce
 
 Use the [cross-fitting preparation](crossfit.md#reproduce) through first-stage training. For the second tree apply [reduce.patch](reduce.patch) after `calibration.patch`, `context.patch` and `crossfit.patch` on `4818346`. Its SHA-256 is `ef6cbdac1b9e20757b4451d48e5349e37a11027c976ecdda7262cd5c529361c9`. Rebuild the correction tool from the patched tree, then generate train and dev corrections as in the cross-fitting preparation. Use a separate directory per teacher. The shared development set uses the normal first-stage checkpoint. No dev or audit examples enter training.
