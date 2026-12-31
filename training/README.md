@@ -6,6 +6,8 @@ The [longer context study](studies/README.md), [two-stage experiment](studies/ca
 
 The [continuous movie check](studies/soundtracks.md) evaluates two short films and a trailer with both fixed renderers. It does not train on them.
 
+The [full-band experiment](studies/fullband.md) tests a different task on audio that still has treble after compression. Its offline checkpoint is separate from the three desktop choices.
+
 ## Inspect the results without downloading audio
 
 Start at the root of a current checkout. This requires the [Linux build prerequisites](../README.md#build-and-try) and a current stable Rust toolchain. Reference runs used Rust 1.101.0 on Linux x86-64.
@@ -28,7 +30,7 @@ The summary checks complete recording/condition keys and compares identical dry 
 
 ## Prepare a private work directory
 
-Continue in `training/`. Allow about 45 GiB of local storage and at least 4 GiB of free RAM for the fitter. Prefer a local disk over a memory-backed temporary filesystem. The source manifest is fixed. Review [recording provenance](../model/adaptive/README.md#recording-provenance) before downloading. The download step uses curl over HTTPS with a size bound and SHA-256 checks. FFmpeg needs AAC, libmp3lame, libopus and libvorbis. The reference build used FFmpeg n9.1.
+Continue in `training/`. Allow about 45 GiB of local storage and at least 4 GiB of free RAM for the fitter. Prefer a local disk over a memory-backed temporary filesystem. The source manifest is fixed. Review [recording provenance](../model/adaptive/README.md#recording-provenance) before downloading. The download step uses curl over HTTPS with a size bound and SHA-256 checks. Install `ffprobe` alongside FFmpeg. FFmpeg needs AAC, libmp3lame, libopus and libvorbis. The reference build used FFmpeg n9.1.
 
 ```sh
 cargo build --release --locked --bins --features gpu
@@ -42,7 +44,9 @@ If you override `CARGO_TARGET_DIR`, adjust the two paths under `target` accordin
 
 Only `prepare --download` fetches recordings. An existing `$work/raw/ID` is always checked before use. To reuse checked recordings, rerun `prepare` without the download flag. It caches decoded pairs under `pairs/` and marks them complete only after all variants have been generated. The cache key includes the source, encoder build and preparation recipe. The feature cache also distinguishes the split and extractor. Use a new work directory for a changed signal pipeline or an independent reproduction. Keep raw files, features and transient optimizer state out of version control.
 
-Every condition is decoded to the same two-channel 48 kHz float format before analysis.
+Every condition is decoded to the same two-channel 48 kHz float format before analysis. The preparation tool probes the first audio stream even on a cache hit. Accepted sources are mono or stereo linear PCM (16–64 bit signed integer or 32/64 bit float) or FLAC, at 44.1 kHz or above. A lossless container can hold previously compressed content. File and codec checks only verify the current representation. Training and model selection need four seconds. The external `audit` partition permits two seconds for short effects. A truncated variant outside the final packet tolerance of 4,096 frames invalidates its recording's cached set. The updated recipe rebuilds previous caches once.
+
+For a confidence interval and both frequency bands on each individual condition, use `summarize MANIFEST SPLIT --cases SCORES.csv`. The standard summary shows the aggregate intervals.
 
 | Condition | Preparation |
 | --- | --- |

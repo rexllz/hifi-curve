@@ -32,13 +32,24 @@ fn number(s: &str) -> f64 {
 
 fn read<'a>(data: &'a str, split: &str, tracks: &BTreeSet<String>) -> Vec<Case<'a>> {
     let mut lines = data.lines();
-    assert_eq!(lines.next(), Some(CSV_HEADER));
+    let header = lines.next().expect("missing report header");
+    let shapes = header == CSV_HEADER.replace("edge_hz,active_pct", "gate,qualified_pct");
+    assert!(header == CSV_HEADER || shapes, "unknown report");
+    let mut gate = None;
     let mut keys = BTreeSet::new();
     let rows: Vec<_> = lines
         .map(|line| {
             let cols: Vec<_> = line.split(',').collect();
             assert_eq!(cols.len(), 18);
             assert_eq!(cols[0], split);
+            if shapes {
+                assert!(matches!(cols[6], "open" | "soft" | "strong" | "strict"));
+                assert_eq!(
+                    *gate.get_or_insert(cols[6]),
+                    cols[6],
+                    "mixed confidence gates"
+                );
+            }
             let (id, condition) = (cols[1], cols[2]);
             assert!(tracks.contains(id) && CASES.contains(&condition));
             assert!(keys.insert((id, condition)), "duplicate {id} {condition}");
@@ -65,7 +76,7 @@ fn median(mut x: Vec<f64>) -> f64 {
     (x[x.len() / 2] + x[(x.len() - 1) / 2]) * 0.5
 }
 
-fn report(rows: &[Case], condition: &str, band: usize) {
+fn report(rows: &[Case], condition: &str, band: usize, detailed: bool) {
     // Use the same reference screen for both bands so the populations match.
     let selected = rows.iter().filter(|r| {
         r.ref12 >= TREBLE_DB
@@ -105,7 +116,7 @@ fn report(rows: &[Case], condition: &str, band: usize) {
         n - better - worse,
         worse
     );
-    if matches!(condition, "all" | "encoded") && by_id.len() > 1 {
+    if (detailed || matches!(condition, "all" | "encoded")) && by_id.len() > 1 {
         let mut range = (f64::INFINITY, f64::NEG_INFINITY);
         for &(sum, count) in by_id.values() {
             let other = (mean * n as f64 - sum) / (n - count) as f64;
@@ -199,7 +210,7 @@ fn main() {
     let args: Vec<_> = env::args().collect();
     assert!(
         args.len() >= 4,
-        "summarize MANIFEST SPLIT SCORES.csv [MORE.csv ...]"
+        "summarize MANIFEST SPLIT [--cases] SCORES.csv [MORE.csv ...]"
     );
     let split = &args[2];
     let ids = tracks(Path::new(&args[1]))
@@ -209,7 +220,10 @@ fn main() {
         .collect::<BTreeSet<_>>();
     let mut expected = None;
     let mut first = None;
-    for file in &args[3..] {
+    let detailed = args[3] == "--cases";
+    let files = &args[3 + usize::from(detailed)..];
+    assert!(!files.is_empty(), "missing score file");
+    for file in files {
         let data = fs::read_to_string(file).unwrap();
         let rows = read(&data, split, &ids);
         let dry = dry_scores(&rows);
@@ -253,11 +267,14 @@ fn main() {
             "case         kHz    n     dry     wet  paired    mean   worst   better/small/worse"
         );
         for case in &CASES[1..] {
-            report(&rows, case, 1);
+            report(&rows, case, 1, detailed);
+            if detailed {
+                report(&rows, case, 0, true);
+            }
         }
         for b in [1, 0] {
-            report(&rows, "encoded", b);
-            report(&rows, "all", b);
+            report(&rows, "encoded", b, true);
+            report(&rows, "all", b, true);
         }
         if let Some(first) = &first {
             compare(&rows, first);
@@ -278,6 +295,19 @@ mod tests {
     fn order_statistics() {
         assert_eq!(median(vec![6., 2., 3., 4.]), 3.5);
         assert_eq!(median(vec![-8., 1., 0.]), 0.);
+    }
+    #[test]
+    fn a_shape_report_has_one_gate_for_the_whole_panel() {
+        let mut report = CSV_HEADER.replace("edge_hz,active_pct", "gate,qualified_pct");
+        for condition in CASES {
+            report.push_str(&format!(
+                "\naudit,124,{condition},900000,0,1,strong,0,-240,0,0,-240,-20,0,0,-32,0,0"
+            ));
+        }
+        let ids = BTreeSet::from(["124".to_owned()]);
+        assert_eq!(read(&report, "audit", &ids).len(), CASES.len());
+        let mixed = report.replacen(",strong,", ",soft,", 1);
+        assert!(std::panic::catch_unwind(|| read(&mixed, "audit", &ids)).is_err());
     }
     #[test]
     fn resampling_keeps_recordings_together() {

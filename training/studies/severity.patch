@@ -1,0 +1,144 @@
+diff --git a/training/src/bin/shape.rs b/training/src/bin/shape.rs
+index 02ee19b..2a09177 100644
+--- a/training/src/bin/shape.rs
++++ b/training/src/bin/shape.rs
+@@ -17,15 +17,15 @@ use std::{env, fs, path::Path};
+
+ const SETTINGS: [(&str, f32); 4] = [
+     ("open", 0.),
+-    ("soft", 0.65),
+-    ("strong", 0.90),
+-    ("strict", 0.98),
++    ("soft", 0.1),
++    ("strong", 0.3),
++    ("strict", 0.6),
+ ];
+ fn gains(power: &[f32], pred: &Predictions, amount: f32) -> [f32; S] {
+     if amount == 0. {
+         return [1.; S];
+     }
+-    let mut g: [f32; S] = std::array::from_fn(|i| (amount * pred[i].clamp(-0.33, 0.33)).exp2());
++    let mut g: [f32; S] = std::array::from_fn(|i| 1. + amount * pred[i].clamp(-0.30, 0.42));
+     let before: f32 = power.iter().sum();
+     let after: f32 = power.iter().zip(g).map(|(p, a)| p * a * a).sum();
+     let scale = (before / after.max(1e-30)).sqrt();
+@@ -57,13 +57,13 @@ fn render(net: &Network, source: &[Stereo]) -> Vec<(String, Vec<Stereo>, f32)> {
+             confidence = 0.;
+             continue;
+         }
+-        let mut p = 0.;
++        let mut p = 0f32;
+         let mut count = 0;
+         let predictions: [Option<Predictions>; S] = std::array::from_fn(|i| {
+             let b = i + FIRST;
+             x.usable(b).then(|| {
+                 let v = net.predict(&features(&obs, t, b));
+-                p += v[S..].iter().map(|&z| probability(z)).sum::<f32>() / S as f32;
++                p = p.max(v[S..].iter().map(|&z| probability(z)).sum::<f32>() / S as f32);
+                 count += 1;
+                 v
+             })
+@@ -72,14 +72,14 @@ fn render(net: &Network, source: &[Stereo]) -> Vec<(String, Vec<Stereo>, f32)> {
+             confidence = 0.;
+             continue;
+         }
+-        confidence += 0.25 * (p / count as f32 - confidence);
++        confidence += 0.12 * (p - confidence);
+         let start = t * H;
+         let z = fft.spectrum(&source[start..start + N]);
+         for ((_, threshold), (_, audio, duty)) in SETTINGS.into_iter().zip(out.iter_mut()) {
+             let amount = if threshold == 0. {
+                 1.
+             } else {
+-                ((confidence - threshold) / (1. - threshold)).clamp(0., 1.)
++                ((confidence - threshold) / 0.2).clamp(0., 1.)
+             };
+             if amount == 0. {
+                 continue;
+@@ -90,7 +90,13 @@ fn render(net: &Network, source: &[Stereo]) -> Vec<(String, Vec<Stereo>, f32)> {
+                 if let Some(pred) = pred {
+                     let from = (i + FIRST) * S;
+                     let to = from + S;
+-                    let factors = gains(&x.fine[from..to], pred, amount);
++                    let local = pred[S..].iter().map(|&z| probability(z)).sum::<f32>() / S as f32;
++                    let support = if threshold == 0. {
++                        1.
++                    } else {
++                        ((local - 0.08) / 0.27).clamp(0., 1.)
++                    };
++                    let factors = gains(&x.fine[from..to], pred, amount * support);
+                     for (dst, v) in ratios[from..to].iter_mut().zip(factors) {
+                         *dst = v - 1.;
+                     }
+diff --git a/training/src/texture.rs b/training/src/texture.rs
+index f26755c..2e71ed0 100644
+--- a/training/src/texture.rs
++++ b/training/src/texture.rs
+@@ -78,16 +78,22 @@ impl Observation {
+     pub fn new(z: &Frame) -> Self {
+         let (mut fine, mut sum, mut side, mut count) =
+             ([0.; B * S], [0.; B * S], [0.; B * S], [0.; B * S]);
+-        let (mut band, mut broad, mut peak, mut stereo, mut slope, mut center, mut size) = (
++        let (mut band, mut broad, mut peak, mut stereo, mut slope, mut edge, mut size) = (
+             [0.; B], [0.; B], [0f32; B], [0.; B], [0.; B], [0f32; B], [0.; B],
+         );
+         for k in 1..K {
+             let j = slice(k);
+             let b = j / S;
++            let p = z[0][k].norm_sqr() + z[1][k].norm_sqr();
++            // A view of the transition region: twenty 200 Hz bands
++            // from 18 to 22 kHz. No synthesis in the top two kilohertz.
++            let e = k * RATE / (N * 200);
++            if (90..110).contains(&e) {
++                edge[e - 90] += p;
++            }
+             if b >= B {
+-                break;
++                continue;
+             }
+-            let p = z[0][k].norm_sqr() + z[1][k].norm_sqr();
+             let v = (z[0][k] - z[1][k]).norm_sqr();
+             fine[j] += p;
+             sum[j] += p.sqrt();
+@@ -108,7 +114,6 @@ impl Observation {
+             let p = fine[j].max(1e-20);
+             sum[j] = 2. * sum[j] * sum[j] / (count[j] * p) - 1.;
+             side[j] = (side[j] / p - 1.).clamp(-1., 1.);
+-            center[j / S] = center[j / S].max(p);
+         }
+         for b in 0..B {
+             let p = band[b].max(1e-19);
+@@ -117,7 +122,7 @@ impl Observation {
+             common[b + 2 * B] = 2. * peak[b] / p - 1.;
+             common[b + 3 * B] = (stereo[b] / p - 1.).clamp(-1., 1.);
+             common[b + 4 * B] = 2. * slope[b] / p - 1.;
+-            common[b + 5 * B] = 2. * center[b] / p - 1.;
++            common[b + 5 * B] = (0.35 * (logpower(edge[b] / total) + 6.)).clamp(-1.7, 1.5);
+         }
+         Self {
+             total,
+@@ -165,15 +170,20 @@ pub fn features(seq: &[Observation], t: usize, b: usize) -> Features {
+     out
+ }
+
+-// Log amplitude ratio of each slice's share of the band. Learn an
+-// independent control label without exposing the codec as an input.
++// Teach the shape adjustment and how different the normalized
++// magnitude shape is, including the case of a transparent encode.
+ pub fn label(target: &Observation, x: &Observation, b: usize, coded: bool) -> Predictions {
+     let mut out = [0.; 2 * S];
+     if coded {
++        let distance = (0..S)
++            .map(|i| (target.fraction(b, i).sqrt() - x.fraction(b, i).sqrt()).powi(2))
++            .sum::<f32>()
++            .sqrt();
++        let changed = ((distance - 0.045) / 0.145).clamp(0., 1.);
+         for i in 0..S {
+             let adjusted = target.fraction(b, i).max(1e-5) / x.fraction(b, i).max(1e-5);
+-            out[i] = (0.5 * adjusted.log2()).clamp(-1., 1.);
+-            out[S + i] = 1.;
++            out[i] = (adjusted.sqrt() - 1.).clamp(-1., 1.);
++            out[S + i] = changed;
+         }
+     }
+     out

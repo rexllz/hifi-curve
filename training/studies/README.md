@@ -4,6 +4,8 @@ A movie can tolerate more buffering than a game. We tested whether the additiona
 
 For a separate experiment that learns how much of the correction to keep, see [Gain calibration](calibration.md). It adds four fits to the 84 described here.
 
+For the next eight fits see [Film](context.md). An independent set of [sixteen more runs](fullband.md) looks at compressed inputs with high frequencies still present.
+
 ## What we compared
 
 The first [29 fits](../../docs/results/adaptive/trials.csv) used the normal features. The next [55 fits](../../docs/results/adaptive/window-trials.csv) tested combinations of analysis length, context, labels and model width. See the [per-epoch logs](../../docs/results/adaptive/window-epochs.csv). Each run completed 16 epochs. These are closely related fits on the same source pool, including one deliberate repeat. There are 83 distinct checkpoint hashes. All 84 runs selected Vulkan after measuring batch time on both backends. Each exported checkpoint was also recreated from saved optimizer state and compared byte for byte.

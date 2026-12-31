@@ -211,8 +211,18 @@ mod recipe_tests {
         // source page) across the original partitions and all later panels.
         let challenge = read("challenge.txt");
         let context = read("context.txt");
-        let all = parse_tracks(&[&base[..], &first, &last, &challenge, &context].join("\n"));
-        assert_eq!(all.len(), 286 + 44 + 87 + 38 + 40);
+        let treble = read("treble.txt");
+        let all =
+            parse_tracks(&[&base[..], &first, &last, &challenge, &context, &treble].join("\n"));
+        assert_eq!(all.len(), 286 + 44 + 87 + 38 + 40 + 37);
+        let external = parse_tracks(&treble);
+        assert_eq!(external.len(), 37);
+        assert!(external.iter().all(|t| t.split == "audit"));
+        assert!(external.windows(2).all(|pair| pair[0].sha < pair[1].sha));
+        assert_eq!(
+            format!("{:x}", Sha256::digest(treble.as_bytes())),
+            "3d79e736d52c707417aeacc13ee9ef87262d18406ab6dae8076b7eeb50314852"
+        );
         let fresh = parse_tracks(&context);
         assert_eq!(fresh.len(), 40);
         assert!(fresh.iter().all(|t| t.split == "audit"));
