@@ -217,6 +217,41 @@ mod tests {
     use super::*;
 
     #[test]
+    fn reported_pairs_use_the_same_inputs_and_cover_every_frame() {
+        let csv = include_str!("../../../docs/results/adaptive/soundtracks.csv");
+        let mut rows = csv
+            .lines()
+            .skip(1)
+            .map(|line| line.split(',').collect::<Vec<_>>());
+        for mix in MIXES {
+            let n = mix.frames;
+            for case in std::iter::once("clean").chain(ENCODINGS.iter().map(|item| item.0)) {
+                let mut controls = Vec::new();
+                for model in ["air2", "film"] {
+                    let spans =
+                        std::iter::once(("full", 0..n)).chain(segments(n).map(|s| ("part", s)));
+                    for (i, (kind, span)) in spans.enumerate() {
+                        let r = rows.next().unwrap();
+                        assert_eq!(r.len(), 18);
+                        assert_eq!(&r[..4], &[mix.id, case, model, kind]);
+                        assert_eq!(r[4], span.start.to_string());
+                        assert_eq!(r[5], span.len().to_string());
+                        assert_eq!(r[6], "0");
+                        assert!(r[7..].iter().all(|s| s.parse::<f64>().unwrap().is_finite()));
+                        let input = [r[7], r[12], r[13], r[15], r[16]];
+                        if model == "air2" {
+                            controls.push(input)
+                        } else {
+                            assert_eq!(input, controls[i]);
+                        }
+                    }
+                }
+            }
+        }
+        assert!(rows.next().is_none());
+    }
+
+    #[test]
     fn consecutive_segments_include_the_last_frame_once() {
         let w = RATE * SECONDS;
         for n in [

@@ -31,3 +31,23 @@ cargo test --locked --release --bin soundtracks
 cargo build --locked --release --bin soundtracks
 RAYON_NUM_THREADS=3 target/release/soundtracks /path/to/mixes target/movie-encodes > target/soundtracks.csv
 ```
+
+## Results
+
+The [protocol and models](https://github.com/rexllz/hifi-curve/tree/3d91c2a/training/studies/soundtracks.md) were fixed before these [1,242 rows](../../docs/results/adaptive/soundtracks.csv) were measured. Each mix contributed nine versions including the control. Each version has one whole-track result and one result per section for each renderer.
+
+Mean reduction in normalized spectral magnitude error relative to the unprocessed decode across the eight encodes of each full mix, in pp.
+
+| Stereo mix | Air 2, 12–20 kHz | Film, 12–20 kHz | Extra from Film | Air 2, 8–20 kHz | Film, 8–20 kHz |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Elephants Dream | 2.292 | 2.311 | +0.019 | 0.575 | 0.580 |
+| Big Buck Bunny | 2.029 | 1.937 | −0.092 | 0.955 | 0.914 |
+| Sintel trailer | 3.178 | 3.087 | −0.091 | 0.801 | 0.780 |
+
+**Use regular Air 2 first, including for movies.** Both renderers beat the input by at least 1 pp at 12–20 kHz on all nine MP3 64, AAC 64 and AAC 96 full mixes. No other full mix improved or worsened by 1 pp. The Opus results changed by less than 0.001 pp at all four bitrates on these three soundtracks. A small change is expected where decoded audio has no clear upper cutoff. Other encoders and mixes may behave differently.
+
+At 12–20 kHz the extra 85.33 ms of buffering gave Film a slight advantage on one mix and a slight disadvantage on two. The equally weighted mean across the 24 encodes was 2.500 pp for Air 2 and 2.445 pp for Film. The median paired difference rounded to 0.00 pp. This small check did not reproduce the mean advantage of Film on the [separate recording panel](context.md#outcome-on-the-40-new-recordings). A larger estimate on a different set is compatible with a smaller result here.
+
+All 66 sections passed the reference-energy screen. Of 528 encoded sections, both systems improved 193 by at least 1 pp at 12–20 kHz and worsened none by that much against the decode. Comparing Film with Air 2 directly, 4 improved by at least 1 pp, 518 changed less, and 6 worsened by at least 1 pp. The largest extra loss was 2.62 pp at 5:40 in Big Buck Bunny encoded as MP3 at 64 kb/s. The largest relative edit on the 66 unencoded control sections was −90.33 dB for Air 2 and −89.04 dB for Film. There were zero new sample overs. All time-origin checks returned zero lag and the lowest correlation was 0.9457.
+
+A second pass with five workers instead of three matched every CSV byte on the same machine. The SHA-256 digest of the complete CSV was `b8f6e48cd531d622e4413259e00276fad406a7694239b0a98f24d45a67a0bbdd`.

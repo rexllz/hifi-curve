@@ -221,10 +221,12 @@ cd hifi-curve
         <h3 data-zh="Air 2 的 5 毫秒，还是 Film 的 90 毫秒？">Air 2 at 5 ms or Film at 90 ms?</h3>
         <p data-zh="Air 2 发现高频截断时会估算缺失的部分。Film 会多听接下来的一小段，让第二个模型再决定每个频段要补多少。它可以增加、收敛或取消补偿。">Air 2 estimates missing treble. Film listens a little further ahead. A second model then adjusts the addition in each frequency band. It can add more, scale it back or skip it.</p>
         <p data-zh="另外 40 段新录音里，有 37 段的高频足够做对比。对这 555 个受损版本，Film 比 Air 2 在 12–20 kHz 的平均误差少 0.43 个百分点，中位差为零。按 1 个百分点分组，47 个更接近，495 个变化小，13 个反而更差。">In a separate test, 37 of 40 new recordings had enough treble to compare. Across 555 damaged versions, Film reduced average 12–20 kHz error by an extra 0.43 percentage points. The median difference was zero. At a one-point threshold, 47 improved, 495 changed little and 13 got worse.</p>
+        <p data-zh="看电影也建议先选普通 Air 2。两部完整短片和一支预告片各试了 8 种压缩。Film 在一份原声上略好，另外两份略差。四档 Opus 上两个版本都几乎没动。">Start with regular Air 2 even for movies. We tried eight encodes each of two short films and a trailer. Film did slightly better on one soundtrack and slightly worse on two. Both versions made very little change on all four Opus settings.</p>
         <p class="caption" data-zh="试听室会对齐响度和起点。用六轮盲选看自己偏爱哪版，也可以选平手。再用十二轮 ABX 看能否听出区别。桌面版要另外检查口型同步。玩游戏建议用常规 Air 2 或只开 EQ。">The listening room matches levels and start times. Pick a favorite or a tie over six blind trials. Try twelve ABX rounds to check whether you hear a difference. Check lip sync separately on your desktop. Use regular Air 2 or EQ alone for games.</p>
         <details><summary data-zh="我们为什么只把 Film 作为可选项？">Why is Film optional?</summary>
           <p data-zh="这 96 次训练中，最初 84 次尝试了不同的网络和等待时间，65 毫秒版本在另 44 段录音上的平均表现落后。接着的 4 次尝试了第二个模型，最差表现没过关。最后 8 次中选出的 Film 通过了预设的试听门槛，仍有误判。测试用的是音乐，没有证明电影对白一定更好。">Of 96 training runs, the first 84 varied the network and timing. A 65 ms candidate fell behind on 44 fresh recordings. Four runs tested a second model that missed a worst-case limit. Film came from the final eight runs and met the listening-trial criteria. Mistakes remain. These were music tests. The results cannot predict a benefit for movie dialogue.</p>
           <a href="https://github.com/rexllz/hifi-curve/blob/main/training/studies/context.md" data-zh="查看 Film 数据和失败案例 ↗">Film measurements and failure cases ↗</a><br>
+          <a href="https://github.com/rexllz/hifi-curve/blob/main/training/studies/soundtracks.md#results" data-zh="查看电影原声测试 ↗">Read the movie tests ↗</a><br>
           <a data-page="listening-lab" href="https://rexllz.github.io/hifi-curve/listening-lab.html?lang=en" data-zh="试听较早的 65 毫秒实验模型 ↗">Hear the earlier 65 ms experiment ↗</a>
         </details>
       </div>
@@ -252,7 +254,7 @@ cd hifi-curve
       </details>
       <details><summary data-zh="实际延时是多少？需要什么显卡？">How much delay is added? Do I need a GPU?</summary>
         <p data-zh="EQ 本身不额外缓冲。Air 2 在 48 kHz 增加 5 ms，在 44.1 kHz 约 8.34 ms，在 96 或 192 kHz 约 6.67 ms。Film 总处理延时约 90–94 ms，等待时也会保留这段延时。数字不含播放器、系统、蓝牙或声卡延时。日常播放使用 CPU，显卡只在离线训练时可选。">EQ adds no buffering. Air 2 adds 5 ms at 48 kHz, about 8.34 ms at 44.1 kHz and about 6.67 ms at 96 or 192 kHz. Film adds 90–94 ms in total, including when waiting on a supported path. These exclude player, system, Bluetooth and device delays. CPU playback needs no GPU. GPU training is optional.</p>
-        <p data-zh="两次各 10 分钟的虚拟声卡测试没有记录到 PipeWire 节点错误。实际游戏、蓝牙耳机和 DAC 的总延时仍要在各自设备上测量。">Two ten-minute virtual runs recorded no PipeWire node errors. Total latency in a game, over Bluetooth or through a DAC still needs measurement on your setup.</p>
+        <p data-zh="两次 Air 2 和三次 Film 的虚拟声卡测试共计 70 分钟，受测的 PipeWire 节点没有报告错误。实际游戏、蓝牙耳机和 DAC 的总延时仍要在各自设备上测量。">Two Air 2 and three Film runs on virtual devices recorded no tracked PipeWire node errors in 70 minutes of combined playback. Total latency in a game, over Bluetooth or through a DAC still needs measurement on your setup.</p>
         <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/integration.md" data-zh="稳定性测试和例外情况 ↗">Reliability checks and exceptions ↗</a>
       </details>
       <details><summary data-zh="哪些程序会绕过？断开耳机后怎么办？">What can bypass the filter or interrupt playback?</summary>

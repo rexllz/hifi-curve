@@ -4,6 +4,8 @@ This separate Rust workspace is for offline experiments. Playback embeds the sel
 
 The [longer context study](studies/README.md), [two-stage experiment](studies/calibration.md) and [centered context experiment](studies/context.md) have reproducible patches, candidate weights and different evaluation panels. Keep their workspaces separate. To retrain Film, apply the two centered study patches in order on the pinned commit. To evaluate the shipping stream use the regular checkout and pass `film` as the model to `evaluate`. See the [comparison with the frozen experiment](studies/context.md).
 
+The [continuous movie check](studies/soundtracks.md) evaluates two short films and a trailer with both fixed renderers. It does not train on them.
+
 ## Inspect the results without downloading audio
 
 Start at the root of a current checkout. This requires the [Linux build prerequisites](../README.md#build-and-try) and a current stable Rust toolchain. Reference runs used Rust 1.101.0 on Linux x86-64.

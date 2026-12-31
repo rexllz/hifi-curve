@@ -40,9 +40,12 @@ probe=target/release/examples/session
 "$probe" --adaptive --live-soak 12
 "$probe" --adaptive --live-soak 600 --high-rate
 "$probe" --adaptive --soak 600 eq-air --browser
+"$probe" --film --live-soak 1200
+"$probe" --film --live-soak 1200 --high-rate
+"$probe" --film --soak 600 eq-air --browser
 ```
 
-The first two stream a 10 kHz low-pass copy of the demo at 48 kHz. The probe waits for verified synthesis, samples route and activity about once per second, and checks the profiler's graph error counts. The third runs two independent clients. Air 2 holds synthesis during a mix. The fixture checks tone placement at both ends of this run. A sampled activity count is not the percentage of audio changed.
+The live probes stream a 10 kHz low-pass copy of the demo at 48 kHz. The probe waits for verified synthesis, samples route and activity about once per second, and checks the profiler's graph error counts. With `--browser` the probe runs two independent clients. Air 2 holds synthesis during a mix. The fixture checks tone placement at both ends of this run. A sampled activity count is not the percentage of audio changed.
 
 ### Reference runs
 
@@ -56,6 +59,16 @@ Two simultaneous ten-minute runs used separate virtual servers on the same Linux
 Neither run emitted a WirePlumber assertion during playback or orderly removal. In a separate stress test the deliberate controller and worker kills could still produce policy warnings. The [timing CSV](results/adaptive/timing.csv) includes 24 direct, Air 2 and EQ + Air 2 measurements. See the [CPU runs](adaptive.md#real-time-budget) for callback cost.
 
 ### Film timing
+
+Three further virtual runs with Film selected recorded zero errors on the tracked PipeWire nodes and no policy warnings during playback or orderly shutdown. The 48 and 192 kHz single-source runs used 20 minutes each. The mixed run used 10 minutes. Some activity snapshots can fall between readings.
+
+| Input | Output | Quantum | Active profiler snapshots | Verified route reads | Adding at read time |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| One filtered 48 kHz demo | 48 kHz | 256 | 1,200 | 1,196 | 955 |
+| One filtered 48 kHz demo | 192 kHz | 1,024 | 1,200 | 1,196 | 968 |
+| Firefox and SDL | 48 kHz | 256 | 600 | Mixed, EQ only | Held |
+
+These are completed runs. A previous test supervisor interrupted two private sessions, so those partial runs are excluded. The current harness isolates its runtime directory and requests child shutdown if its parent disappears.
 
 The [Film transfer matrix](results/adaptive/film-timing.csv) compares graph taps in one buffer. With a 48 kHz graph and a 256-frame quantum, direct playback took 256 frames and Film took 4,592 frames (95.67 ms). PipeWire reported the 4,336-frame difference. At 192 kHz and a 1,024-frame quantum the taps measured 18,688 frames (97.33 ms). The reported difference was 17,664 frames. The paired 39 kHz pilots remained at 0.06 amplitude. A 48 kHz client on this virtual output still had only its original bandwidth plus any synthesized correction.
 

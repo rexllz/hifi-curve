@@ -189,6 +189,10 @@ An [eight-run follow-up](../training/studies/context.md#outcome-on-the-40-new-re
 
 Film uses **90.33 ms** of DSP delay at 48 kHz, **93.67 ms** at 44.1 kHz and about **92 ms** on the higher supported clocks. This includes the first stage and any conversion filters in the correction path. A held model preserves this timing for seamless dry or EQ playback within the session. The delay also affects games and browser audio. Check sync with a talking face before settling on this trial. [Timing measurements](integration.md#film-timing) separate the filter from graph scheduling.
 
+### Continuous film mixes
+
+On [two full shorts and one trailer](../training/studies/soundtracks.md#results), both systems reduced 12–20 kHz error on the low-rate MP3 and AAC encodes. Film had slightly lower average error on one soundtrack and slightly higher average error on the other two. Across 528 encoded sections, Film beat Air 2 by at least one percentage point on four and fell behind by at least one on six. The ordinary 5 ms path is the first choice even for movies. These are small case studies with no test of dialogue intelligibility or lip sync.
+
 ## Real-time budget
 
 Three warm release runs on Linux x86-64 exercised active synthesis and EQ. The [first run](results/adaptive/cpu.csv) covers 129,513 blocks across six supported clocks. The table uses this first run. No block in the [combined 388,539 measurements](results/adaptive/cpu-repeat.csv) exceeded its duration. The slowest block across the three runs took 259.21 µs. Wall-clock compute time here excludes the audio server, drivers and device queues.
