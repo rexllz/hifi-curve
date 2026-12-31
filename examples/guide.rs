@@ -179,7 +179,72 @@ fn spectrum(input: &[Stereo]) -> [f64; POINTS] {
     power
 }
 
-fn demo() -> Result<Value> {
+// The guide embeds the desktop response to a quiet impulse, not nine
+// copies of the audio. 2048 samples cover the decay of the 130 Hz pole
+// at this rate. Verify the discarded tail for every preset below.
+const RESPONSE: usize = 2048;
+type Curve = (&'static str, [f64; 5]);
+fn curves() -> Vec<Curve> {
+    (0..presets::PRESETS.len())
+        .map(|i| {
+            // Walk in the same order as the next-preset button on the desktop.
+            let p = presets::step(i.checked_sub(1), true);
+            let manual = (p != "default").then_some(p);
+            let values = manual.map_or(eq::BASE_DB, |s| eq::parse(s).unwrap());
+            (presets::PRESETS[i].0, values)
+        })
+        .collect()
+}
+
+// Leave ample space for positive settings while measuring linear gain.
+// The final level match also accounts for inter-sample peaks.
+fn equalized(source: &[Stereo], values: [f64; 5]) -> Vec<Stereo> {
+    let mut fx = Engine::new(RATE, Profile::Eq).with_eq(values);
+    source
+        .iter()
+        .map(|&x| fx.process(x.map(|s| s * 0.125)).map(|s| s * 8.))
+        .collect()
+}
+
+fn response(values: [f64; 5]) -> Vec<f32> {
+    let mut impulse = vec![[0.; 2]; 2 * RESPONSE];
+    impulse[0] = [1.; 2];
+    let rendered = equalized(&impulse, values);
+    assert!(rendered[RESPONSE..].iter().all(|x| x[0].abs() < 1e-10));
+    rendered[..RESPONSE].iter().map(|x| x[0]).collect()
+}
+
+fn examples_for_eq(dry: &[Stereo], curves: &[Curve]) -> Value {
+    let original = loudness(dry);
+    let measures: Vec<_> = curves
+        .iter()
+        .map(|(_, values)| loudness(&equalized(dry, *values)))
+        .collect();
+    let target = measures
+        .iter()
+        .chain([&original])
+        .map(|(l, pk)| l + (-1. - pk).min(0.))
+        .fold(f64::INFINITY, f64::min);
+    let gain = |level: f64| 10f64.powf((target - level) / 20.);
+    let filters: Vec<_> = curves
+        .iter()
+        .zip(measures)
+        .map(|((_, values), (level, _))| {
+            let kernel = (*values != [0.; 5]).then(|| {
+                STANDARD.encode(
+                    response(*values)
+                        .into_iter()
+                        .flat_map(f32::to_le_bytes)
+                        .collect::<Vec<_>>(),
+                )
+            });
+            json!({"gain":gain(level),"kernel":kernel})
+        })
+        .collect();
+    json!({"gain":gain(original.0),"filters":filters})
+}
+
+fn demo(curves: &[Curve]) -> Result<Value> {
     let original = samples(DEMO);
     let mut audio = vec![original[..FRAMES].to_vec()];
     let mut cases = Vec::new();
@@ -230,7 +295,7 @@ fn demo() -> Result<Value> {
         })
         .collect();
     Ok(
-        json!({"rate":RATE,"cases":cases,"plots":plots,"pcm":pcm,"channels":channels,"frames":FRAMES}),
+        json!({"eq":examples_for_eq(&audio[0],curves),"rate":RATE,"cases":cases,"plots":plots,"pcm":pcm,"channels":channels,"frames":FRAMES}),
     )
 }
 
@@ -325,16 +390,8 @@ fn data() -> Result<Value> {
             )
         })
         .collect();
-    let curves: Vec<_> = (0..presets::PRESETS.len())
-        .map(|i| {
-            // Walk in the same order as the next-preset button on the desktop.
-            let p = presets::step(i.checked_sub(1), true);
-            let manual = (p != "default").then_some(p);
-            let values = manual.map_or(eq::BASE_DB, |s| eq::parse(s).unwrap());
-            json!([presets::describe(None, manual).0, values])
-        })
-        .collect();
-    Ok(json!({"audio":demo()?,"routes":paths,"curves":curves,"bands":eq::CENTERS}))
+    let curves = curves();
+    Ok(json!({"audio":demo(&curves)?,"routes":paths,"curves":curves,"bands":eq::CENTERS}))
 }
 
 fn main() -> Result<()> {
@@ -387,6 +444,61 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn impulse_responses_replay_the_desktop_presets_with_matched_levels() {
+        let curves = curves();
+        let mut demo = [samples(DEMO)[..FRAMES].to_vec()];
+        match_levels(&mut demo);
+        let dry = &demo[0];
+        let eq = examples_for_eq(dry, &curves);
+        let reference = loudness(dry).0 + 20. * eq["gain"].as_f64().unwrap().log10();
+        let test: Vec<_> = (0..RESPONSE * 3)
+            .map(|i| {
+                let v = i as f32 * 0.84101;
+                [0.2 * v.sin(), 0.27 * (v * 1.234).cos()]
+            })
+            .collect();
+        for (i, &(name, values)) in curves.iter().enumerate() {
+            let item = &eq["filters"][i];
+            let gain = item["gain"].as_f64().unwrap() as f32;
+            let mut fx = Engine::new(RATE, Profile::Eq).with_eq(values);
+            let rendered: Vec<_> = dry
+                .iter()
+                .map(|&x| fx.process(x.map(|s| s * gain)))
+                .collect();
+            let (level, peak) = loudness(&rendered);
+            assert!((level - reference).abs() < 0.05 && peak < -0.99, "{name}");
+            let direct = equalized(&test, values);
+            if values == [0.; 5] {
+                assert_eq!(test, direct);
+                assert!(item["kernel"].is_null());
+                assert_eq!(item["gain"], eq["gain"]);
+                continue;
+            }
+            let data = STANDARD.decode(item["kernel"].as_str().unwrap()).unwrap();
+            assert_eq!(data.len(), RESPONSE * 4);
+            let kernel: Vec<_> = data
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .map(|b| f32::from_le_bytes(*b))
+                .collect();
+            for n in (0..test.len()).step_by(71) {
+                for c in 0..2 {
+                    let y = kernel
+                        .iter()
+                        .zip(test[..=n].iter().rev())
+                        .map(|(&h, x)| f64::from(h) * f64::from(x[c]))
+                        .sum::<f64>();
+                    assert!(
+                        (y - f64::from(direct[n][c])).abs() < 1e-6,
+                        "{name} at frame {n}"
+                    );
+                }
+            }
+        }
+    }
+
     #[test]
     fn hold_keeps_selected_eq_and_delay_while_both_off_stays_direct() {
         for s in SCENES {

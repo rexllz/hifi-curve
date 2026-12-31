@@ -62,13 +62,45 @@
     cache[index] = buf;
     return buf;
   }
+  let tone = null, renderedPreset = null;
+  // The desktop DSP supplies a linear, mono impulse for both channels.
+  // Render at the desktop rate before the browser converts to the output.
+  async function equalized(index) {
+    const dry = decoded(2);
+    const {kernel} = guide.audio.eq.filters[index];
+    if (!kernel) return dry;
+    if (renderedPreset?.index === index) return renderedPreset.buffer;
+    const Render = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+    const ctx = new Render(dry.numberOfChannels, dry.length, dry.sampleRate);
+    const pcm = Uint8Array.from(atob(kernel), c => c.charCodeAt(0));
+    const data = new DataView(pcm.buffer);
+    const ir = ctx.createBuffer(1, data.byteLength / 4, dry.sampleRate);
+    const h = ir.getChannelData(0);
+    for (let i=0; i<h.length; ++i) h[i] = data.getFloat32(i*4, true);
+    const filter = ctx.createConvolver(), source = ctx.createBufferSource();
+    filter.normalize = false;
+    filter.buffer = ir;
+    source.buffer = dry;
+    source.connect(filter).connect(ctx.destination);
+    source.start(0);
+    const buffer = await ctx.startRendering();
+    renderedPreset = {index, buffer};
+    return buffer;
+  }
   function clock(seconds) {
+    $("toneProgress").value = tone === null ? 0 : seconds;
+    if (tone !== null) seconds = 0;
     $("timer").textContent = "0:0" + Math.min(5, Math.floor(seconds)) + " / 0:05";
     $("progress").value = seconds;
   }
   function statusText() {
-    $("playing").textContent = current ? tr("Playing ", "正在播放 ") + "ABC"[selected] :
-      tr("Each click starts at zero", "每次点击都从头播放");
+    const inTone = tone !== null;
+    $("playing").textContent = current ? inTone ? tr("Playing EQ example", "正在试听均衡器") :
+      tr("Playing ", "正在播放 ") + "ABC"[selected] : tr("Each click starts at zero", "每次点击都从头播放");
+    $("toneStatus").textContent = current && inTone ? tr("Playing ", "正在播放 ") + (tone < 0 ? "A" : "B") :
+      tr("Matched loudness", "响度已对齐");
+    $("toneDry").setAttribute("aria-pressed", String(!!current && tone === -1));
+    $("toneWet").setAttribute("aria-pressed", String(!!current && inTone && tone >= 0));
   }
   function stop() {
     requestNo++;
@@ -81,16 +113,20 @@
       last.stop(now + .005);
     }
     cancelAnimationFrame(frame);
-    $("stop").disabled = true;
+    tone = null;
+    $("stop").disabled = $("toneStop").disabled = true;
     clock(0);
     statusText();
   }
-  async function play(i) {
+  async function play(i, preview = null) {
     stop();
-    selectClip(i);
+    tone = preview;
+    if (preview === null) selectClip(i);
     const ticket = requestNo;
     $("stop").disabled = false;
-    $("playing").textContent = tr("Opening audio…","正在连接音频…");
+    $("toneStop").disabled = preview === null;
+    const message = $(preview === null ? "playing" : "toneStatus");
+    message.textContent = tr("Opening audio…","正在连接音频…");
     try {
       if (!audio || audio.state === "closed") {
         const Context = window.AudioContext || window.webkitAudioContext;
@@ -111,9 +147,13 @@
         }
       }
       if (ticket !== requestNo) return;
+      const buffer = preview !== null && preview >= 0 ? await equalized(preview) : decoded(i);
+      if (ticket !== requestNo) return;
       const source = audio.createBufferSource();
-      source.buffer = decoded(i);
+      source.buffer = buffer;
       const envelope = audio.createGain();
+      if (preview !== null) envelope.gain.value =
+        preview < 0 ? guide.audio.eq.gain : guide.audio.eq.filters[preview].gain;
       source.connect(envelope);
       envelope.connect(gain);
       source.onended = () => {
@@ -122,8 +162,9 @@
         source.disconnect();
         envelope.disconnect();
         cancelAnimationFrame(frame);
-        $("stop").disabled = true;
+        $("stop").disabled = $("toneStop").disabled = true;
         clock(5);
+        tone = null;
         statusText();
       };
       const start = audio.currentTime;
@@ -144,16 +185,21 @@
         audio.close().catch(() => {});
         audio = gain = null;
       }
-      $("playing").textContent = tr("Playback failed. Check browser audio.", "未能播放，请检查浏览器声音权限。");
+      message.textContent = tr("Playback failed. Check browser audio.", "未能播放，请检查浏览器声音权限。");
     }
   }
   function setupAudio() {
     drawPlot();
     $("condition").onchange = () => { stop(); drawPlot(); };
     playButtons.forEach((button, i) => { button.onclick = () => play(i); });
-    $("stop").onclick = stop;
-    $("level").oninput = e => {
-      document.querySelector('output[for="level"]').textContent = e.target.value + "%";
+    $("stop").onclick = $("toneStop").onclick = stop;
+    $("toneDry").onclick = () => play(2, -1);
+    $("toneWet").onclick = () => play(2, preset);
+    $("level").oninput = $("toneLevel").oninput = e => {
+      for (const id of ["level", "toneLevel"]) {
+        $(id).value = e.target.value;
+        document.querySelector('output[for="' + id + '"]').textContent = e.target.value + "%";
+      }
       if (gain) gain.gain.setTargetAtTime(Number(e.target.value) / 100, audio.currentTime, .012);
     };
     window.addEventListener("pagehide", stop);
@@ -278,7 +324,7 @@
   };
   function drawCurve() {
     const [name, db] = guide.curves[preset];
-    $("preset").textContent = name;
+    $("toneName").textContent = $("preset").textContent = name;
     $("advice").textContent = tr(...presetTips[name]);
     all("#curves button").forEach((b,i) => b.setAttribute("aria-pressed", String(i === preset)));
     $("bands").setAttribute("aria-label", db.map((v,i) => guide.bands[i] + " Hz " + v + " dB").join(", "));
@@ -303,7 +349,11 @@
       const b = document.createElement("button");
       b.type = "button";
       b.textContent = name;
-      b.onclick = () => {preset = i; drawCurve();};
+      b.onclick = () => {
+        preset = i;
+        drawCurve();
+        if (tone !== null && tone >= 0) play(2, preset);
+      };
       $("curves").append(b);
     });
     guide.bands.forEach(hz => {

@@ -148,6 +148,12 @@ progress::-webkit-progress-value{background:var(--current)}
 .pills{display:flex;gap:.47rem;flex-wrap:wrap;margin-bottom:1.45rem}
 .pills button{font-size:.9rem;color:var(--muted);border-radius:3rem}
 .eqIntro p{margin-top:.55rem;font-size:.96rem;min-height:3.4em}
+.toneDemo{--current:var(--mint);padding-top:1rem;border-top:1px solid var(--line);margin-top:1rem}
+.toneDemo .transport{grid-template-columns:1fr 1fr;margin-top:.75rem}
+.toneDemo .level{gap:.5rem;flex-wrap:wrap}
+.toneDemo .over{font-size:.79rem}
+#toneDry{--color:var(--amber)}
+#toneWet{--color:var(--mint)}
 .levels{display:flex;justify-content:space-around;align-items:center;gap:.2rem;margin-bottom:1rem}
 .band{display:flex;flex:1;flex-direction:column;text-align:center;gap:.4rem;font: .83rem var(--mono);color:var(--muted)}
 .band b{color:var(--mint);font-weight:650}

@@ -132,16 +132,31 @@
   <section class="chapter" id="tone">
     <div class="sectionhead">
       <div><span class="over" data-zh="02 / 选音色">02 / EQUALIZER</span><h2 data-zh="从你想改变的地方开始。">Start with what you hear.</h2></div>
-      <p data-zh="先选一个接近你喜好的预设。下图展示桌面端五个频段的真实设置。点选预设只会更新图表。">Pick a starting point by ear. These are the desktop presets. The bars show the five band settings. Selecting a preset here changes the diagram only.</p>
+      <p data-zh="先选一个预设，再比较 A 和 B。两段都是同一段原声，只有 B 加了均衡器。播放 B 时切换预设，也会从头播放。">Choose a preset and compare A with B. Both start at the same point. Only B uses the equalizer. Change presets while B is playing to hear the next one from the beginning.</p>
     </div>
     <div class="eqpanel card requires">
       <div class="eqIntro">
         <div id="curves" class="pills" role="group" aria-label="EQ preset" data-label-zh="EQ 预设"></div>
         <div aria-live="polite"><h3 id="preset"></h3><p id="advice"></p></div>
+        <div class="toneDemo">
+          <div class="between">
+            <span class="over" data-zh="听听音色 · 5 秒">COMPARE TONE · 5 SEC</span>
+            <button id="toneStop" class="minor" type="button" disabled><span aria-hidden="true">■</span> <span data-zh="停止">Stop</span></button>
+          </div>
+          <div class="transport" role="group" aria-label="Compare the selected EQ" data-label-zh="对比选中的均衡器">
+            <button type="button" id="toneDry"><b>A</b><span data-zh="原声">Original</span></button>
+            <button type="button" id="toneWet"><b>B</b><span id="toneName">Default</span></button>
+          </div>
+          <progress id="toneProgress" aria-label="EQ playback" data-label-zh="均衡器试听进度" max="5" value="0"></progress>
+          <div class="between level">
+            <span role="status" id="toneStatus"></span>
+            <label><span data-zh="音量">Level</span> <input type="range" min="0" max="100" step="1" value="35" id="toneLevel"> <output for="toneLevel">35%</output></label>
+          </div>
+        </div>
       </div>
       <div>
         <div class="levels" id="bands" role="img"></div>
-        <p class="caption" data-zh="以 0 dB 为中线。频带会重叠，柱高代表每个旋钮的设置。桌面 Web UI 里还能自己微调。">The center line is 0 dB. Bands overlap, so the bars show individual settings. Fine-tune each band in the desktop Web UI.</p>
+        <p class="caption" data-zh="中线是 0 dB，柱高是各频段的设置。用上方同一段 minifunk 原声试听，响度已匹配，Air 关闭。桌面 Web UI 还能手动微调。">The line marks 0 dB. Bars show individual band settings. Listen to the original minifunk loop with loudness matched and Air off. Fine-tune each band in the desktop Web UI.</p>
       </div>
     </div>
     <div class="twocol">
