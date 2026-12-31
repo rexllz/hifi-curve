@@ -122,6 +122,8 @@ function draw(s) {
   $("live").textContent=p.label;
   $("live").classList.toggle("active",p.live);
   $("input").textContent=p.live && p.source_rates ? p.source_rates : "—";
+  $("pcm").hidden=!p.pcm;
+  $("pcmText").textContent=p.pcm || "";
   $("effective").textContent=p.chain;
   $("output").textContent=p.live ? khz(out?.rate_hz) : "—";
   $("delay").textContent=p.delay_ms==null ? "—" :
@@ -141,7 +143,7 @@ function draw(s) {
       p.input_streams+" filtered",p.direct_streams+" direct"].filter(Boolean).join(" · "));
   }
   for (const other of s.other_outputs) notes.push(other.line);
-  $("others").textContent=notes.join("  /  ");
+  $("others").textContent=notes.join("\n");
   $("others").hidden=!notes.length;
   $("listening").textContent=s.demo?"Playing · click to restart":"Each play starts at 0:00";
   if (!dragging) {

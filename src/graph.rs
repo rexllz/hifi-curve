@@ -2,7 +2,7 @@
 //! identifiers, microphone streams or samples are retained by the controller.
 use crate::{
     Result,
-    format::Format,
+    format::{Format, Pcm},
     host::{Host, Worker},
 };
 use hifi_curve::{
@@ -191,6 +191,7 @@ struct Endpoint {
     running: bool,
     formats: Vec<Format>,
     current_rate: Option<u32>,
+    pcm: Pcm,
     incompatible: bool,
     negotiated_stereo: bool,
     driver: Option<u32>,
@@ -593,6 +594,17 @@ impl Graph {
                 .chain(&direct)
                 .filter_map(|n| self.nodes.get(n)?.current_rate)
                 .collect();
+            // Keep each clock paired with its sample type and channel count.
+            // Multiple different players may share a rate. Never expose
+            // their names or use an advertised device capability as PCM.
+            let stream_pcm: Vec<_> = feeding.iter().map(|n|(n,true))
+                .chain(direct.iter().map(|n|(n,false)))
+                .map(|(n,filtered)| {
+                    let player = self.nodes.get(n);
+                    let pcm = player.map(|n| n.pcm).unwrap_or_default();
+                    json!({"rate_hz":player.and_then(|n| n.current_rate),
+                           "sample_format":pcm.sample, "channels":pcm.channels, "filtered":filtered})
+                }).collect();
             // A device can resample between its own PCM format and the graph.
             // Prefer the return stream's negotiated rate for DSP reporting.
             let inlet = input.and_then(|(n, ..)| self.nodes.get(&n));
@@ -658,6 +670,9 @@ impl Graph {
                 "effective_profile":plan.map(|(p, _)| p.name()),
                 "air_model_rate_hz":plan.filter(|(p, _)| p.uses_air() && p.available()).map(|_| 48000),
                 "stream_rates_hz":stream_rates,
+                "stream_pcm":stream_pcm,
+                "sample_format":output.pcm.sample,
+                "channels":output.pcm.channels,
                 "streams_into_filter": feeding.len(),
                 "direct_streams": direct.len(),
                 "active_filter_channels": channels,
@@ -873,6 +888,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                             running: false,
                             formats: Vec::new(),
                             current_rate: None,
+                            pcm: Pcm::default(),
                             incompatible: false,
                             negotiated_stereo: false,
                             driver: None,
@@ -955,6 +971,9 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                                     param_query();
                                 }
                                 node.current_rate = rate;
+                                if inspect {
+                                    node.pcm = format.as_ref().map(Format::pcm).unwrap_or_default();
+                                }
                                 node.negotiated_stereo = negotiated_stereo;
                                 node.incompatible = incompatible;
                             }
@@ -1160,6 +1179,7 @@ mod tests {
                     running: true,
                     formats: vec![],
                     current_rate: Some(rate),
+                    pcm: Pcm::default(),
                     incompatible: false,
                     negotiated_stereo: true,
                     driver: None,
@@ -1376,6 +1396,7 @@ mod tests {
                 running: false,
                 formats: vec![],
                 current_rate: None,
+                pcm: Pcm::default(),
                 incompatible: false,
                 negotiated_stereo: false,
                 driver: None,

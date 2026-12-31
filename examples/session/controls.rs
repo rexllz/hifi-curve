@@ -137,6 +137,37 @@ pub fn run(rig: &Rig) -> Result<()> {
             .as_str()
             .is_some_and(|s| s.contains("% active")))
     })?;
+    let pcm = |sample: &str, channels: u32| -> Result<()> {
+        let view = read("status")?;
+        let sink = &view["sink"];
+        let input = &sink["stream_pcm"][0];
+        let line = view["playback"]["pcm"]
+            .as_str()
+            .ok_or("missing playback PCM")?;
+        ensure(
+            input["sample_format"] == sample
+                && input["channels"] == channels
+                && input["filtered"] == true
+                && sink["channels"] == 2
+                && sink["sample_format"].is_string()
+                && line.contains(sample)
+                && read("bar")?["tooltip"]
+                    .as_str()
+                    .is_some_and(|s| s.contains(line)),
+            "the bar and dashboard must agree on negotiated PCM",
+        )
+    };
+    let float = if cfg!(target_endian = "little") {
+        "F32LE"
+    } else {
+        "F32BE"
+    };
+    let int = if cfg!(target_endian = "little") {
+        "S16LE"
+    } else {
+        "S16BE"
+    };
+    pcm(if rig.adaptive { int } else { float }, 2)?;
     let talk = Task(
         rig.cmd("pw-play")
             .args([
@@ -152,6 +183,12 @@ pub fn run(rig: &Rig) -> Result<()> {
     );
     expect("mixed", "EQ")?;
     ensure(
+        read("status")?["sink"]["stream_pcm"]
+            .as_array()
+            .is_some_and(|s| s.len() == 2),
+        "same-clock formats were merged",
+    )?;
+    ensure(
         !read("bar")?["tooltip"]
             .as_str()
             .unwrap_or_default()
@@ -160,8 +197,13 @@ pub fn run(rig: &Rig) -> Result<()> {
     )?;
     demo.stop()?;
     expect("communication", "EQ")?;
+    pcm(int, 2)?;
     drop(talk);
     expect("idle", "Idle")?;
+    ensure(
+        read("status")?["playback"]["pcm"].is_null(),
+        "PCM outlived the last player",
+    )?;
     if !rig.adaptive {
         // The independent Classic switch without a rate bridge deliberately
         // falls back to EQ at 44.1 kHz. Verify this separately from a hold.
@@ -199,6 +241,15 @@ pub fn run(rig: &Rig) -> Result<()> {
                 .spawn()?,
         );
         expect("route-unknown", "EQ")?;
+        pcm(int, channels.parse()?)?;
+        if channels == "1" {
+            ensure(
+                read("status")?["playback"]["reason"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("Mono")),
+                "mono routing lacks a reason",
+            )?;
+        }
         drop(ambiguous);
         expect("idle", "Idle")?;
     }
@@ -401,6 +452,7 @@ pub fn run(rig: &Rig) -> Result<()> {
         let p = &other["playback"];
         let title = format!("Output {main}");
         let detail = p["detail"].as_str().unwrap_or_default();
+        let summary = other["summary"].as_str().unwrap_or_default();
         let tooltip = bar["tooltip"].as_str().unwrap_or_default();
         Ok(bar["text"] == badge
             && view["playback"]["eq"] == false
@@ -408,8 +460,10 @@ pub fn run(rig: &Rig) -> Result<()> {
             && p["live"] == true
             && p["source_rates"] == "44.1 kHz"
             && !detail.is_empty()
-            && other["line"] == format!("{title} · {detail}")
-            && tooltip.contains(&format!("{title}  {detail}")))
+            && summary.starts_with(detail)
+            && summary.contains(&format!("In 44.1 kHz {int} · 2 ch"))
+            && other["line"] == format!("{title} · {summary}")
+            && tooltip.contains(&format!("{title}  {summary}")))
     };
     wait_for("simultaneous playback on two devices", || {
         secondary("Direct⁺")

@@ -218,11 +218,13 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
                 // A secondary device's live path must never be attributed
                 // to the default, even if the default is currently idle.
                 let title = format!("Output {}", o["id"]);
-                let line = format!(
-                    "{title} · {}",
-                    view["detail"].as_str().unwrap_or("Checking")
-                );
-                json!({"id":o["id"],"title":title,"line":line,"playback":view})
+                let detail = view["detail"].as_str().unwrap_or("Checking");
+                let summary = match playback::pcm_line(o, true) {
+                    Some(info) => format!("{detail} · {info}"),
+                    None => detail.to_owned(),
+                };
+                let line = format!("{title} · {summary}");
+                json!({"id":o["id"],"title":title,"line":line,"summary":summary,"playback":view})
             })
         })
         .collect();

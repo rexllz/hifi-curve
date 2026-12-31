@@ -142,6 +142,12 @@ right = "exec $HOME/.local/bin/hifi-control web"
 
 Input PCM describes the rates exposed by the players. DSP and Out refer to the filter clock and the device's negotiated PCM rate. Hover the badge to see the attached filter’s settings even when idle. During playback the tooltip also shows input rates and the same verified cutoff, synthesis ceiling and activity summary as the panel and Web UI. Activity averages about 200 ms. It may remain above zero just after the current path has switched from synthesis back to EQ or dry.
 
+Expand **In … → Out …** in the Web UI to see what the negotiated formats mean. The same line is available in the panel and on hover. `S16LE · 2 ch` means little-endian signed 16-bit samples with two channels. `F32P` stores each channel separately as 32-bit floating point. These describe the live PipeWire nodes after decoding. A browser can convert a compressed file to float, and a device can use another format internally. Neither label establishes whether the file was lossless.
+
+If more than one player is active, the controls pair the observed rates and formats instead of assigning the faster clock to every stream. Three distinct combinations fit on the line. The JSON keeps the full list. An explicit mono stream shows why Air is waiting. Unknown fields remain empty, and the format line clears when playback stops.
+
+![Two players at different rates and formats, with EQ active and Film waiting](mixed-pcm.png)
+
 The Web UI and panel refresh independently. A brief difference is possible between snapshots, especially during a transient or a device change. A disconnected control clears its live reading. A badge alone cannot measure fidelity.
 
 ### When the output changes

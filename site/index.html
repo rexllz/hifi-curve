@@ -197,7 +197,7 @@ cd hifi-curve
         </div>
       </div>
       <figure class="preview">
-        <button type="button" id="enlarge" aria-label="Enlarge the Linux dashboard" data-label-zh="放大 Linux 控制面板"><img id="screen" src="../docs/control.png" width="1170" height="1449" alt="Desktop dashboard with a verified stereo path, independent effects, demo controls and five EQ bands" data-alt-zh="控制面板示例，包含已验证的双声道路径、独立开关、试听按钮和五段均衡器"></button>
+        <button type="button" id="enlarge" aria-label="Enlarge the Linux dashboard" data-label-zh="放大 Linux 控制面板"><img id="screen" src="../docs/control.png" width="1170" height="1490" alt="Desktop dashboard with a verified stereo path, independent effects, demo controls and five EQ bands" data-alt-zh="控制面板示例，包含已验证的双声道路径、独立开关、试听按钮和五段均衡器"></button>
         <figcaption data-zh="点击放大。图中是虚拟测试设备上的 Web UI，应用送来 48 kHz，输出协商到 192 kHz。你看到的数字取决于当前设备和音频系统。">Click to enlarge. The dashboard shows a virtual output with 48 kHz input and 192 kHz output. Your readings depend on the selected device and audio system.</figcaption>
         <details>
           <summary data-zh="我用 Noctalia 或 Niri">I use Noctalia or Niri</summary>
@@ -260,6 +260,10 @@ cd hifi-curve
       <details><summary data-zh="开着 Air，为什么顶栏只写 EQ 或 Dry？">Why does the badge say EQ or Dry with Air on?</summary>
         <p data-zh="开关表示你想开启的功能，顶栏表示当前这一路声音实际经过的效果。看到 A1、A2 或 Film，代表经典版、Air 2 或电影版刚刚在补高频。等待时只留 EQ，没开 EQ 则显示 Dry。Dry 保留了对齐延时。Direct 表示从这条滤镜外播放。Idle 表示默认输出当前没有播放。">The switches represent your choices. The badge shows the current default output. A1, A2 or Film means Classic, Air 2 or Film recently added treble. While Air waits, the path shows EQ or Dry. Dry keeps the alignment delay. Direct means playback bypasses the filter. Idle means the default output has no active stream.</p>
         <p data-zh="悬停看原因。活动百分比是最近约 200 毫秒内参与补高频的时间比例。顶栏和网页各自刷新，变化瞬间可能相差一次读数。加号上标表示还有别的输出或直连流。">Hover for context. The activity percentage covers about 200 ms. Web and bar refresh independently and can be a reading apart. A superscript plus indicates another active output or a direct stream as well.</p>
+      </details>
+      <details><summary data-zh="游戏、网页和视频，怎么知道它们到底用什么格式？">How do I check the format of a game, browser or movie?</summary>
+        <p data-zh="先播放，点开 Web UI 的 In → Out 这一行，或把鼠标移到状态栏。左边看应用解码后送来的声音，右边看系统交给输出设备这一路的格式。比如 S16LE 是 16 位整数，F32P 是左右声道分开存放的 32 位浮点数，2 ch 表示两个声道。多个播放器同时播放时可以分别看采样率和格式。">Start playback, then expand the In → Out line or hover the status badge. In shows what reaches PipeWire from the player. Out describes the output node. S16LE means 16-bit signed samples, F32P means 32-bit floating point with channels stored separately and 2 ch means two channels. Concurrent streams can have different formats.</p>
+        <p data-zh="这些数字无法证明片源是无损的。比如一段有损视频，浏览器解码后照样可以输出 32 位浮点。若显示 1 ch，Air 会等到双声道播放再尝试补高频。">A browser can deliver 32-bit samples from a compressed video. These numbers cannot establish that a source is lossless. If you see 1 ch at the input, Air waits for stereo playback.</p>
       </details>
       <details><summary data-zh="耳放显示 48 kHz，会损失音质吗？">My DAC shows 48 kHz. Am I losing quality?</summary>
         <p data-zh="先分清应用送来的采样率、处理频率和设备最终使用的频率。High rates 只对支持的有线设备提出请求，系统可以拒绝。Air 2 在 48 kHz 副本上分析，只把估计出的修正信号送回原来的采样率。蓝牙还受传输编码限制。">Separate the application's PCM rate, processing rate and device clock. High rates requests a higher rate on capable wired devices. The system may decline. Air 2 analyzes a 48 kHz copy and converts only its estimated addition back to the live rate. Bluetooth also has its own encoder.</p>

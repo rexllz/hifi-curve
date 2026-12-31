@@ -62,11 +62,15 @@ render = function()
     local detail = route.detail
     if route.live and route.source_rates and route.source_rates ~= "" then detail ..= " · In " .. route.source_rates end
     if data.codec then detail ..= " · " .. data.codec end
-    table.insert(rows, ui.column({ gap = 4, padding = 12, radius = 10, fill = "primary/0.08" }, {
+    local path = {
       ui.label({ text = data.name, fontWeight = "semibold", maxLines = 1 }),
       ui.label({ text = detail, color = route.adding and "primary" or "on_surface_variant", maxLines = 2 }),
-      ui.label({ text = route.reason, fontSize = 12, color = "on_surface_variant", maxLines = 2 }),
-    }))
+    }
+    if route.pcm then
+      table.insert(path, ui.label({ text = route.pcm, fontSize = 12, color = "on_surface_variant", maxLines = 3 }))
+    end
+    table.insert(path, ui.label({ text = route.reason, fontSize = 12, color = "on_surface_variant", maxLines = 2 }))
+    table.insert(rows, ui.column({ gap = 4, padding = 12, radius = 10, fill = "primary/0.08" }, path))
     if #data.other_outputs > 0 then
       local extra = {}
       for _, other in ipairs(data.other_outputs) do

@@ -40,6 +40,72 @@ fn rate(value: &Value) -> Option<String> {
     Some(format!("{} kHz", hz as f64 / 1000.))
 }
 
+fn pcm_part(node: &Value) -> Option<String> {
+    let encoding = node["sample_format"].as_str();
+    let channels = node["channels"].as_u64().filter(|&n| n > 0);
+    match (encoding, channels) {
+        (Some(s), Some(c)) => Some(format!("{s} · {c} ch")),
+        (Some(s), _) => Some(s.to_owned()),
+        (_, Some(c)) => Some(format!("{c} ch")),
+        _ => None,
+    }
+}
+
+// Keep rates and sample formats paired when several players are active.
+// The default output has separate clocks, a secondary path gets one line.
+pub fn pcm_line(node: &Value, include_rate: bool) -> Option<String> {
+    let mut lines = Vec::new();
+    if let Some(streams) = node["stream_pcm"].as_array() {
+        if streams.len() == 1 {
+            let hz = include_rate.then(|| rate(&streams[0]["rate_hz"])).flatten();
+            let info = [hz, pcm_part(&streams[0])]
+                .into_iter()
+                .flatten()
+                .collect::<Vec<_>>()
+                .join(" ");
+            if !info.is_empty() {
+                lines.push(format!("In {info}"));
+            }
+        } else if !streams.is_empty()
+            && (include_rate || streams.iter().any(|s| pcm_part(s).is_some()))
+        {
+            let split = count(node, "direct_streams") > 0 && count(node, "streams_into_filter") > 0;
+            let formats: std::collections::BTreeSet<_> = streams
+                .iter()
+                .map(|s| {
+                    let prefix = if !split {
+                        ""
+                    } else if s["filtered"] == true {
+                        "Filter "
+                    } else {
+                        "Direct "
+                    };
+                    let data = [rate(&s["rate_hz"]), pcm_part(s)]
+                        .into_iter()
+                        .flatten()
+                        .collect::<Vec<_>>()
+                        .join(" ");
+                    format!("{prefix}{}", if data.is_empty() { "?" } else { &data })
+                })
+                .collect();
+            let mut text = formats
+                .iter()
+                .take(3)
+                .map(String::as_str)
+                .collect::<Vec<_>>()
+                .join(" / ");
+            if formats.len() > 3 {
+                text.push_str(&format!(" +{}", formats.len() - 3));
+            }
+            lines.push(format!("In {text}"));
+        }
+    }
+    if let Some(info) = pcm_part(node) {
+        lines.push(format!("Out {info}"));
+    }
+    (!lines.is_empty()).then(|| lines.join(" → "))
+}
+
 // Describe the filter attached to this output even while idle. Keep it
 // separate from the actual path and from settings on a different device.
 fn selection(node: &Value) -> Option<String> {
@@ -209,6 +275,13 @@ pub fn describe(node: &Value) -> Value {
         "mixed" => "Multiple streams. Air is waiting for a single source.",
         "communication" => "Communication or notification audio. Air is on hold.",
         "indirect" => "Another audio processor may combine sources. Air is on hold.",
+        "route-unknown"
+            if node["stream_pcm"]
+                .as_array()
+                .is_some_and(|s| s.len() == 1 && s[0]["channels"] == 1) =>
+        {
+            "Mono input. Air waits for stereo playback."
+        }
         "route-unknown" => "Unconfirmed source or output. Air is on hold.",
         "device-limit" => "The missing band is outside the output range.",
         "quiet" => "Quiet passage. No added treble.",
@@ -286,6 +359,7 @@ pub fn describe(node: &Value) -> Value {
     let analysis = verified.then(|| analysis(report)).flatten();
     json!({"state":state,"film":film,"classic_meter":classic_meter,"live":live,"linked":linked,"eq":eq,"eq_detail":eq_detail,"adding":adding,"verified":verified,
       "selection":selection(node),"eq_setting":eq_setting,"analysis":analysis,
+      "pcm":live.then(||pcm_line(node,false)).flatten(),
       "chain":chain,"label":label,"detail":detail,"reason":explanation,"badge":badge,
       "source_rates":sources,"delay_ms":delay_ms,"delay_confirmed":delay_confirmed,"input_streams":incoming,
       "direct_streams":direct,"output_rate":output,"filter_rate":hz})
@@ -298,6 +372,9 @@ pub fn bar(play: &Value, others: &[Value]) -> Value {
     ];
     if play["live"] == true && play["source_rates"].as_str().is_some_and(|s| !s.is_empty()) {
         tips.push(json!(["Input PCM", play["source_rates"]]));
+    }
+    if let Some(info) = play["pcm"].as_str() {
+        tips.push(json!(["Format", info]));
     }
     if let Some(selected) = play["selection"].as_str() {
         tips.push(json!(["Selected", selected]));
@@ -318,7 +395,13 @@ pub fn bar(play: &Value, others: &[Value]) -> Value {
         ]));
     }
     for output in others {
-        tips.push(json!([output["title"], output["playback"]["detail"]]));
+        if let Some(title) = output["title"].as_str()
+            && let Some(info) = output["summary"]
+                .as_str()
+                .or_else(|| output["playback"]["detail"].as_str())
+        {
+            tips.push(json!([title, info]));
+        }
     }
     let mut text = play["badge"].as_str().unwrap_or("?").to_owned();
     if !others.is_empty() || (play["linked"] == true && play["direct_streams"] != 0) {
@@ -326,7 +409,7 @@ pub fn bar(play: &Value, others: &[Value]) -> Value {
     }
     let tooltip = tips
         .iter()
-        .map(|t| format!("{}  {}", t[0].as_str().unwrap(), t[1].as_str().unwrap()))
+        .filter_map(|t| Some(format!("{}  {}", t[0].as_str()?, t[1].as_str()?)))
         .collect::<Vec<_>>()
         .join("\n");
     json!({"text":text,"class":play["state"],"textColor":if play["adding"]==true {"primary"} else {"on_surface_variant"},"tips":tips,"tooltip":tooltip})
@@ -342,6 +425,48 @@ mod tests {
         "algorithmic_delay_frames":240,"streams_into_filter":1,"direct_streams":0,"active_filter_channels":2,
         "adaptive":true,"filter_linked":true,"stream_rates_hz":[44100],
         "air_status":{"tracked_streams":1,"mixed":false,"state":"extending","device_hz":192000,"source_hz":44100}})
+    }
+    #[test]
+    fn live_formats_keep_rates_paired_and_disappear_at_idle() {
+        let mut n = fixture();
+        assert!(describe(&n)["pcm"].is_null());
+        n["sample_format"] = json!("S24_32BE");
+        n["channels"] = json!(2);
+        n["stream_pcm"] =
+            json!([{"rate_hz":44100,"channels":2,"sample_format":"F32LE","filtered":true}]);
+        let p = describe(&n);
+        let line = "In F32LE · 2 ch → Out S24_32BE · 2 ch";
+        assert_eq!(p["pcm"], line);
+        assert!(bar(&p, &[])["tooltip"].as_str().unwrap().contains(line));
+        n["direct_streams"] = json!(1);
+        n["stream_pcm"]
+            .as_array_mut()
+            .unwrap()
+            .push(json!({"rate_hz":37800,"sample_format":"S16BE","channels":1,"filtered":false}));
+        let mix = describe(&n);
+        assert_eq!(mix["state"], "mixed");
+        assert_eq!(
+            mix["pcm"],
+            "In Direct 37.8 kHz S16BE · 1 ch / Filter 44.1 kHz F32LE · 2 ch → Out S24_32BE · 2 ch"
+        );
+        n["running"] = json!(false);
+        assert!(describe(&n)["pcm"].is_null());
+        assert!(
+            !bar(&describe(&n), &[])["tooltip"]
+                .as_str()
+                .unwrap()
+                .contains("S24_32BE")
+        );
+    }
+    #[test]
+    fn missing_sample_type_does_not_invent_precision_or_reverse_a_hold() {
+        let mut n = fixture();
+        n["stream_pcm"] = json!([{"rate_hz":44100,"channels":1,"sample_format":null}]);
+        n["air_hold"] = json!("route-unknown");
+        let p = describe(&n);
+        assert_eq!(p["pcm"], "In 1 ch");
+        assert!(p["reason"].as_str().unwrap().contains("Mono"));
+        assert_eq!(p["adding"], false);
     }
     #[test]
     fn classic_needs_a_current_meter_and_the_same_verified_route() {
@@ -488,6 +613,19 @@ mod tests {
         node["effective_profile"] = json!("air-only");
         node["air_status"]["state"] = json!("no-gap");
         assert_eq!(describe(&node)["chain"], "Dry");
+        let degraded = bar(
+            &describe(&node),
+            &[
+                json!({"title":"Output 2","playback":{"detail":"EQ"}}),
+                Value::Null,
+            ],
+        );
+        assert!(
+            degraded["tooltip"]
+                .as_str()
+                .unwrap()
+                .contains("Output 2  EQ")
+        );
         assert_eq!(
             bar(
                 &describe(&node),
