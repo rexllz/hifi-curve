@@ -1,20 +1,6 @@
-# Train and evaluate Adaptive Air
+# Air 2 training and evaluation
 
-This separate Rust workspace is for offline experiments. Playback embeds the selected weights at build time and needs no training tools or GPU. See the [model card](../model/adaptive/README.md) and [held-out results](../docs/adaptive.md#held-out-recordings).
-
-The [longer context study](studies/README.md), [two-stage experiment](studies/calibration.md) and [centered context experiment](studies/context.md) have reproducible patches, candidate weights and different evaluation panels. Keep their workspaces separate. To retrain Film, apply the two centered study patches in order on the pinned commit. To evaluate the shipping stream use the regular checkout and pass `film` as the model to `evaluate`. See the [comparison with the frozen experiment](studies/context.md).
-
-The [detailed spectrum study](studies/detailed.md) tested 24 further fits of the second model. Better development control scores failed to transfer consistently to other panels, so these weights are for research only.
-
-The [five-fold experiment](studies/crossfit.md) tested new first-stage corrections and low-pass training inputs. It reduced errors in the low-pass stress test but changed an original too much. [Stronger penalties on unwanted edits](studies/protected.md) also missed that control. The [two-prediction study](studies/blend.md) helped on six artificial filters but regressed on ordinary treble-rich clips. Use `summarize MANIFEST audit --paired-cuts OLD.csv NEW.csv` for these extended reports. The standard command rejects extra or missing conditions.
-
-A [check with twelve more fits](studies/reduce.md#outcome) tested whether a network that only reduces a proposed edit could help on all three panels. It missed the broader-band requirement. A [12-fit study of player-declared PCM](studies/pcm.md#outcome) improved some of the quietest inputs but failed the maximum loss check. The 14 sets of epoch logs in [the results directory](../docs/results/adaptive) record 273 fits and 4,368 epochs, including retries of an earlier configuration and intermediate fits for cross-validation. Only two of these fitted models are in the Air 2 and Film playback paths.
-
-The [continuous movie check](studies/soundtracks.md) evaluates two short films and a trailer with both fixed renderers. It does not train on them.
-
-The [ODAQ study](studies/odaq.md) asks how well the frequency metrics follow existing listening scores on other audio. The desktop outputs have no human ratings. Recompute the statistics from the [paired table](../docs/results/adaptive/odaq.csv) without downloading any recordings.
-
-The [full-band experiment](studies/fullband.md) tests a different task on audio that still has treble after compression. The [projection comparison](studies/distribution.md), [transient study](studies/transient.md), [independent detector](studies/detector.md) and [36 smaller models](studies/compact.md) test refinements. The offline checkpoints are separate from the three desktop choices.
+Playback embeds the [released weights](../model/adaptive/README.md). This separate Rust workspace provides the CPU and optional Vulkan trainer, data preparation and measurement tools. Installing the [Linux player](../README.md) skips this workspace.
 
 ## Inspect the results without downloading audio
 
@@ -26,12 +12,11 @@ manifest=../model/adaptive/sources.txt
 scores=../docs/results/adaptive
 cargo run --locked --release --bin summarize -- "$manifest" test \
     "$scores/adaptive.csv" "$scores/linear.csv" "$scores/classic.csv"
-cargo run --locked --release --bin summarize -- "$manifest" reserve \
-    "$scores/original-reserve.csv" "$scores/revised-reserve.csv"
-cargo run --locked --release --bin summarize -- ../model/adaptive/supplementary.txt audit \
-    "$scores/current-supplementary.csv" "$scores/candidate-supplementary.csv"
 cargo run --locked --release --bin summarize -- ../model/adaptive/independent.txt audit \
-    "$scores/revised-independent.csv" "$scores/original-independent.csv" "$scores/classic-independent.csv"
+    "$scores/classic-independent.csv" "$scores/revised-independent.csv"
+cargo run --locked --release --bin summarize -- ../model/adaptive/context.txt audit \
+    "$scores/live-context.csv" "$scores/centered-context.csv"
+cargo test --release --locked --bin summarize declared_rate_audit -- --nocapture
 ```
 
 The summary checks complete recording/condition keys and compares identical dry data. When comparing files, the first is the baseline. Positive paired differences indicate lower error in the later file. For a sensitivity check, the tool samples whole recordings with replacement 10,000 times using a fixed seed and reports the 2.5th and 97.5th percentiles of recording means. Conditions within a recording stay together. It reports median dry and processed error, median and mean paired reductions, worst individual change, and counts at a 1 percentage point threshold. The two band summaries use the same reference screen. The clean controls and variants of weak-treble references are retained. `encoded` includes the twelve codec and transcode conditions. `all` also includes the three simulated low-pass filters. The summary prints any questionable time origins without deleting the rows.
@@ -82,44 +67,12 @@ Only train and dev produce feature caches. A row holds 256 features and 24 targe
 - `--resume` continues from the latest completed epoch. Supply the same model, split and regularization options. It verifies a fingerprint of the manifest, settings and feature data. It restores weights, both Adam moments, the saved best predictor and the metrics log. A backend change is allowed and can affect rounding. A run-directory lock prevents concurrent writers. Use distinct directories for comparisons.
 - The reference comparison set `RAYON_NUM_THREADS=9` for both large-network fits and 3 for the CPU linear baseline. Leaving it unset uses the local Rayon default. Use the same thread count and system load for a fair comparison. No universal worker count is assumed.
 
-The selected checkpoint from the original GPU run came from epoch 4. The GPU-enabled automatic replay reproduced the same SHA-256 on the reference host. The [CPU log](../model/adaptive/drop-cpu-fit.csv) and [automatic log](../model/adaptive/drop-auto-fit.csv) include elapsed seconds from shuffling through validation in each epoch. They exclude downloads, data preparation, feature loading, backend calibration and writing the epoch checkpoint.
+The released checkpoint comes from epoch 4. GPU and CPU training can diverge slightly across devices. Use the SHA-256 in the [model card](../model/adaptive/README.md#released-weights) to identify the exact release file.
 
-## Compare more training audio and a longer prediction window
 
-The [run table](../docs/results/adaptive/trials.csv) records all 29 additional GPU fits and the [per-epoch metrics](../docs/results/adaptive/epochs.csv) include every epoch. For a row, choose the 60 s training limit with `--extended` and 22 conditions with `--varied`. Use the `wide` fitter feature at 669,208 coefficients. Prefix each space-separated modifier with `--` for `fit --auto`. An empty field uses the plain model. Apply `--ahead` consistently to extraction and evaluation when listed. All render columns use the same [revised renderer](https://github.com/rexllz/hifi-curve/tree/881aced) and the dev set. A positive gain means lower magnitude error. The elapsed sum excludes backend selection, evaluation renders and setup. Each row trained for 16 epochs and used the lowest development score. The table includes hashes for the selected epoch of each run. The [separate window study](studies/README.md) adds 55 runs and one explicitly experimental checkpoint outside the installer.
+## Evaluate a checkpoint
 
-The following switches are offline experiments. The ordinary live path stays causal. Start with a fresh work directory for each preparation recipe. The largest recipe needs about 100 GiB on disk and 10 GiB of free RAM. The extra files are training data only.
-
-```sh
-"$bin/prepare" "$manifest" "$work" --download --extended --varied
-"$bin/extract" "$manifest" "$work" --ahead
-"$bin/fit" "$manifest" "$work" "$work/ahead" --ahead --auto --dropout --balanced
-"$bin/evaluate" "$manifest" "$work" dev "$work/ahead/best.f32le" --ahead > "$work/dev-ahead.csv"
-"$bin/summarize" "$manifest" dev "$work/dev-ahead.csv"
-```
-
-- `--extended` permits up to 60 seconds from each training recording. All other partitions still use the first 20 seconds. FFmpeg can report an incomplete final stereo frame on training file 121768 in the extended run. Only complete frames enter processing.
-- `--varied` adds MP3 and AAC at 80 kb/s, Opus at 32 kb/s, two resampling cutoffs spread across recordings using their checksums, and an AAC pass on the higher cutoff. Evaluation always uses the same 16 conditions.
-- `--balanced` caps each training recording at eight batches of evenly spaced examples. `--guarded` softens the deficit label for target bands between −64 and −46 dB relative to the clean frame. Both leave validation examples untouched.
-- `--ahead` uses eight future hops (20 ms) when estimating the band envelope. Use this flag consistently for extraction, fitting and evaluation. The shared context keeps the same feature width, blending 25% trailing and 75% upcoming log power in the second set of spectral bins. The two checkpoint layouts have the same number of coefficients but different feature semantics. The evaluator compensates for the extra delay and flushes the tail before scoring.
-- `--weighted` multiplies the envelope loss by `1 + 0.75 × deficit × clamp((clean_dB + 42) / 24, −1, 1)`. This gives more weight to louder missing bands. The probability loss and checkpoint scoring stay unchanged. Both CPU and Vulkan implement the same multiplier.
-
-### Test a wider network
-
-The optional training feature `wide` changes the fitter's hidden width from 320 to 512. It does not select a different model for desktop playback. Both widths accept the same input rows. Use a separate run directory for each configuration. The evaluator recognizes the wider checkpoint by size. It still needs `--ahead` for a model trained with future context.
-
-```sh
-cargo run --locked --release --features gpu,wide --bin fit -- \
-    "$manifest" "$work" "$work/wider" --auto --dropout --weighted --ahead
-"$bin/evaluate" "$manifest" "$work" dev "$work/wider/best.f32le" --ahead > "$work/wider.csv"
-"$bin/summarize" "$manifest" dev "$work/wider.csv"
-```
-
-An improved fitting loss alone does not qualify a model for playback. Compare the complete development renders, edits to clean inputs and weak-treble material, large regressions and processing time before freezing a candidate.
-
-## Replay the frozen test
-
-The test and reserve have both been scored. Future tuning needs new independent material. For historical results use checkout `db4d2d0` for the original test and original reserve renders, or `881aced` for the revised reserve. The commands below use the renderer from the current checkout. They leave the weights untouched.
+Use the development split to compare changes. The published test, reserve and audit panels have already been scored. Use a fresh set for independent confirmation of a new model. These commands use the current renderer.
 
 ```sh
 "$bin/evaluate" "$manifest" "$work" test bundled > "$work/adaptive.csv"
@@ -130,31 +83,10 @@ The test and reserve have both been scored. Future tuning needs new independent 
 sha256sum "$work/selected/best.f32le" ../model/adaptive/large.f32le
 ```
 
-Each output includes alignment diagnostics, median estimated edge, fraction of all active synthesis hops, relative RMS edit, peak edit, newly overflowing samples and low- and upper-band comparisons. An absent Classic activity value means no meter. The raw error values can exceed 100%. A single recording yields many correlated observations. Report negative controls and regressions even when the average improves.
 
-## Repeat the window study panels
+The second stage has a different training objective. The [pinned Film recipe](https://github.com/rexllz/hifi-curve/blob/97173a844b01d64fae2c16ffd5ca6bc477f76814/training/studies/context.md#reproduce) uses the same recording partitions and a frozen first stage. The runtime loads its weights from [film.f32le](../model/adaptive/film.f32le). Compare both stages using the [playback probes](../docs/integration.md) and [paired measurements](../docs/adaptive.md).
 
-These recordings have already been evaluated. Use a normal unpatched build in `training` for the 5 ms model and Classic. Read [source and license information](../model/adaptive/README.md#additional-recordings-for-the-window-study) first. The files below have different names but the same split label. All parameters are fixed in the checkout.
-
-```sh
-cargo build --release --locked --bins
-bin=target/release
-work=$(mktemp -d /var/tmp/air-check.XXXXXXXX)
-for set in supplementary independent
-do
-    panel="../model/adaptive/$set.txt"
-    "$bin/prepare" "$panel" "$work" --download
-    "$bin/evaluate" "$panel" "$work" audit bundled > "$work/$set.csv"
-    "$bin/summarize" "$panel" audit "$work/$set.csv"
-done
-"$bin/evaluate" "$panel" "$work" audit classic > "$work/classic.csv"
-```
-
-Use [the study build](studies/README.md#reproduce-the-65-ms-candidate) for the 65 ms supplementary run. The original adaptive renderer used the evaluator at `db4d2d0` with the current independent manifest. The [new report](../docs/adaptive.md#final-87-recording-check) includes both unsuccessful and successful trials.
-
-## Isolated instruments
-
-The [instrument panel](../model/adaptive/README.md#separate-instrument-check) stresses clean tones and transients. Use the ordinary preparation and evaluation commands with `../model/adaptive/instruments.txt` and the `audit` split. These files come from the pinned university sample paths. The fitter only loads train and development rows. Each instrument is evaluated in the same 16 conditions as a song.
+For external audio, credits and reproduction details see [evaluation references](references.md). Only original weights, manifests and numerical results are included here.
 
 ## Engineering checks
 
@@ -169,6 +101,6 @@ cargo test --release --locked --features gpu --bin fit -- --ignored --test-threa
 cargo test --release --locked --features gpu,wide --bin fit -- --ignored --test-threads=1 --nocapture
 ```
 
-The final command needs a hardware Vulkan adapter. It compares optimizer state on full batches and tails of 403 and 1 examples, including dropout and augmentation. The separate inference test submits one live-sized feature vector at a time and waits for all 24 predictions. Run it on an idle machine with `cargo test --release --locked --features gpu --bin fit single_hop_latency -- --ignored --nocapture`. The [timing comparison](../docs/adaptive.md#training-throughput-and-playback-latency) explains why the playback callback remains CPU-only.
+The final command needs a hardware Vulkan adapter. It compares optimizer state on full batches and tails of 403 and 1 examples, including dropout and augmentation. The separate inference test submits one live-sized feature vector at a time and waits for all 24 predictions. Run it on an idle machine with `cargo test --release --locked --features gpu --bin fit single_hop_latency -- --ignored --nocapture`. The playback callback runs on the CPU.
 
 The training workspace has a separate lockfile. Its offline tools and GPU shaders are unnecessary for the normal user installation. Once results are saved, the private work directory can be removed.

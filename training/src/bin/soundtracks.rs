@@ -1,5 +1,5 @@
 //! Evaluate two fixed renderers on complete, independently sourced film mixes.
-//! All inputs are local. See training/studies/soundtracks.md for provenance.
+//! All inputs are local. See training/README.md for provenance.
 use air_training::{
     CSV_HEADER, RATE, SECONDS, alignment,
     metric::{measure, render},

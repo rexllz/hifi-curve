@@ -1,8 +1,6 @@
 //! Paired errors from evaluate. The unit of replication is the recording.
 //! Reject incomplete panels, inconsistent dry data and repeated track/case keys.
 use air_training::{CASES, CSV_HEADER, tracks};
-#[path = "summarize/pcm.rs"]
-mod pcm;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
@@ -13,7 +11,7 @@ use std::{
 // Keep these clips for the separate weak-treble edit check.
 const TREBLE_DB: f64 = -55.;
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 struct Case<'a> {
     id: &'a str,
     condition: &'a str,
@@ -331,11 +329,6 @@ fn paired_cuts(ids: &BTreeSet<String>, first: &str, second: &str) {
 
 fn main() {
     let args: Vec<_> = env::args().collect();
-    if args.get(1).is_some_and(|arg| arg == "--pcm") {
-        assert_eq!(args.len(), 4, "summarize --pcm MANIFEST_DIR REPORT_DIR");
-        print!("{}", pcm::summary(Path::new(&args[2]), Path::new(&args[3])));
-        return;
-    }
     assert!(
         args.len() >= 4,
         "summarize MANIFEST SPLIT [--cases] SCORES.csv [MORE.csv ...]"
@@ -431,6 +424,51 @@ fn main() {
 mod tests {
     use super::*;
     #[test]
+    fn declared_rate_audit_keeps_unusual_inputs_separate() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
+        let ids = tracks(&root.join("model/adaptive/narrow.txt"))
+            .into_iter()
+            .map(|t| t.id)
+            .collect::<BTreeSet<_>>();
+        assert_eq!(ids.len(), 48);
+        let rates = ["lp8", "lp11", "lp16", "sr18915", "sr27013", "sr30810"];
+        let mut expected = None;
+        let mut first = None;
+        for mode in ["bundled", "film"] {
+            let path = root.join(format!("docs/results/adaptive/narrow-{mode}.csv"));
+            let data = fs::read_to_string(path).unwrap();
+            let rows = parse(&data, "audit", &ids, &rates);
+            let dry = dry_scores(&rows);
+            assert_eq!(expected.get_or_insert_with(|| dry.clone()), &dry);
+            assert_eq!(rows.iter().filter(|r| r.ref12 >= TREBLE_DB).count(), 216);
+            assert!(rows.iter().all(|r| r.overflows == 0));
+            for (name, group) in [
+                ("common", &rates[..3]),
+                ("unusual", &rates[3..]),
+                ("pooled", &rates[..]),
+            ] {
+                println!("{mode} {name}");
+                let subset: Vec<_> = rows
+                    .iter()
+                    .filter(|r| group.contains(&r.condition))
+                    .cloned()
+                    .collect();
+                for b in [1, 0] {
+                    report(&subset, "all", b, true);
+                }
+                if let Some(baseline) = &first {
+                    compare(&subset, baseline);
+                }
+            }
+            first = Some(
+                rows.iter()
+                    .map(|r| ((r.id.to_owned(), r.condition.to_owned()), r.wet))
+                    .collect(),
+            );
+        }
+    }
+
+    #[test]
     fn order_statistics() {
         assert_eq!(median(vec![6., 2., 3., 4.]), 3.5);
         assert_eq!(median(vec![-8., 1., 0.]), 0.);
@@ -482,106 +520,31 @@ mod tests {
         assert_eq!((lo, hi), interval(&clips));
     }
     #[test]
-    fn recheck_covers_each_earlier_audit_recording() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let ids = ["supplementary", "independent", "challenge", "context"]
-            .into_iter()
-            .flat_map(|name| tracks(&root.join(format!("model/adaptive/{name}.txt"))))
-            .map(|t| t.id)
-            .collect();
-        let result =
-            fs::read_to_string(root.join("docs/results/adaptive/severity-regression.csv")).unwrap();
-        let rows = read(&result, "audit", &ids);
-        assert_eq!(rows.len(), 209 * CASES.len());
-        for (b, failures) in [5, 8].into_iter().enumerate() {
-            assert_eq!(
-                rows.iter()
-                    .filter(|r| r.condition != "clean"
-                        && r.ref12 >= TREBLE_DB
-                        && r.wet[b] - r.dry[b] >= 1.)
-                    .count(),
-                failures
-            );
-        }
-    }
-
-    #[test]
-    fn projection_check_retains_both_impulsive_failures() {
-        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
-        let panel = |name: &str| tracks(&root.join(format!("model/adaptive/{name}.txt")));
-        let mut recheck: Vec<_> = panel("sources")
-            .into_iter()
-            .filter(|t| matches!(t.split.as_str(), "test" | "reserve"))
-            .collect();
-        for p in ["supplementary", "independent", "challenge", "context"] {
-            recheck.extend(panel(p));
-        }
-        let mut seen = BTreeSet::new();
-        for (name, list, count, above, failures) in [
-            ("recheck", recheck, 264, 2, [0, 1]),
-            ("treble", panel("treble"), 37, 0, [0, 0]),
-            ("instruments", panel("instruments"), 69, 0, [1, 1]),
-        ] {
-            let ids = list.into_iter().map(|t| t.id).collect::<BTreeSet<_>>();
-            assert_eq!(ids.len(), count);
-            assert!(ids.iter().all(|id| seen.insert(id.clone())));
-            let path = root.join(format!("docs/results/adaptive/distribution-{name}.csv"));
-            let data = fs::read_to_string(path).unwrap();
-            let rows = read(&data, "audit", &ids);
-            assert!(rows.iter().all(|r| r.overflows == 0));
-            assert_eq!(
-                rows.iter()
-                    .filter(|r| r.condition == "clean" && r.delta_db > -60.)
-                    .count(),
-                above
-            );
-            for (b, n) in failures.into_iter().enumerate() {
-                let mut worse = 0;
-                for r in rows
-                    .iter()
-                    .filter(|r| r.condition != "clean" && r.ref12 >= TREBLE_DB)
-                {
-                    if r.wet[b] - r.dry[b] >= 1. {
-                        assert_eq!(r.condition, "opus96");
-                        assert_eq!(r.alignment[1], 0.);
-                        worse += 1;
-                    }
-                }
-                assert_eq!(worse, n);
-            }
-        }
-    }
-
-    #[test]
-    fn later_panels_match_the_frozen_comparisons() {
+    fn released_renderers_match_the_published_counts() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         for (panel, count, models) in [
-            ("treble", 37, &[("severity", 31, 0)][..]),
-            (
-                "challenge",
-                38,
-                &[("revised", 167, 10), ("calibrated", 179, 4)][..],
-            ),
-            (
-                "supplementary",
-                44,
-                &[("current", 213, 30), ("candidate", 208, 34)][..],
-            ),
             (
                 "independent",
                 87,
-                &[
-                    ("original", 381, 26),
-                    ("revised", 392, 21),
-                    ("classic", 14, 0),
-                ][..],
+                [
+                    ("revised-independent", 392, 21, 0),
+                    ("classic-independent", 14, 0, 67),
+                ],
+            ),
+            (
+                "context",
+                40,
+                [
+                    ("live-context", 263, 21, 0),
+                    ("centered-context", 277, 15, 0),
+                ],
             ),
         ] {
             let manifest = root.join(format!("model/adaptive/{panel}.txt"));
             let ids = tracks(&manifest).into_iter().map(|t| t.id).collect();
             let mut dry = None;
-            for &(model, wins, losses) in models {
-                let path = root.join(format!("docs/results/adaptive/{model}-{panel}.csv"));
+            for (model, wins, losses, overs) in models {
+                let path = root.join(format!("docs/results/adaptive/{model}.csv"));
                 let data = fs::read_to_string(path).unwrap();
                 let rows = read(&data, "audit", &ids);
                 assert_eq!(rows.len(), count * CASES.len());
@@ -597,10 +560,7 @@ mod tests {
                     .collect();
                 assert_eq!(changes.iter().filter(|&&x| x >= 1.).count(), wins);
                 assert_eq!(changes.iter().filter(|&&x| x <= -1.).count(), losses);
-                assert_eq!(
-                    rows.iter().map(|r| r.overflows).sum::<usize>(),
-                    if model == "classic" { 67 } else { 0 }
-                );
+                assert_eq!(rows.iter().map(|r| r.overflows).sum::<usize>(), overs);
             }
         }
     }

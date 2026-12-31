@@ -1,6 +1,6 @@
 //! Compare the existing desktop renderers with the ODAQ listening stimuli.
 //! Published listener scores always refer to the input. No training, no network.
-//! See training/studies/odaq.md for licenses and reproduction instructions.
+//! See training/README.md for licenses and reproduction instructions.
 #[path = "odaq/quality.rs"]
 mod quality;
 use air_training::{

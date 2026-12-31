@@ -1,5 +1,5 @@
 //! Optional second stage for a long-buffer listening trial. This is the
-//! streaming form of the frozen estimator in training/studies/context.md.
+//! streaming implementation described in model/adaptive/README.md.
 //! The original signal has its own delay line. Only the first model's
 //! addition ever enters the synthesis transform.
 use crate::{
@@ -213,7 +213,7 @@ fn checkpoint() -> Arc<Network> {
     static WEIGHTS: OnceLock<Arc<Network>> = OnceLock::new();
     WEIGHTS
         .get_or_init(|| {
-            let bytes = include_bytes!("../training/studies/context.f32le");
+            let bytes = include_bytes!("../model/adaptive/film.f32le");
             Arc::new(Network::decode(bytes).expect("embedded film correction model"))
         })
         .clone()
