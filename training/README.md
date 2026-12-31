@@ -2,6 +2,8 @@
 
 This separate Rust workspace is for offline experiments. Playback embeds the selected weights at build time and needs no training tools or GPU. See the [model card](../model/adaptive/README.md) and [held-out results](../docs/adaptive.md#held-out-recordings).
 
+The [longer context study](studies/README.md) and [two-stage experiment](studies/calibration.md) have separate reproducible patches, candidate weights and evaluation panels. Keep their workspaces separate.
+
 ## Inspect the results without downloading audio
 
 Start at the root of a current checkout. This requires the [Linux build prerequisites](../README.md#build-and-try) and a current stable Rust toolchain. Reference runs used Rust 1.101.0 on Linux x86-64.

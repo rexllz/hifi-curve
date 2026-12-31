@@ -289,9 +289,14 @@ mod tests {
         assert_eq!((lo, hi), interval(&clips));
     }
     #[test]
-    fn supplementary_and_independent_panels_match_the_freeze() {
+    fn later_panels_match_the_frozen_comparisons() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         for (panel, count, models) in [
+            (
+                "challenge",
+                38,
+                &[("revised", 167, 10), ("calibrated", 179, 4)][..],
+            ),
             (
                 "supplementary",
                 44,

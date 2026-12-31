@@ -41,6 +41,19 @@ Compare this one [calibration checkpoint](calibrated.f32le) against the 5 ms bas
 
 The two files have the same structure but different input and output semantics. **Never substitute the second file for the desktop weights.** The study writes `0` for the unavailable edge estimate in the second-stage CSV. Activity there counts windows with a positive gain. Compare the aligned spectral and edit measurements across models.
 
+## Outcome on new material
+
+The candidate and screen were fixed in [5e48976](https://github.com/rexllz/hifi-curve/tree/5e48976) before scoring. Each [first-stage](../../docs/results/adaptive/revised-challenge.csv) and [second-stage](../../docs/results/adaptive/calibrated-challenge.csv) table contains 38 × 16 = 608 rows. Thirty recordings cleared the same −55 dB reference screen, yielding 450 degraded pairs. Both tables retain the low-correlation Opus 48 case on 634540 (zero lag, correlation 0.256).
+
+| Band | Mean improvement over dry, 5 ms → two stages | Paired difference with 95% recording bootstrap interval | Recordings with positive difference | Better / small / worse, 5 ms → two stages | Worst change vs dry, 5 ms → two stages |
+| --- | ---: | ---: | ---: | --- | ---: |
+| 12–20 kHz | +1.23 → +1.94 pp | +0.707 [+0.134, +1.573] pp | 26/30 | 167 / 273 / 10 → 179 / 267 / 4 | −192.57 → −180.90 pp |
+| 8–20 kHz | +1.44 → +1.62 pp | +0.183 [+0.073, +0.341] pp | 25/30 | 139 / 306 / 5 → 150 / 299 / 1 | −2.606 → −3.755 pp |
+
+Both models produced zero new sample overs. On unencoded controls, each left 28/38 at the numerical floor and changed one by more than −60 dB. The largest edit fell from −54.45 to −56.63 dB. On weak-treble variants it fell from −39.36 to −41.74 dB.
+
+**Keep the second stage experimental.** The worst 8–20 kHz loss deepened by 1.149 pp, exceeding the 1 pp limit. On 580329 at MP3 48 kb/s, the change went from −2.24 to −3.75 pp. Record 169171 also illustrates a risk shared by both versions. The reference has little energy at 12–20 kHz (−51.41 dB), so excess synthesized energy can produce very large relative errors. A smaller average error does not establish that listeners prefer the results. The panel is now spent for model selection. An independent test with fresh material would be needed for any revised candidate.
+
 ## Reproduce
 
 Use a full checkout with history at `bb2caf2`, the [training prerequisites](../README.md#prepare-a-private-work-directory) and a fresh scratch directory. Use separate data and correction directories. The patch changes the meaning of the training targets. Keep this experiment isolated. Plain CPU builds can omit `--features gpu`.
