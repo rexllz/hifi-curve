@@ -94,3 +94,7 @@ The [instrument manifest](instruments.txt) uses Lawrence Fritts' [University of 
 This panel exercises isolated pitches, sustained and plucked strings, brass, winds, piano, sharp percussion and decays. There are 69 different AIFF recordings across 35 pages including acoustic impulse playback. Repeated instruments, performers and recording setups mean that these 69 files are correlated. Report this check separately. It cannot stand in for finished music.
 
 On each instrument page we sorted direct AIFF links by the SHA-256 of the decoded relative path. We considered the first ten eligible paths, excluding ambient silence and found objects. We kept up to two verified downloads per page within the same 26 MB bound. The balloon page had one sound. Eligibility requires at least two seconds of linear PCM, mono or stereo, at 44.1 kHz or above. 65 recordings were at 44.1 kHz and four at 96 kHz. Each ID is derived from the first 16 hexadecimal digits of the SHA-256. No clean excerpt repeated within this group or across the 532 earlier recordings. Only the external `audit` split accepts these paths.
+
+## Declared low input rates
+
+The [low-rate experiment](../../training/studies/pcm.md#outcome) uses the original 202 training and 29 development tracks and checks 370 other recordings. It uses the same 20-second preparation as above for evaluation. Both the altered high-frequency gate and the specialist exceeded the allowed paired losses. The checkpoint in the study directory is for offline reproduction only.

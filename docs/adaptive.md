@@ -210,6 +210,10 @@ A [broader check](../training/studies/fullband.md#rechecking-the-earlier-panels)
 
 A [separate damage detector](../training/studies/detector.md#outcome) still made mistakes on isolated percussion. Another [36 smaller shapers](../training/studies/compact.md#decision) fell short of the development goal for Opus. These alternatives remain offline.
 
+### When a player reports a low sample rate
+
+A [12-run study](../training/studies/pcm.md#outcome) tested three declared input rates with identical 48 kHz graph samples. On 196 eligible earlier recordings, the existing Air 2 reduced 12–20 kHz error by 6.01 and 7.80 percentage points on average at 16 and 22.05 kHz. At 32 kHz error increased by 0.57 points on average. Individual results varied widely. Both a less restrictive gate and a specialist network failed the loss limits. The [live conversion check](integration.md#player-sample-rates) separately exercises real playback links.
+
 ### A check against listening data
 
 The [ODAQ analysis](../training/studies/odaq.md) compares the metrics with existing human scores for 17 groups of audio samples. On five processing conditions per group the mean within-group rank correlation was 0.377 for negative 12–20 kHz error, 0.482 for 8–20 kHz and 0.641 for a broader log-band measure. The relative order changes on the music subset. Neither Air 2 nor Film was in the original listening test. On the same inputs the renderers both reduced average error for the deliberately low-pass anchors. On the other 85 conditions both increased mean error in the high bands, especially on a jazz track cut at 12 kHz. Prefer a level-matched listening comparison for deciding whether to keep either effect.

@@ -1,6 +1,8 @@
 //! Paired errors from evaluate. The unit of replication is the recording.
 //! Reject incomplete panels, inconsistent dry data and repeated track/case keys.
 use air_training::{CASES, CSV_HEADER, tracks};
+#[path = "summarize/pcm.rs"]
+mod pcm;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
@@ -329,6 +331,11 @@ fn paired_cuts(ids: &BTreeSet<String>, first: &str, second: &str) {
 
 fn main() {
     let args: Vec<_> = env::args().collect();
+    if args.get(1).is_some_and(|arg| arg == "--pcm") {
+        assert_eq!(args.len(), 4, "summarize --pcm MANIFEST_DIR REPORT_DIR");
+        print!("{}", pcm::summary(Path::new(&args[2]), Path::new(&args[3])));
+        return;
+    }
     assert!(
         args.len() >= 4,
         "summarize MANIFEST SPLIT [--cases] SCORES.csv [MORE.csv ...]"

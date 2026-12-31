@@ -5,6 +5,7 @@ mod compat;
 mod controls;
 mod game;
 mod media;
+mod pcm;
 mod retune;
 mod server;
 mod soak;
@@ -551,6 +552,9 @@ fn main() -> Result<()> {
     }
     if has("--retune") {
         return retune::run(&Rig::new()?, has("--eq-only"), has("--high-rate"));
+    }
+    if has("--pcm-inputs") {
+        return pcm::run(&Rig::new()?, has("--high-rate"));
     }
     if has("--headroom") {
         return controls::headroom(&Rig::new()?, has("--eq-only"));

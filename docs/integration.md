@@ -43,6 +43,21 @@ probe=target/release/examples/session
 - **Stream boundaries** uses `--tails` to send 24,000, 27,381 and 3,690 frames through three consecutive players. The final sound is shorter than Film's buffering. The virtual output must contain all three runs in order, with no extra audio. Repeat directly, with regular Air 2 and with Film.
 - **Matrix** measures timing and channel integrity across rates and quantum sizes. The browser and SDL exercise both PulseAudio compatibility and native PipeWire. The ordinary run includes negative tests for competing sessions, missing devices, forced controller termination and a killed worker. The Adaptive run checks mixed inputs, wireless limits, live changes in PCM rates and the separate 48 kHz model path. The high-rate pass checks a native 39 kHz test tone at 192 kHz.
 
+## Player sample rates
+
+With the build and `probe` variable above, run in Bash.
+
+```sh
+for mode in --adaptive --film; do
+    "$probe" "$mode" --pcm-inputs
+    "$probe" "$mode" --pcm-inputs --high-rate
+done
+```
+
+The [probe](../examples/session/pcm.rs) sends signed 16-bit stereo bursts through normal PipeWire conversion links to a virtual output. It checks the negotiated input and graph rates, the matching model report, the reported delay, the controller's playback fields and the bar. Each new player overlaps the previous one. Air must hold with EQ active for the overlap, then track the remaining player. The last stop must clear the input format and addition. These tests check routing and activity only. They do not score sound quality.
+
+All four runs passed on 48 and 192 kHz graphs. We saw 36 mixed holds and 40 single-player readings. At 16, 22.05, 24, 27.013 and 32 kHz the model added signal to this fixture. It stayed dry with EQ at 8, 44.1, 48 and 96 kHz. The test repeats 16 kHz at the end. The uncommon 27,013 Hz request checks the rate is discovered without a table of client formats. These observations depend on the signal and the resampler's transition band.
+
 ## Changing EQ during playback
 
 With the build and `probe` variable above, run the following in Bash.
