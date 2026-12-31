@@ -14,9 +14,13 @@ cargo run --locked --release --bin summarize -- "$manifest" test \
     "$scores/adaptive.csv" "$scores/linear.csv" "$scores/classic.csv"
 cargo run --locked --release --bin summarize -- "$manifest" reserve \
     "$scores/original-reserve.csv" "$scores/revised-reserve.csv"
+cargo run --locked --release --bin summarize -- ../model/adaptive/supplementary.txt audit \
+    "$scores/current-supplementary.csv" "$scores/candidate-supplementary.csv"
+cargo run --locked --release --bin summarize -- ../model/adaptive/independent.txt audit \
+    "$scores/revised-independent.csv" "$scores/original-independent.csv" "$scores/classic-independent.csv"
 ```
 
-The summary checks complete recording/condition keys and compares identical dry data. When comparing files, the first is the baseline. Positive paired differences indicate lower error in the later file. For a sensitivity check, the tool samples whole recordings with replacement 10,000 times using a fixed seed and reports the 2.5th and 97.5th percentiles of recording means. Conditions within a recording stay together. It reports median dry and processed error, median and mean paired reductions, worst individual change, and counts at a 1 percentage point threshold. The two band summaries use the same reference screen. The clean controls and variants of weak-treble references are retained.
+The summary checks complete recording/condition keys and compares identical dry data. When comparing files, the first is the baseline. Positive paired differences indicate lower error in the later file. For a sensitivity check, the tool samples whole recordings with replacement 10,000 times using a fixed seed and reports the 2.5th and 97.5th percentiles of recording means. Conditions within a recording stay together. It reports median dry and processed error, median and mean paired reductions, worst individual change, and counts at a 1 percentage point threshold. The two band summaries use the same reference screen. The clean controls and variants of weak-treble references are retained. `encoded` includes the twelve codec and transcode conditions. `all` also includes the three simulated low-pass filters. The summary prints any questionable time origins without deleting the rows.
 
 ## Prepare a private work directory
 
@@ -111,6 +115,26 @@ sha256sum "$work/selected/best.f32le" ../model/adaptive/large.f32le
 ```
 
 Each output includes alignment diagnostics, median estimated edge, fraction of all active synthesis hops, relative RMS edit, peak edit, newly overflowing samples and low- and upper-band comparisons. An absent Classic activity value means no meter. The raw error values can exceed 100%. A single recording yields many correlated observations. Report negative controls and regressions even when the average improves.
+
+## Repeat the window study panels
+
+These recordings have already been evaluated. Use a normal unpatched build in `training` for the 5 ms model and Classic. Read [source and license information](../model/adaptive/README.md#additional-recordings-for-the-window-study) first. The files below have different names but the same split label. All parameters are fixed in the checkout.
+
+```sh
+cargo build --release --locked --bins
+bin=target/release
+work=$(mktemp -d /var/tmp/air-check.XXXXXXXX)
+for set in supplementary independent
+do
+    panel="../model/adaptive/$set.txt"
+    "$bin/prepare" "$panel" "$work" --download
+    "$bin/evaluate" "$panel" "$work" audit bundled > "$work/$set.csv"
+    "$bin/summarize" "$panel" audit "$work/$set.csv"
+done
+"$bin/evaluate" "$panel" "$work" audit classic > "$work/classic.csv"
+```
+
+Use [the study build](studies/README.md#reproduce-the-65-ms-candidate) for the 65 ms supplementary run. The original adaptive renderer used the evaluator at `db4d2d0` with the current independent manifest. The [new report](../docs/adaptive.md#final-87-recording-check) includes both unsuccessful and successful trials.
 
 ## Engineering checks
 

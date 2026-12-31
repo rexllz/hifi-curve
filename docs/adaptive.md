@@ -46,7 +46,7 @@ The top-level `stream_rates_hz`, `filter_rate_hz`, `rate_hz` and `air_model_rate
 
 | Field | Interpretation |
 | --- | --- |
-| `state` | `quiet`, `no-gap`, `uncertain`, `device-limit` or `extending` on the latest analysis hop |
+| `state` | `quiet`, `no-gap`, `uncertain`, `device-limit`, `route-unknown`, `mixed`, `communication` or `extending` on the latest analysis hop |
 | `edge_hz` | Approximate spectral edge in 200 Hz steps when detected |
 | `ceiling_hz` | Policy limit for added content on this output |
 | `activity_percent` | Roughly 200 ms of smoothed activity. A value of 100 means synthesis ran on nearly every recent hop. It says nothing about added volume. |
@@ -65,7 +65,60 @@ We also trained 29 predictors including a 669,208-parameter network and models w
 
 See the [training runs](results/adaptive/trials.csv), [epoch logs](results/adaptive/epochs.csv) and [replay guide](../training/README.md#compare-more-training-audio-and-a-longer-prediction-window). Each of the 29 fits used 16 epochs. All selected Vulkan on a measured batch comparison. Restoring each completed checkpoint reproduced its exported bytes. These are separate fits of correlated data, useful for model selection only.
 
+The later [window study](../training/studies/README.md) added 55 fits. The two series together ran for 1,344 epochs in 84 training runs, including a reproducibility repeat. The 83 unique checkpoint hashes reflect variants of a small correlated source set.
+
 ## Held-out recordings
+
+### Final 87-recording check
+
+For ordinary playback we kept the 5 ms model after the [separate decision below](#does-the-65-ms-model-help). We then opened [87 new recordings](../model/adaptive/independent.txt). Each produces 16 rows including one clean control. **57 recordings** passed the −55 dB reference screen, giving **855** degraded examples. The 30 weak-treble references and their 450 variants remain available in the files. No parameters were selected on this panel.
+
+A positive gain means lower spectral magnitude error against the reference. See the [measurement definition](#original-air-2-evaluation). The ±1 percentage point (pp) threshold groups tiny changes. It has no listening interpretation.
+
+| Band and renderer | Median dry → wet error | Mean paired gain | Improved / small / worse | Worst change |
+| --- | ---: | ---: | ---: | ---: |
+| 12–20 kHz [Classic](results/adaptive/classic-independent.csv) | 69.25 → 68.87% | 0.08 pp | 14 / 841 / 0 | −0.03 pp |
+| 12–20 kHz [first adaptive renderer](results/adaptive/original-independent.csv) | 69.25 → 66.40% | 3.54 pp | 381 / 448 / 26 | −11.93 pp |
+| 12–20 kHz [Air 2 in this build](results/adaptive/revised-independent.csv) | 69.25 → 66.38% | 3.59 pp | 392 / 442 / 21 | −10.55 pp |
+| 8–20 kHz Classic | 48.59 → 48.59% | 0.04 pp | 5 / 850 / 0 | −0.01 pp |
+| 8–20 kHz first adaptive renderer | 48.59 → 47.13% | 1.96 pp | 327 / 514 / 14 | −6.55 pp |
+| 8–20 kHz Air 2 in this build | 48.59 → 47.09% | 1.97 pp | 329 / 514 / 12 | −4.76 pp |
+
+The median paired 12–20 kHz improvement was **0.42 pp**. The 57 per-recording averages improved on 56 recordings. Resampling whole recordings 10,000 times gave a 2.5th to 97.5th percentile interval of **+2.84 to +4.35 pp** for the mean improvement over the input. The improvement versus Classic was 3.50 pp with interval +2.78 to +4.25. The change versus the first adaptive renderer was just +0.049 pp with interval −0.072 to +0.175. The earlier [reserve](#independent-reserve-after-the-revision) went in the opposite direction. The renderer revision has no established overall advantage.
+
+Removing the three artificial low-pass cases leaves **684 codec and transcode examples**. The 12–20 kHz mean reduction was **3.07 pp** (recording bootstrap +2.39 to +3.77), median paired gain 0.11 pp, counts 293 / 372 / 19. The corresponding 8–20 kHz figures were 1.58 pp, 0.06 pp and 234 / 439 / 11. The codec labels below describe controlled encodes of the same recordings. In playback Air 2 sees decoded samples.
+
+| Example condition | Mean 12–20 kHz gain | Improved / small / worse |
+| --- | ---: | ---: |
+| MP3 at 64 kb/s | +9.48 pp | 48 / 9 / 0 |
+| AAC at 96 kb/s | +3.53 pp | 40 / 13 / 4 |
+| AAC at 160 kb/s | −0.25 pp | 0 / 55 / 2 |
+| Opus at 96 kb/s | −0.04 pp | 0 / 56 / 1 |
+| AAC 96 to Opus 64 kb/s | +1.84 pp | 34 / 22 / 1 |
+| 8 kHz cutoff | +8.81 pp | 49 / 8 / 0 |
+
+**Failure cases matter.** The 21 losses came from four recordings. The largest was AAC at 64 kb/s on 390140. Clip 202130 lost 0.29 pp on average at 12–20 kHz. Two variants of 560021 had low alignment confidence and remain in the panel. Removing that entire recording as a sensitivity check gives 3.65 pp in place of 3.59. No user media, speech recordings from the desktop, commercial games or hardware listening sessions contributed to these figures.
+
+- On the 87 unencoded controls, Air 2 left 70 at the numerical floor. Three edits exceeded −60 dB relative RMS. The largest was −46.31 dB. The largest weak-treble variant edit was −39.55 dB.
+- Across all 1,392 rows, Air 2 introduced zero sample overs. Classic introduced 67. This compares standalone synthesis before EQ and the final stereo sample guard. It says nothing about intersample peaks after conversion.
+- See [how the manifests were checked](../model/adaptive/README.md#additional-recordings-for-the-window-study) and [repeat the summaries without audio](../training/README.md#inspect-the-results-without-downloading-audio). All panels here are exposed. Repeating a score on this audio cannot validate a new design independently.
+
+### Does the 65 ms model help?
+
+[Listen to the two models](https://rexllz.github.io/hifi-curve/listening-lab.html) on the same passage. The 65 ms candidate has 669,208 coefficients and reads 60 ms ahead. Its comparison with the desktop network includes changes to features, capacity and delay. Keeping extra video buffering would require a clear benefit. The [checkpoint, decision rule and two new manifests](https://github.com/rexllz/hifi-curve/tree/7f1eef2/training/studies) were fixed before this comparison.
+
+The [44-recording panel](../model/adaptive/supplementary.txt) has 34 sufficiently bright references and 510 degraded examples in the main comparison. The earlier development advantage for the larger model failed to transfer.
+
+| Band | Model | Mean paired gain | Improved / small / worse | Worst change |
+| --- | --- | ---: | ---: | ---: |
+| 12–20 kHz | [5 ms](results/adaptive/current-supplementary.csv) | 2.40 pp | 213 / 267 / 30 | −174.41 pp |
+| 12–20 kHz | [65 ms](results/adaptive/candidate-supplementary.csv) | 2.17 pp | 208 / 268 / 34 | −123.27 pp |
+| 8–20 kHz | 5 ms | 1.62 pp | 172 / 323 / 15 | −23.86 pp |
+| 8–20 kHz | 65 ms | 1.56 pp | 174 / 318 / 18 | −16.32 pp |
+
+The added delay changed the two band means by −0.230 pp (−1.312 to +0.638) and −0.064 pp (−0.259 to +0.082). Both models added zero sample overs. The numbers of clean edits above −60 dB were two and three. The worst individual loss was smaller for the larger model, but it had more losses overall and failed the decision rule. It stays in the offline listening lab.
+
+A particularly difficult example was 687460 at MP3 48 kb/s. The unencoded upper band lay 51.54 dB below total energy. After the 5 ms model, normalized band error increased from 99.90% to 274.31%. A small reference denominator magnifies changes, and a strong synthetic addition can be wrong. Air stays opt-in. Compare at matched loudness and keep EQ alone or direct playback if you hear added grit.
 
 ### Independent reserve after the revision
 

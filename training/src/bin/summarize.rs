@@ -7,6 +7,10 @@ use std::{
     path::Path,
 };
 
+// Near-empty reference bands make relative magnitude error unstable.
+// Keep these clips for the separate weak-treble edit check.
+const TREBLE_DB: f64 = -55.;
+
 #[derive(Debug)]
 struct Case<'a> {
     id: &'a str,
@@ -64,11 +68,11 @@ fn median(mut x: Vec<f64>) -> f64 {
 fn report(rows: &[Case], condition: &str, band: usize) {
     // Use the same reference screen for both bands so the populations match.
     let selected = rows.iter().filter(|r| {
-        r.ref12 >= -55.
-            && if condition == "all" {
-                r.condition != "clean"
-            } else {
-                r.condition == condition
+        r.ref12 >= TREBLE_DB
+            && match condition {
+                "all" => r.condition != "clean",
+                "encoded" => r.condition != "clean" && !r.condition.starts_with("lp"),
+                _ => r.condition == condition,
             }
     });
     let mut dry = Vec::new();
@@ -101,7 +105,7 @@ fn report(rows: &[Case], condition: &str, band: usize) {
         n - better - worse,
         worse
     );
-    if condition == "all" && by_id.len() > 1 {
+    if matches!(condition, "all" | "encoded") && by_id.len() > 1 {
         let mut range = (f64::INFINITY, f64::NEG_INFINITY);
         for &(sum, count) in by_id.values() {
             let other = (mean * n as f64 - sum) / (n - count) as f64;
@@ -113,6 +117,15 @@ fn report(rows: &[Case], condition: &str, band: usize) {
             by_id.values().filter(|&&(v, _)| v > 0.).count(),
             range.0,
             range.1
+        );
+        let means: Vec<_> = by_id
+            .values()
+            .map(|(sum, count)| sum / *count as f64)
+            .collect();
+        let (lo, hi) = interval(&means);
+        println!(
+            "  vs dry, mean of recording gains {:+.3} pp, recording bootstrap 2.5–97.5% [{lo:+.3}, {hi:+.3}]",
+            means.iter().sum::<f64>() / means.len() as f64
         );
     }
 }
@@ -139,6 +152,18 @@ fn interval(means: &[f64]) -> (f64, f64) {
     (draws[249], draws[9749])
 }
 
+type DryScores = BTreeMap<(String, String), ([f64; 3], f64, f64, [f64; 2])>;
+fn dry_scores(rows: &[Case]) -> DryScores {
+    rows.iter()
+        .map(|r| {
+            (
+                (r.id.to_owned(), r.condition.to_owned()),
+                (r.alignment, r.ref8, r.ref12, r.dry),
+            )
+        })
+        .collect()
+}
+
 type Scores = BTreeMap<(String, String), [f64; 2]>;
 
 fn compare(rows: &[Case], first: &Scores) {
@@ -146,7 +171,7 @@ fn compare(rows: &[Case], first: &Scores) {
         let mut by_id = BTreeMap::<&str, (f64, usize)>::new();
         for r in rows
             .iter()
-            .filter(|r| r.condition != "clean" && r.ref12 >= -55.)
+            .filter(|r| r.condition != "clean" && r.ref12 >= TREBLE_DB)
         {
             let right = first[&(r.id.to_owned(), r.condition.to_owned())][b];
             let sum = by_id.entry(r.id).or_default();
@@ -187,15 +212,7 @@ fn main() {
     for file in &args[3..] {
         let data = fs::read_to_string(file).unwrap();
         let rows = read(&data, split, &ids);
-        let dry: BTreeMap<_, _> = rows
-            .iter()
-            .map(|r| {
-                (
-                    (r.id.to_owned(), r.condition.to_owned()),
-                    (r.alignment, r.ref8, r.ref12, r.dry),
-                )
-            })
-            .collect();
+        let dry = dry_scores(&rows);
         if let Some(previous) = &expected {
             assert_eq!(&dry, previous, "dry data differs between files")
         } else {
@@ -210,7 +227,7 @@ fn main() {
             .fold(f64::NEG_INFINITY, f64::max);
         let weak = rows
             .iter()
-            .filter(|r| r.ref12 < -55. && r.condition != "clean")
+            .filter(|r| r.ref12 < TREBLE_DB && r.condition != "clean")
             .map(|r| r.delta_db)
             .reduce(f64::max);
         let overflows = rows.iter().map(|r| r.overflows).sum::<usize>();
@@ -222,6 +239,16 @@ fn main() {
         if let Some(db) = weak {
             println!("  Largest edit on weak-treble variants {db:.2} dB");
         }
+        let flagged: Vec<_> = rows
+            .iter()
+            .filter(|r| r.alignment[1].abs() > 2. || r.alignment[2] < 0.30)
+            .collect();
+        for row in flagged {
+            println!(
+                "  Check time origin for {} {} (lag {}, correlation {}). Retained.",
+                row.id, row.condition, row.alignment[1], row.alignment[2]
+            );
+        }
         println!(
             "case         kHz    n     dry     wet  paired    mean   worst   better/small/worse"
         );
@@ -229,6 +256,7 @@ fn main() {
             report(&rows, case, 1);
         }
         for b in [1, 0] {
+            report(&rows, "encoded", b);
             report(&rows, "all", b);
         }
         if let Some(first) = &first {
@@ -261,6 +289,53 @@ mod tests {
         assert_eq!((lo, hi), interval(&clips));
     }
     #[test]
+    fn supplementary_and_independent_panels_match_the_freeze() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        for (panel, count, models) in [
+            (
+                "supplementary",
+                44,
+                &[("current", 213, 30), ("candidate", 208, 34)][..],
+            ),
+            (
+                "independent",
+                87,
+                &[
+                    ("original", 381, 26),
+                    ("revised", 392, 21),
+                    ("classic", 14, 0),
+                ][..],
+            ),
+        ] {
+            let manifest = root.join(format!("model/adaptive/{panel}.txt"));
+            let ids = tracks(&manifest).into_iter().map(|t| t.id).collect();
+            let mut dry = None;
+            for &(model, wins, losses) in models {
+                let path = root.join(format!("docs/results/adaptive/{model}-{panel}.csv"));
+                let data = fs::read_to_string(path).unwrap();
+                let rows = read(&data, "audit", &ids);
+                assert_eq!(rows.len(), count * CASES.len());
+                let baseline = dry_scores(&rows);
+                if let Some(expected) = &dry {
+                    assert_eq!(expected, &baseline);
+                }
+                dry = Some(baseline);
+                let changes: Vec<_> = rows
+                    .iter()
+                    .filter(|r| r.condition != "clean" && r.ref12 >= TREBLE_DB)
+                    .map(|r| r.dry[1] - r.wet[1])
+                    .collect();
+                assert_eq!(changes.iter().filter(|&&x| x >= 1.).count(), wins);
+                assert_eq!(changes.iter().filter(|&&x| x <= -1.).count(), losses);
+                assert_eq!(
+                    rows.iter().map(|r| r.overflows).sum::<usize>(),
+                    if model == "classic" { 67 } else { 0 }
+                );
+            }
+        }
+    }
+
+    #[test]
     fn frozen_panels_are_complete() {
         let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../model/adaptive/sources.txt");
         let ids = tracks(&manifest)
@@ -278,7 +353,7 @@ mod tests {
             assert_eq!(rows.len(), 26 * 16);
             let strong: Vec<_> = rows
                 .iter()
-                .filter(|r| r.condition != "clean" && r.ref12 >= -55.)
+                .filter(|r| r.condition != "clean" && r.ref12 >= TREBLE_DB)
                 .collect();
             assert_eq!(strong.len(), 18 * 15);
             if name == "adaptive" {
