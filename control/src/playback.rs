@@ -310,6 +310,19 @@ pub fn describe(node: &Value) -> Value {
         {
             "Mono input. Air waits for stereo playback."
         }
+        "route-unknown"
+            if node["stream_pcm"].as_array().is_some_and(|s| {
+                s.len() == 1 && (s[0]["channels"] != 2 || !s[0]["sample_format"].is_string())
+            }) =>
+        {
+            "Waiting for a confirmed stereo PCM input. Air is on hold."
+        }
+        "route-unknown"
+            if node.get("sample_format").is_some()
+                && (node["channels"] != 2 || !node["sample_format"].is_string()) =>
+        {
+            "Waiting for a confirmed stereo PCM output. Air is on hold."
+        }
         "route-unknown" => "Unconfirmed source or output. Air is on hold.",
         "device-limit" => "The missing band is outside the output range.",
         "quiet" => "Quiet passage. No added treble.",
@@ -617,6 +630,23 @@ mod tests {
         assert_eq!(p["pcm"], "In 1 ch");
         assert!(p["reason"].as_str().unwrap().contains("Mono"));
         assert_eq!(p["adding"], false);
+        n["stream_pcm"][0]["channels"] = json!(2);
+        for side in ["input", "output"] {
+            if side == "output" {
+                n["stream_pcm"][0]["sample_format"] = json!("U20LE");
+                n["sample_format"] = Value::Null;
+            }
+            let p = describe(&n);
+            let widget = bar(&p, &[]);
+            assert_eq!(p["verified"], false);
+            assert_eq!(widget["text"], "EQ");
+            assert!(
+                widget["tooltip"]
+                    .as_str()
+                    .unwrap()
+                    .contains(&format!("PCM {side}."))
+            );
+        }
     }
     #[test]
     fn classic_needs_a_current_meter_and_the_same_verified_route() {

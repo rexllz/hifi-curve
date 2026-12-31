@@ -37,7 +37,7 @@ To compare the effect itself, keep volume, EQ and graph rate fixed. Use **Play 1
 | Wired stereo | Up to 20 kHz. A lower known device clock caps the highest complete band to 46% of its sample rate, rounded down to whole kHz. |
 | Bluetooth stereo | Up to 18 kHz and 72% of the usual target gain. This is a conservative policy across codecs. |
 | More than one active contributor | Air 2 waits. EQ remains available. Concurrent direct streams on the same output also suspend synthesis. |
-| Uncertain route, unknown source format, mono input, communication, notification, production, DSP, virtual or linked streams, or test playback | Air 2 waits. Only the original delayed samples and any selected EQ continue. |
+| Uncertain route, unconfirmed input or output PCM format, mono input, communication, notification, production, DSP, virtual or linked streams, or test playback | Air 2 waits. Only the original delayed samples and any selected EQ continue. |
 | Headset call profile, mono output, surround or excluded sink | No filter attached. Check the transport before diagnosing synthesis. |
 | Unsupported Air clock | The current effects fall back to EQ only or direct DSP passthrough, as appropriate. |
 

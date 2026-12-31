@@ -199,6 +199,14 @@ struct Endpoint {
     process_frames: Option<u32>,
 }
 impl Endpoint {
+    // Announced channel layout and supported formats are enough to
+    // attach an EQ. Wait for the actual signal before generating audio.
+    fn confirmed_pcm(&self) -> bool {
+        self.negotiated_stereo
+            && self.pcm.channels == Some(2)
+            && self.pcm.sample.is_some()
+            && !self.incompatible
+    }
     fn owned_by(&self, worker: &Worker) -> bool {
         matches!(self.kind, Kind::Input { target, .. } if target == worker.target)
             && self.instance.as_deref() == Some(worker.instance.as_str())
@@ -418,11 +426,10 @@ impl Graph {
             || path.incoming != 2
             || !output.running
             || !output.eligible()
+            || !output.confirmed_pcm()
             || !path.send.is_some_and(running)
             || !path.input.is_some_and(|(n, ..)| running(n))
-            || !player.is_some_and(|n| {
-                n.running && n.negotiated_stereo && !n.incompatible && n.kind == Kind::Player
-            })
+            || !player.is_some_and(|n| n.running && n.confirmed_pcm() && n.kind == Kind::Player)
         {
             Guard::Incomplete
         } else {
@@ -1033,7 +1040,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                                     && format.as_ref().is_none_or(Format::incompatible);
                                 if (follow
                                     && (node.current_rate != rate
-                                        || node.pcm.channels != pcm.channels
+                                        || node.pcm != pcm
                                         || node.negotiated_stereo != negotiated_stereo))
                                     || node.incompatible != incompatible
                                 {
@@ -1247,7 +1254,10 @@ mod tests {
                     running: true,
                     formats: vec![],
                     current_rate: Some(rate),
-                    pcm: Pcm::default(),
+                    pcm: Pcm {
+                        channels: Some(2),
+                        sample: Some("F32P"),
+                    },
                     incompatible: false,
                     negotiated_stereo: true,
                     driver: None,
@@ -1329,6 +1339,20 @@ mod tests {
             graph.links.remove(&33);
         }
         assert_eq!(held(&graph), None);
+        // An announced stereo layout and a clock can survive a missing
+        // negotiated sample type. Neither endpoint alone is sufficient.
+        for id in [1, 4] {
+            graph.nodes.get_mut(&id).unwrap().pcm.sample = None;
+            assert_eq!(held(&graph), Some(State::NoRoute));
+            assert!(graph.path(1, 200).linked());
+            assert!(graph.nodes[&1].eligible());
+            graph.nodes.get_mut(&id).unwrap().pcm.sample = Some("S24_32BE");
+            assert_eq!(held(&graph), None);
+            graph.nodes.get_mut(&id).unwrap().pcm.channels = None;
+            assert_eq!(held(&graph), Some(State::NoRoute));
+            graph.nodes.get_mut(&id).unwrap().pcm.channels = Some(2);
+            assert_eq!(held(&graph), None);
+        }
         // Unique port IDs can still map the left side to the right. Check
         // both legs, including a transiently missing or reused port.
         for (a, b, parent) in [(98, 99, 1), (57, 61, 4)] {
@@ -1402,6 +1426,8 @@ mod tests {
         graph.nodes.get_mut(&4).unwrap().pcm.channels = None;
         assert_eq!(held(&graph), Some(State::NoRoute));
         graph.nodes.get_mut(&4).unwrap().negotiated_stereo = true;
+        assert_eq!(held(&graph), Some(State::NoRoute));
+        graph.nodes.get_mut(&4).unwrap().pcm.channels = Some(2);
         assert_eq!(held(&graph), None);
         graph.nodes.get_mut(&4).unwrap().kind = Kind::Speech;
         assert_eq!(held(&graph), Some(State::Speech));
