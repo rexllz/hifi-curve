@@ -62,6 +62,8 @@ The same checkpoint and gate gave a less encouraging result on the earlier 209 e
 
 **Keep this checkpoint offline.** The smaller panel missed real failure cases. The 209 recordings are the concatenation of the supplementary, independent, challenge and context manifests, in that order. Reuse the external comparison commands below with this concatenated panel to repeat the check.
 
+The [follow-up study](distribution.md) addresses narrow harmonic peaks with two new targets and a separate instrument check.
+
 ## Reproduce
 
 Use a full Git checkout with `116457c` and the [training prerequisites](../README.md). Keep current preparation and statistics tools for the format checks, short external clips and per-condition intervals. Apply the study patches in a separate directory. Omit the second patch to test the encoded approach.
