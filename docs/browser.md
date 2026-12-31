@@ -1,20 +1,37 @@
-# Offline listening room
+# Listening room
 
-The same Rust engine builds to WebAssembly. A single generated HTML file contains the module, inline styles and scripts, license notices and optional sample data. The page has no CDN or network dependencies. External research links are ordinary links.
+[Listen in English](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en) · [简体中文](https://rexllz.github.io/hifi-curve/listening-room.html?lang=zh)
+
+The listening room embeds the Rust engine in WebAssembly, the [CC0 stereo loop](../control/assets/README.md), styles, scripts and license notices. For an offline copy, [download the complete HTML file](https://raw.githubusercontent.com/rexllz/hifi-curve/gh-pages/listening-room.html) and open it in a current browser. The separately installed [desktop dashboard](controls.md) controls the real session.
+
+## Try it in a minute
+
+1. Turn off other processing, including the desktop filter, and start at a comfortable volume. The page itself never changes the system output or settings.
+2. Press **A** twice and **B** twice. Each click restarts the selected passage. The initial A has a simulated 10 kHz cutoff. B applies Air 2 to that same version. **Play original** plays the intact excerpt. The waveform shows the reference throughout.
+3. Choose **As recorded** to compare without artificial damage. Set **EQ → EQ + Air 2** to keep the same default five-band curve on both sides. There are also comparisons for EQ alone, both effects together and the older Classic estimator.
+4. Select two players or an unknown source format. Air 2 now waits. Compare EQ with EQ + Air 2 to check that EQ stays on. Wireless mode simulates the lower synthesis ceiling and gain. This page cannot identify a real route or model a Bluetooth encoder.
+5. Open a local mono or stereo file lasting at least half a second, up to 96 MiB. Browser codec support varies. Long files can need considerable memory because the browser decodes the entire file. The start slider selects up to 20 seconds.
+
+All paths render stereo at 48 kHz. Mono samples are duplicated. The room compensates DSP delay and uses the same 97-tap low-pass kernel as the Linux demo. The desktop demo rounds samples to 16 bits before sending them to PipeWire. The room keeps floating-point samples. The browser or OS may resample before playback.
+
+The LUFS and true-peak readings precede matching, volume and the short fades at playback boundaries. The default target is the quietest integrated level that leaves at least 1 dB of estimated peak headroom on all versions without boosting any of them. With matching off, the page applies only a common peak margin before the volume control. Silent clips can be too quiet to match. Activity is the share of short frames with added signal. It cannot measure quality.
+
+## Blind comparison
+
+The 12-trial ABX exercise requires two different renders and measurable loudness. It locks matching and hides levels, activity, processing labels and the original button. A and B are fixed. X is chosen independently as A or B on each trial. Play all three before guessing. The score appears only at the end. Changing the file, excerpt, processing pair, input condition or route resets the run.
+
+For one fixed, completed 12-trial test with independent fair guesses, 10 or more correct has probability 79/4096. Repeated attempts, practice, selective reporting and early stopping change that interpretation. Discrimination and preference answer different questions.
+
+## Reproduce
 
 ```sh
 rustup target add wasm32-unknown-unknown
 CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--remap-path-prefix=$HOME=/builder" \
   cargo build --release --locked --lib --features neural --target wasm32-unknown-unknown
 cargo run --locked --example listen -- target/wasm32-unknown-unknown/release/hifi_curve.wasm listening-room.html
+cargo test --locked --all-features --lib preview::
 ```
 
-For distribution, inspect the compiled module for local paths and remap any additional build roots.
+Inspect the compiled module for local paths and remap additional build roots before distribution. Check desktop and phone widths. Verify a short mono file, a stereo clip exceeding 20 seconds, invalid media followed by demo reload, rapid replay, silence, ABX cancellation and a completed run. Check the direct and EQ fallback cases with the simulated route menu.
 
-Open the resulting page in a modern browser. Choose a local mono or stereo file of at least half a second. The browser must support the format. It decodes the file locally and renders up to 20 seconds at a time at 48 kHz. Long files require enough memory for a full browser decode. The optional third argument to the packaging tool is reserved for the credited [BaDoink CC0 demo](https://freesound.org/people/BaDoink/sounds/566507/) if you have prepared that specific six-second AAC-decoded excerpt.
-
-Turn off other equalizers and the system filter to avoid processing the preview twice. Keep the listening volume comfortable. By default the five clips are delay-aligned and attenuated to a shared integrated loudness while leaving peak margin. Switching preserves playback position. The graph shows the final linear EQ state of the excerpt. Air synthesis and peak protection cannot be summarized by this graph.
-
-For a discrimination check, select Balanced and start ABX to compare it to Reference. Select Air to compare it to Balanced. X is chosen independently as A or B on each of 12 trials. Matching is locked and the graph is hidden. Listen to all three samples, then choose X = A or X = B. Switching the source or excerpt resets the test. For one fixed, completed 12-trial test with independent fair guesses, 10 or more correct has probability 79/4096. Repeated attempts, practice, selective reporting and early stopping change that interpretation. Discrimination and preference answer different questions.
-
-The Linux route selector is an illustration. Copying a command or playing a clip does not run a terminal command, change the system profile or verify a physical DAC rate.
+![Two listening buttons, waveform, activity and comparison controls](listening-room.png)

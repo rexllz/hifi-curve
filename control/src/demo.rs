@@ -65,39 +65,23 @@ pub fn set(clip: Action) -> Result<()> {
     Ok(())
 }
 
-// A controlled loss of bandwidth with exactly the same sample count, time
-// origin and 48 kHz PCM format. Convolve once, outside the playback callback.
+#[path = "../../src/audition.rs"]
+mod audition;
+
 fn lowpass(samples: &[u8]) -> Vec<u8> {
-    const HALF: usize = 48;
-    let kernel: [f32; HALF + 1] = std::array::from_fn(|i| {
-        if i == 0 {
-            return 10_000. / 24_000.;
-        }
-        let t = std::f32::consts::PI * i as f32;
-        let win = 0.5 + 0.5 * (t / HALF as f32).cos();
-        win * (t * 10_000. / 24_000.).sin() / t
-    });
-    let dc = kernel[0] + 2. * kernel[1..].iter().sum::<f32>();
-    let frames = samples.as_chunks::<4>().0;
-    let mut x = vec![[0.; 2]; frames.len() + 2 * HALF];
-    for (out, frame) in x[HALF..].iter_mut().zip(frames) {
-        *out = std::array::from_fn(|c| {
-            f32::from(i16::from_le_bytes([frame[2 * c], frame[2 * c + 1]]))
-        });
-    }
-    let mut bytes = Vec::with_capacity(samples.len());
-    for span in x.windows(2 * HALF + 1) {
-        let mut y = span[HALF].map(|v| v * kernel[0]);
-        for j in 1..=HALF {
-            for c in 0..2 {
-                y[c] += (span[HALF - j][c] + span[HALF + j][c]) * kernel[j];
-            }
-        }
-        for v in y {
-            bytes.extend_from_slice(&((v / dc).round() as i16).to_le_bytes());
-        }
-    }
-    bytes
+    let frames: Vec<[f32; 2]> = samples
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|frame| {
+            std::array::from_fn(|c| f32::from(i16::from_le_bytes([frame[2 * c], frame[2 * c + 1]])))
+        })
+        .collect();
+    audition::limit_10k(&frames)
+        .into_iter()
+        .flatten()
+        .flat_map(|v| (v.round() as i16).to_le_bytes())
+        .collect()
 }
 
 pub fn worker(limited: bool) -> Result<()> {

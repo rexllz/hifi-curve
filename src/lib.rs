@@ -3,6 +3,8 @@
 pub mod adaptive;
 #[cfg(feature = "neural")]
 mod air_rate;
+#[cfg(all(feature = "neural", any(test, target_arch = "wasm32")))]
+mod audition;
 pub mod eq;
 pub mod live;
 #[cfg(target_os = "linux")]
@@ -12,7 +14,7 @@ pub mod neural;
 mod peak;
 #[cfg(target_os = "linux")]
 mod plugin;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(feature = "neural", any(test, target_arch = "wasm32")))]
 mod preview;
 pub mod tone;
 use peak::Peak;
