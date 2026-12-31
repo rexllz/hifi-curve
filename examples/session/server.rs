@@ -39,6 +39,7 @@ impl Drop for Task {
 
 pub struct Rig {
     pub adaptive: bool,
+    pub film: bool,
     children: Vec<Task>,
     policy: Option<Task>,
     pub home: tempfile::TempDir,
@@ -58,7 +59,8 @@ impl Rig {
             return Err("build the application and library before the session test".into());
         }
         let mut rig = Self {
-            adaptive: env::args().any(|s| s == "--adaptive"),
+            adaptive: env::args().any(|s| matches!(s.as_str(), "--adaptive" | "--film")),
+            film: env::args().any(|s| s == "--film"),
             home,
             bin,
             children: vec![],
@@ -201,10 +203,10 @@ impl Rig {
     pub fn run_with_eq(&self, profile: &str, high: bool, curve: Option<&str>) -> Result<Task> {
         let mut cmd = self.cmd(&self.bin);
         let adaptive = self.adaptive && matches!(profile, "air-only" | "eq-air");
-        let auto = adaptive && high && profile == "eq-air";
+        let auto = adaptive && !self.film && high && profile == "eq-air";
         cmd.args(["run", if auto { "auto" } else { profile }]);
         if adaptive && !auto {
-            cmd.arg("--adaptive");
+            cmd.arg(if self.film { "--film" } else { "--adaptive" });
         }
         if let Some(eq) = curve {
             cmd.arg(format!("--eq={eq}"));
@@ -217,10 +219,11 @@ impl Rig {
             if let Some(code) = task.0.try_wait()? {
                 return Err(format!("controller exited: {code}").into());
             }
-            Ok(self
-                .status()?
-                .iter()
-                .any(|v| v["profile"] == profile && v["adaptive"] == adaptive))
+            Ok(self.status()?.iter().any(|v| {
+                v["profile"] == profile
+                    && v["adaptive"] == adaptive
+                    && v["film"] == (adaptive && self.film)
+            }))
         })?;
         Ok(task)
     }

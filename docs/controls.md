@@ -43,15 +43,19 @@ For a running login service, use `systemctl --user restart hifi-curve.service` i
 
 ## Web UI
 
-Run `~/.local/bin/hifi-control web`. Switch EQ and Air independently. Both off removes the session filter. Air adds 240 frames at 48 kHz. With high rates off, Classic runs only at 48 kHz and Air 2 follows all six supported clocks. Unsupported Air clocks keep EQ if selected. The switches show the request. **Current path** and **DSP delay** show the running route. An ≈ marks an estimate. The dashboard refreshes every two seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
+Run `~/.local/bin/hifi-control web`. Switch EQ and Air independently. Both off removes the session filter. Classic and regular Air 2 add 240 frames at 48 kHz. With high rates off, Classic runs only at 48 kHz and Air 2 follows all six supported clocks. Unsupported Air clocks keep EQ if selected. The switches show the request. **Current path** and **DSP delay** show the running route. An ≈ marks an estimate. The dashboard refreshes every two seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
 
 Enable **High rates** while EQ or Air is active to suggest a higher graph rate for capable wired devices. This also allows [CPU Air processing](design.md#multirate-air) at 44.1, 88.2, 96, 176.4 and 192 kHz. A Bluetooth link retains its negotiated transport. The preference follows effect toggles and preset edits until both effects are off. Selecting an exact CLI mode replaces the preference. The legacy `air` mode keeps its original behavior. Upgrade both the engine and controls before using multirate Air.
 
-With Air off, **Auto setup** enables EQ, [Adaptive Air](adaptive.md) and high rates. It keeps the session's EQ choice. Use **Use auto** under Equalizer to clear a manual curve. With Air on, select **Classic** or **Air 2**. The Air switch starts with the route-aware Air 2 renderer and remembers your selection for this login in `$XDG_RUNTIME_DIR/hifi-control.air`. The explicit `air-only` and `eq-air` commands select Classic for compatibility.
+With Air off, **Auto setup** enables EQ, [Adaptive Air](adaptive.md) and high rates. It keeps the session's EQ choice. Use **Use auto** under Equalizer to clear a manual curve. With Air on, select **Classic**, **Air 2** or **Film**. The Air switch starts with the route-aware Air 2 renderer and remembers Classic or regular Air 2 for this login in `$XDG_RUNTIME_DIR/hifi-control.air`. The explicit `air-only` and `eq-air` commands select Classic for compatibility.
 
-Air 2 shows a recent activity bar, an estimated spectral edge when available, and a synthesis ceiling. The ceiling describes the highest band the processor can add on this route. The percentage shows how often synthesis ran over roughly 200 ms. Neither value measures hearing, quality or volume. The model updates inside the filter every 2.5 ms while the panel samples its status periodically.
+Air 2 shows a recent activity bar, an estimated spectral edge when available, and a synthesis ceiling. The ceiling describes the highest band the processor can add on this route. The percentage shows how often synthesis ran over roughly 200 ms. Neither value measures hearing, quality or volume. Regular Air 2 updates every 2.5 ms. Film evaluates a second stage roughly every 10.7 ms and reports the surviving edits on the delayed output. The panels sample status periodically.
 
-![Session dashboard on a virtual stereo output with the filtered music demo](control.png)
+**Film is a listening trial.** Its second model can soften, omit or strengthen an Air 2 addition. Select it only if you can accept **90–94 ms of DSP buffering in every filtered app**, even when the model is waiting or several streams are playing. A movie player may compensate. Check speech against the picture. Use **Air 2** for interactive playback or if speech lags. The [listening room](https://rexllz.github.io/hifi-curve/listening-room.html?compare=film) aligns the alternatives for a listening test. It cannot demonstrate lip sync.
+
+EQ edits, rate changes, Retry and Reload preserve Film. Turning Air off, selecting Auto setup or starting a new login clears the trial. Closing a panel leaves the session running. Film has no login-service option.
+
+![Session dashboard with Film active on the filtered demo through a virtual stereo output](control.png)
 
 The controls run a transient user service. A profile change stops any active installed Hi-Fi Curve service for this session. Turning both switches off stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
 
@@ -111,6 +115,7 @@ All three displays use one Rust implementation. The two switches say what you se
 
 | Bar text | Meaning |
 | --- | --- |
+| `EQ+Film` or `Film` | The optional second stage is contributing to this stream. |
 | `EQ+A2` or `A2` | Air 2 is adding high frequencies to this stereo stream. |
 | `EQ` | The equalizer is active. Air 2 may be waiting for evidence, a complete route or a single source. |
 | `Dry` | The filter retains its delay but is adding no treble or EQ. |
@@ -153,7 +158,8 @@ If either stereo pair is missing or has the left and right channels crossed, the
 | `retry` | Reopen the current session if the default eligible output is missing its filter |
 | `web` | Open a local dashboard |
 | `auto` | Select EQ, Adaptive Air and high rates for this session |
-| `adaptive-on`, `adaptive-off` | Choose Air 2 or Classic while Air is on |
+| `adaptive-on`, `adaptive-off` | Choose regular Air 2 or Classic while Air is on |
+| `film-on`, `film-off` | With Air enabled, start the longer trial or return from Film to regular Air 2 |
 | `demo-play`, `demo-limited`, `demo-stop` | Restart original, restart the 10 kHz cut, or stop the demo |
 | `preset-prev`, `preset-next` | Apply the adjacent preset and enable EQ |
 | `eq-on`, `eq-off`, `air-on`, `air-off` | Change one effect and keep the other |

@@ -95,19 +95,29 @@ render = function()
       }))
     end
     effect("eq", data.eq_on, (sink and sink.autoeq) or noctalia.tr("eq_help"), true)
-    effect("air", data.air_on, (data.preferred_adaptive and "Air 2" or "Classic") .. " · 48 kHz CPU", true)
+    local model = data.film and "Air 2 Film" or data.preferred_adaptive and "Air 2" or "Classic"
+    effect("air", data.air_on, model .. " · 48 kHz CPU", true)
     if not data.legacy then
       local high = sink and sink.best_high_rate_hz
       local help = high and ("Wired · up to " .. rate(high)) or "Wired devices only"
       effect("high", data.high, help, data.profile ~= "off")
     end
     if data.air_on and not data.legacy then
-      local summary = route.analysis or (data.adaptive and "Air 2 · On hold" or "Classic Air")
+      local function choice(title, command, current)
+        return ui.button({ text = title, controlSize = "sm", variant = current and "primary" or "ghost",
+          enabled = editable, onClick = function() if not current then request(command) end end })
+      end
       table.insert(rows, ui.row({ align = "center", gap = 6 }, {
-        ui.label({ text = summary, fontSize = 12, maxLines = 2, flexGrow = 1 }),
-        ui.button({ text = data.adaptive and "Use classic" or "Use Air 2", controlSize = "sm", enabled = editable,
-          onClick = function() request(data.adaptive and "adaptive-off" or "adaptive-on") end }),
+        choice("Classic", "adaptive-off", not data.adaptive),
+        choice("Air 2", "adaptive-on", data.adaptive and not data.film),
+        choice("Film · ~90 ms", "film-on", data.film),
       }))
+      if route.analysis then
+        table.insert(rows, ui.label({ text = route.analysis, fontSize = 12, maxLines = 2 }))
+      end
+      if data.film then
+        table.insert(rows, ui.label({ text = "Film buffers all apps. Choose Air 2 for games.", fontSize = 12, maxLines = 2 }))
+      end
     else
       table.insert(rows, ui.button({ text = "Auto · EQ + Air 2 + high rates", controlSize = "sm", enabled = editable,
         onClick = function() request("auto") end }))

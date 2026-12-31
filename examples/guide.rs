@@ -303,7 +303,7 @@ fn example(scene: &str, switches: u8) -> Value {
          "source_hz":route.source_hz,"device_hz":clock},
     });
     let list = [node];
-    let sink = playback::selected(&list, Some(1), None, false).0;
+    let sink = playback::selected(&list, Some(1), None, playback::Renderer::Classic).0;
     let view = playback::describe(sink);
     let badge = playback::bar(&view, 0);
     json!({"badge":badge["text"],"state":view["state"],"chain":view["chain"],"delay":view["delay_ms"],

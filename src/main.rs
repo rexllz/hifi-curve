@@ -12,7 +12,7 @@ const HELP: &str = "Hi-Fi Curve — stereo playback on PipeWire + WirePlumber
 
   hifi-curve --autoeq-license             Show the embedded AutoEq notice
   hifi-curve status [--json]              Inspect actual routing and PCM rates
-  hifi-curve run [PROFILE] [--adaptive] [--high-rate] [--eq=dB,dB,dB,dB,dB]
+  hifi-curve run [PROFILE] [--adaptive|--film] [--high-rate] [--eq=dB,dB,dB,dB,dB]
                                          Run until Ctrl+C, with no saved changes
   hifi-curve on [PROFILE] [--adaptive] [--high-rate]   Enable the installed user service
   hifi-curve off                          Stop it and disable autostart
@@ -26,6 +26,9 @@ Effects
 The optional run EQ sets 130, 350, 2300, 5000 and 10000 Hz (-4 to +4 dB).
 Use --adaptive with air-only or eq-air to follow the actual spectrum and
 playback route without requesting a clock change. Legacy modes still work.
+Use --film in place of --adaptive for an experimental two-stage session.
+Allow 90–94 ms of DSP delay for every filtered app, even while Air waits.
+For games and other interactive playback choose --adaptive (5–9 ms).
 
 High-rate mode suggests up to 192 kHz on capable wired devices. The graph
 makes the final choice. It also enables Air at 44.1, 88.2, 96, 176.4 and
@@ -73,6 +76,25 @@ fn options(args: &[String]) -> Result<(Profile, bool, bool)> {
         return Err("Use --adaptive with air-only or eq-air".into());
     }
     Ok((profile, high, adaptive))
+}
+
+// Film is an explicit foreground/session trial. Keep it out of the
+// persistent service parser and the automatic low-latency shortcut.
+fn run_options(args: &mut [String]) -> Result<(Profile, bool, bool, bool)> {
+    let film = args.iter().any(|s| s == "--film");
+    if film {
+        if !args
+            .iter()
+            .any(|s| matches!(s.as_str(), "eq-air" | "air-only"))
+        {
+            return Err("Use --film with air-only or eq-air".into());
+        }
+        for flag in args.iter_mut().filter(|s| *s == "--film") {
+            *flag = "--adaptive".into();
+        }
+    }
+    let (mode, high, adaptive) = options(args)?;
+    Ok((mode, high, adaptive, film))
 }
 
 fn status(json: bool) -> Result<()> {
@@ -162,6 +184,11 @@ fn status(json: bool) -> Result<()> {
             node["direct_streams"]
         );
         if node["adaptive"] == true {
+            let renderer = if node["film"] == true {
+                "Air 2 Film"
+            } else {
+                "Air 2"
+            };
             let meter = &node["air_status"];
             if let Some(state) = meter["state"].as_str() {
                 let edge = meter["edge_hz"]
@@ -169,11 +196,11 @@ fn status(json: bool) -> Result<()> {
                     .map(|v| format!("  estimated edge {v} Hz"))
                     .unwrap_or_default();
                 println!(
-                    "  Adaptive Air  {state}{edge}  ceiling {} Hz  recent activity {}%",
+                    "  {renderer}  {state}{edge}  ceiling {} Hz  recent activity {}%",
                     meter["ceiling_hz"], meter["activity_percent"]
                 );
             } else {
-                println!("  Adaptive Air  waiting for a supported, active playback path");
+                println!("  {renderer}  waiting for a supported, active playback path");
             }
         }
     }
@@ -194,7 +221,7 @@ fn run() -> Result<()> {
         }
         Some("--version") => {
             println!(
-                "Hi-Fi Curve {} (neural: {1}, multirate: {1}, adaptive: {1})",
+                "Hi-Fi Curve {} (neural: {1}, multirate: {1}, adaptive: {1}, film: {1})",
                 env!("CARGO_PKG_VERSION"),
                 cfg!(feature = "neural")
             );
@@ -213,11 +240,11 @@ fn run() -> Result<()> {
                 hifi_curve::eq::parse(values)?;
                 eq = Some(values.to_owned());
             }
-            let (mode, high, adaptive) = options(&arguments)?;
+            let (mode, high, adaptive, film) = run_options(&mut arguments)?;
             if matches!(mode, Profile::Reference | Profile::AirOnly) && eq.is_some() {
                 return Err("This selection does not accept EQ".into());
             }
-            let mut host = host::Host::acquire(mode, high, adaptive)?;
+            let mut host = host::Host::acquire(mode, high, adaptive, film)?;
             host.eq = eq;
             graph::observe(Some(host))?;
             Ok(())
@@ -240,6 +267,37 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn film_requires_a_deliberate_transient_choice() {
+        let args = |s: &str| s.split_whitespace().map(str::to_string).collect::<Vec<_>>();
+        for bad in [
+            "--film",
+            "eq --film",
+            "auto --film",
+            "eq-air --film --adaptive",
+            "air-only --film --film",
+        ] {
+            assert!(run_options(&mut args(bad)).is_err());
+        }
+        assert!(options(&args("eq-air --film")).is_err());
+        if cfg!(feature = "neural") {
+            assert_eq!(
+                run_options(&mut args("auto")).unwrap(),
+                (Profile::EqAir, true, true, false)
+            );
+            assert_eq!(
+                run_options(&mut args("air-only --film")).unwrap(),
+                (Profile::AirOnly, false, true, true)
+            );
+            assert_eq!(
+                run_options(&mut args("--film --high-rate eq-air")).unwrap(),
+                (Profile::EqAir, true, true, true)
+            );
+        } else {
+            assert!(run_options(&mut args("eq-air --film")).is_err());
+        }
+    }
 
     #[test]
     fn adaptive_is_explicit_and_independent_of_clock_requests() {

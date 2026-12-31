@@ -5,7 +5,7 @@ mod eq;
 mod playback;
 mod presets;
 mod web;
-use playback::effects;
+use playback::{Renderer, effects};
 use serde_json::{Value, json};
 use std::{env, fs::File, path::PathBuf, process::Command, thread::sleep, time::Duration};
 
@@ -58,7 +58,21 @@ fn stopping_target(unit: &str) -> bool {
         .is_ok_and(|s| matches!(s.as_str(), "activating" | "reloading" | "refreshing"))
 }
 
-fn session_args() -> (Option<String>, bool, Option<String>, bool) {
+impl Renderer {
+    fn from_flags<'a>(args: impl Iterator<Item = &'a str>) -> Self {
+        let mut result = Self::Classic;
+        for arg in args {
+            match arg {
+                "--film" => return Self::Film,
+                "auto" | "--adaptive" => result = Self::Adaptive,
+                _ => (),
+            }
+        }
+        result
+    }
+}
+
+fn session_args() -> (Option<String>, bool, Option<String>, Renderer) {
     // The transient unit carries the actual arguments. The installed unit
     // expands its options from an environment file, so read only its argv.
     for unit in [PREVIEW, SERVICE] {
@@ -69,7 +83,7 @@ fn session_args() -> (Option<String>, bool, Option<String>, bool) {
             && pid != 0
             && let Ok(args) = std::fs::read(format!("/proc/{pid}/cmdline"))
         {
-            let mut args = args
+            let args = args
                 .split(|b| *b == 0)
                 .filter_map(|s| std::str::from_utf8(s).ok());
             let profile = args.clone().find(|s| {
@@ -98,11 +112,11 @@ fn session_args() -> (Option<String>, bool, Option<String>, bool) {
                 },
                 auto || args.clone().any(|a| a == "--high-rate"),
                 curve,
-                auto || args.any(|a| a == "--adaptive"),
+                Renderer::from_flags(args),
             );
         }
     }
-    (None, false, None, false)
+    (None, false, None, Renderer::Classic)
 }
 
 fn route() -> Result<Value> {
@@ -173,8 +187,8 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
         .lines()
         .find_map(|s| s.split_once("api.bluez5.codec = "))
         .map(|(_, s)| s.trim_matches('"').to_ascii_uppercase());
-    let (configured, mut high, mut curve, mut configured_adaptive) = if bar {
-        (None, false, None, false)
+    let (configured, mut high, mut curve, mut configured_renderer) = if bar {
+        (None, false, None, Renderer::Classic)
     } else {
         session_args()
     };
@@ -190,9 +204,10 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
         selected = source["profile"].as_str();
         high = source["high_preference"] == true;
         curve = source["manual_eq"].as_str().map(str::to_owned);
-        configured_adaptive = source["adaptive"] == true;
+        configured_renderer = Renderer::from_status(source);
     }
-    let (sink, profile, adaptive) = playback::selected(outputs, id, selected, configured_adaptive);
+    let (sink, profile, renderer) = playback::selected(outputs, id, selected, configured_renderer);
+    let adaptive = renderer.adaptive();
     let current = playback::describe(sink);
     let others: Vec<_> = outputs
         .iter()
@@ -223,7 +238,7 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
         "eq_detail":eq_detail,"foreground":foreground,
         "can_retry":configured.is_some() && sink["eligible"]==true && sink["profile"].is_null(),
         "demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
-        "sink":sink,"profile":profile,"high":high,"adaptive":adaptive,"eq":curve,
+        "sink":sink,"profile":profile,"high":high,"adaptive":adaptive,"film":renderer==Renderer::Film,"eq":curve,
         "preferred_adaptive": if air_on {adaptive} else {prefer_adaptive()},
         "playback":current,"other_outputs":others,"attached":attached.is_some()}),
     )
@@ -320,17 +335,23 @@ fn selection<'a>(
 fn effects_selection<'a>(
     prior: &'a str,
     high: bool,
-    adaptive: bool,
+    renderer: Renderer,
     mode: &'a str,
     curve: bool,
-) -> Result<(&'a str, bool, bool)> {
+) -> Result<(&'a str, bool, Renderer)> {
     match mode {
-        "auto" => Ok(("eq-air", true, true)),
-        "adaptive-on" | "adaptive-off" => {
+        "auto" => Ok(("eq-air", true, Renderer::Adaptive)),
+        "adaptive-on" | "adaptive-off" | "film-on" | "film-off" => {
             if curve || !matches!(prior, "air-only" | "eq-air") {
                 return Err("Enable Air before choosing a renderer.".into());
             }
-            Ok((prior, high, mode == "adaptive-on"))
+            let next = match mode {
+                "film-on" => Renderer::Film,
+                "film-off" if renderer != Renderer::Film => renderer,
+                "adaptive-off" => Renderer::Classic,
+                _ => Renderer::Adaptive,
+            };
+            Ok((prior, high, next))
         }
         _ => {
             let (profile, high) = selection(prior, high, mode, curve)?;
@@ -339,13 +360,17 @@ fn effects_selection<'a>(
             Ok((
                 profile,
                 high,
-                adaptive && keep && matches!(profile, "eq-air" | "air-only"),
+                if keep && matches!(profile, "eq-air" | "air-only") {
+                    renderer
+                } else {
+                    Renderer::Classic
+                },
             ))
         }
     }
 }
 
-fn preview(profile: &str, high: bool, curve: Option<&str>, adaptive: bool) -> Result<()> {
+fn preview(profile: &str, high: bool, curve: Option<&str>, renderer: Renderer) -> Result<()> {
     let file = binary()?;
     let unit = format!("--unit={PREVIEW}");
     let mut args = vec![
@@ -362,8 +387,10 @@ fn preview(profile: &str, high: bool, curve: Option<&str>, adaptive: bool) -> Re
     if high {
         args.push("--high-rate");
     }
-    if adaptive {
-        args.push("--adaptive");
+    match renderer {
+        Renderer::Film => args.push("--film"),
+        Renderer::Adaptive => args.push("--adaptive"),
+        Renderer::Classic => (),
     }
     let arg = curve.map(|v| format!("{}{v}", eq::ARG));
     if let Some(s) = &arg {
@@ -381,7 +408,7 @@ fn preview(profile: &str, high: bool, curve: Option<&str>, adaptive: bool) -> Re
                 || a.iter().any(|o| {
                     o["eligible"] == true
                         && o["profile"] == profile
-                        && (o["adaptive"] == true) == adaptive
+                        && Renderer::from_status(o) == renderer
                 })
         }) {
             return Ok(());
@@ -423,7 +450,7 @@ fn switch(command: &str) -> Result<()> {
         return Err("No missing session filter to restart.".into());
     }
     let old_high = before["high"] == true;
-    let old_adaptive = before["adaptive"] == true;
+    let old_renderer = Renderer::from_status(&before);
     let previous_eq = before["eq"].as_str();
     let (mode, requested) = match mode {
         "preset-next" | "preset-prev" if requested.is_none() => {
@@ -432,16 +459,20 @@ fn switch(command: &str) -> Result<()> {
         }
         _ => (mode, requested),
     };
-    let (profile, high, adaptive) = if retry || reload {
-        (prior, old_high, old_adaptive)
+    let (profile, high, renderer) = if retry || reload {
+        (prior, old_high, old_renderer)
     } else {
         effects_selection(
             prior,
             old_high,
             if mode == "air-on" && !effects(prior).1 {
-                before["preferred_adaptive"] == true
+                if before["preferred_adaptive"] == true {
+                    Renderer::Adaptive
+                } else {
+                    Renderer::Classic
+                }
             } else {
-                old_adaptive
+                old_renderer
             },
             mode,
             requested.is_some(),
@@ -463,7 +494,10 @@ fn switch(command: &str) -> Result<()> {
         if high && !version.contains("multirate: true") {
             return Err("Update the engine to use Air with high rates.".into());
         }
-        if adaptive && !version.contains("adaptive: true") {
+        if renderer == Renderer::Film && !version.contains("film: true") {
+            return Err("Update the neural engine to use Film.".into());
+        }
+        if renderer.adaptive() && !version.contains("adaptive: true") {
             return Err("Update the neural engine to use Adaptive Air.".into());
         }
     }
@@ -490,7 +524,7 @@ fn switch(command: &str) -> Result<()> {
         && curve == previous_eq
         && profile == prior
         && high == old_high
-        && adaptive == old_adaptive
+        && renderer == old_renderer
         && (profile != "off" || old.is_none())
         && !(profile != "off"
             && before["sink"]["eligible"] == true
@@ -502,7 +536,7 @@ fn switch(command: &str) -> Result<()> {
         run("systemctl", &["--user", "stop", unit])?;
     }
     if profile != "off"
-        && let Err(error) = preview(profile, high, curve, adaptive)
+        && let Err(error) = preview(profile, high, curve, renderer)
     {
         if active(PREVIEW) {
             run("systemctl", &["--user", "stop", PREVIEW])?;
@@ -511,7 +545,7 @@ fn switch(command: &str) -> Result<()> {
             Some(SERVICE) => {
                 run("systemctl", &["--user", "start", SERVICE])?;
             }
-            Some(PREVIEW) if prior != "off" => preview(prior, old_high, previous_eq, old_adaptive)?,
+            Some(PREVIEW) if prior != "off" => preview(prior, old_high, previous_eq, old_renderer)?,
             _ => (),
         }
         return Err(error);
@@ -524,10 +558,12 @@ fn switch(command: &str) -> Result<()> {
         save(CURVE, previous_eq.unwrap_or_default())?;
     }
     if effects(profile).1 || effects(prior).1 {
+        // Never recall the long buffer implicitly. It lasts only as long
+        // as the current Air session, including curve and clock changes.
         let active = if effects(profile).1 {
-            adaptive
+            renderer.adaptive()
         } else {
-            old_adaptive
+            old_renderer.adaptive()
         };
         save(RENDERER, if active { "adaptive" } else { "classic" })?;
     }
@@ -598,7 +634,7 @@ fn main() -> Result<()> {
         "demo-worker" => demo::worker(false)?,
         "demo-limited-worker" => demo::worker(true)?,
         "help" | "--help" | "-h" => println!(
-            "hifi-control web | status | bar | auto | retry | reload | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | adaptive-on | adaptive-off | high-on | high-off | off | mute | volume/0..100\nUse auto for EQ, Air 2 and wired high rates. air-on recalls your session choice, initially Air 2. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
+            "hifi-control web | status | bar | auto | retry | reload | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | adaptive-on | adaptive-off | film-on | film-off | high-on | high-off | off | mute | volume/0..100\nUse auto for EQ, Air 2 and wired high rates. air-on recalls your session choice, initially Air 2. With Air enabled, film-on selects the 90–94 ms trial until Air stops. film-off returns to Air 2. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
         ),
         cmd => println!("{}", action(cmd)?),
     }
@@ -624,19 +660,45 @@ mod tests {
 
     #[test]
     fn adaptive_follows_air_and_survives_eq_and_rate_changes() {
-        let change =
-            |command, curve| effects_selection("eq-air", true, true, command, curve).unwrap();
-        assert_eq!(change("high-off", false), ("eq-air", false, true));
-        assert_eq!(change("eq-off", false), ("air-only", true, true));
-        assert_eq!(change("air-off", false), ("eq", true, false));
-        assert_eq!(change("eq-air", true), ("eq-air", true, true));
-        assert_eq!(change("eq-air", false), ("eq-air", false, false));
-        assert_eq!(change("adaptive-off", false), ("eq-air", true, false));
+        use Renderer::*;
+        for renderer in [Adaptive, Film] {
+            let change = |command, curve| {
+                effects_selection("eq-air", true, renderer, command, curve).unwrap()
+            };
+            assert_eq!(change("high-off", false), ("eq-air", false, renderer));
+            assert_eq!(change("eq-off", false), ("air-only", true, renderer));
+            assert_eq!(change("air-off", false), ("eq", true, Classic));
+            assert_eq!(change("eq-air", true), ("eq-air", true, renderer));
+            assert_eq!(change("eq-air", false), ("eq-air", false, Classic));
+            assert_eq!(change("adaptive-off", false), ("eq-air", true, Classic));
+            assert_eq!(change("adaptive-on", false), ("eq-air", true, Adaptive));
+            assert_eq!(change("film-on", false), ("eq-air", true, Film));
+            assert_eq!(change("film-off", false), ("eq-air", true, Adaptive));
+            assert_eq!(change("auto", false), ("eq-air", true, Adaptive));
+        }
         assert_eq!(
-            effects_selection("off", false, false, "auto", false).unwrap(),
-            ("eq-air", true, true)
+            effects_selection("off", false, Classic, "auto", false).unwrap(),
+            ("eq-air", true, Adaptive)
         );
-        assert!(effects_selection("eq", false, false, "adaptive-on", false).is_err());
+        assert_eq!(
+            effects_selection("air-only", false, Classic, "film-off", false).unwrap(),
+            ("air-only", false, Classic)
+        );
+        assert_eq!(
+            effects_selection("air-only", false, Classic, "film-on", false).unwrap(),
+            ("air-only", false, Film)
+        );
+        assert!(effects_selection("eq", false, Classic, "adaptive-on", false).is_err());
+        assert!(effects_selection("eq", false, Adaptive, "film-on", false).is_err());
+        assert!(effects_selection("eq-air", false, Adaptive, "film-on", true).is_err());
+        for (flags, expected) in [
+            ("run eq-air --film --high-rate", Film),
+            ("run --adaptive air-only", Adaptive),
+            ("run auto", Adaptive),
+            ("run air-only", Classic),
+        ] {
+            assert_eq!(Renderer::from_flags(flags.split_whitespace()), expected);
+        }
     }
     #[test]
     fn toggles_keep_the_other_effect() {

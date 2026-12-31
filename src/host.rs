@@ -22,6 +22,7 @@ pub struct Host {
     pub profile: Profile,
     pub high: bool,
     pub adaptive: bool,
+    film: bool,
     pub eq: Option<String>,
     library: PathBuf,
     runtime: PathBuf,
@@ -125,7 +126,7 @@ fn config(
 }
 
 impl Host {
-    pub fn acquire(profile: Profile, high: bool, adaptive: bool) -> Result<Self> {
+    pub fn acquire(profile: Profile, high: bool, adaptive: bool, film: bool) -> Result<Self> {
         let runtime = meter::runtime()?;
         fs::DirBuilder::new()
             .mode(0o700)
@@ -142,6 +143,7 @@ impl Host {
             profile,
             high,
             adaptive,
+            film,
             eq: None,
             library: library()?,
             runtime,
@@ -164,7 +166,7 @@ impl Host {
             && matches!(self.profile, Profile::AirOnly | Profile::EqAir);
         let meter = self
             .adaptive
-            .then(|| Meter::create(&self.runtime, route))
+            .then(|| Meter::create_for(&self.runtime, route, self.film))
             .transpose()?;
         let name = meter
             .as_ref()

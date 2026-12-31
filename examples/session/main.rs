@@ -267,7 +267,7 @@ fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
                     || (n["effective_profile"] == mode
                         && n["air_model_rate_hz"] == 48000
                         && n["filter_rate_hz"] == 192000
-                        && n["reported_delay_frames"] == 1280))
+                        && n["reported_delay_frames"] == if rig.film { 17664 } else { 1280 }))
                 && n["active_filter_channels"] == 2
                 && n["streams_into_filter"] == clients
                 && n["direct_streams"] == 0
@@ -574,7 +574,7 @@ fn main() -> Result<()> {
         let mode = opts.get(i + 2).ok_or("provide soak profile")?;
         return soak::run(&Rig::new()?, seconds, mode, has("--browser"));
     }
-    let multi = has("--multirate") || has("--adaptive");
+    let multi = has("--multirate") || has("--adaptive") || has("--film");
     if multi && !hifi_curve::Profile::AirOnly.available() {
         return Err(
             "Build the controller, library and session example with --features neural".into(),

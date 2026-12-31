@@ -13,6 +13,11 @@ probe=target/release/examples/session
 "$probe" --alsa --browser
 "$probe" --browser --matrix
 "$probe" --adaptive --browser --matrix
+"$probe" --film --controls
+"$probe" --film --policy-restart
+"$probe" --film --browser --matrix
+"$probe" --film --media
+"$probe" --film --demo
 "$probe" --browser --routes-only --stress
 ```
 
@@ -45,6 +50,12 @@ Two simultaneous ten-minute runs used separate virtual servers on the same Linux
 | Firefox and SDL | 48 kHz | 256 frames | Mixed playback through EQ, Air 2 held |
 
 Neither run emitted a WirePlumber assertion during playback or orderly removal. In a separate stress test the deliberate controller and worker kills could still produce policy warnings. The [timing CSV](results/adaptive/timing.csv) includes 24 direct, Air 2 and EQ + Air 2 measurements. See the [CPU runs](adaptive.md#real-time-budget) for callback cost.
+
+### Film timing
+
+The [Film transfer matrix](results/adaptive/film-timing.csv) compares graph taps in one buffer. With a 48 kHz graph and a 256-frame quantum, direct playback took 256 frames and Film took 4,592 frames (95.67 ms). PipeWire reported the 4,336-frame difference. At 192 kHz and a 1,024-frame quantum the taps measured 18,688 frames (97.33 ms). The reported difference was 17,664 frames. The paired 39 kHz pilots remained at 0.06 amplitude. A 48 kHz client on this virtual output still had only its original bandwidth plus any synthesized correction.
+
+For session tests, turn on Air, choose Film and play the cut demo. Check for confirmed delay, the selected renderer and a matching active badge during a suitable passage. Change the curve, cycle the rate preference, break a stereo link, retry and reload. Confirm Film survives. Simulate failure starting the next transient unit and check the previous Film settings are restored. Then turn Air off and back on. Regular Air 2 must return. Test Auto setup from direct playback as well.
 
 ## Interpretation
 

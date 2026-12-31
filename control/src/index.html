@@ -53,6 +53,8 @@ footer{justify-content:space-between}
 #activity span{display:block;height:100%;width:0;background:var(--mint)}
 #airMode button,.audition button{padding:8px 12px;font-size:14px}
 #airMode button[aria-pressed=true]{background:var(--mint);color:#102b22}
+#filmNote{flex-basis:100%;line-height:1.5}
+#filmNote.active{color:var(--mint)}
 .audition small{flex:1;min-width:160px}
 [hidden]{display:none!important}
 @media(max-width:700px){main{padding:18px 0}.metrics,.profiles{grid-template-columns:repeat(2,1fr)}section{padding:17px}.row,header{gap:9px}#chart text{font-size:20px}footer{display:block}.profiles{grid-template-columns:1fr}.profiles label{padding:10px}header small{font-size:12px}}
@@ -101,8 +103,10 @@ footer{justify-content:space-between}
 <button id="auto" disabled>Auto setup</button>
 <button id="classic" aria-pressed="false" hidden disabled>Classic</button>
 <button id="adaptive" aria-pressed="false" hidden disabled>Air 2</button>
+<button id="film" aria-pressed="false" aria-describedby="filmNote" hidden disabled>Film</button>
 <div id="airReadout"><small id="analysis">EQ + Air 2 + wired high rates</small>
 <div id="activity" hidden aria-hidden="true"><span></span></div></div>
+<small id="filmNote" hidden>Film trial · 90–94 ms of buffering in all filtered apps. Use Air 2 for games or if sound lags behind video.</small>
 </div>
 <div class="row audition">
 <small>Minifunk · ADnova · 48 kHz stereo<br><span id="listening">Each play starts at 0:00</span> · 4 passes</small>

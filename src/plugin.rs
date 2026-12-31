@@ -23,8 +23,7 @@ fn multirate() -> bool {
 
 fn film() -> bool {
     cfg!(feature = "neural")
-        && std::env::var(crate::FILM_ENV).as_deref() == Ok("1")
-        && std::env::var(crate::meter::ENV).is_ok()
+        && std::env::var(crate::meter::ENV).is_ok_and(|name| crate::meter::is_film(&name))
         && matches!(
             std::env::var(START_PROFILE).as_deref(),
             Ok("eq-air" | "air-only")

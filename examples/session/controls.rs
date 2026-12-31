@@ -30,6 +30,12 @@ fn cross_pair(rig: &Rig, inlet: bool) -> Result<()> {
 pub fn run(rig: &Rig) -> Result<()> {
     ensure(rig.adaptive, "use --adaptive --controls")?;
     let control = rig.bin.with_file_name("hifi-control");
+    let active_badge = if rig.film { "EQ+Film" } else { "EQ+A2" };
+    let selected = if rig.film {
+        "EQ + Air 2 Film"
+    } else {
+        "EQ + Air 2"
+    };
     let read = |command: &str| -> Result<Value> {
         let output = rig.cmd(&control).arg(command).output()?;
         ensure(
@@ -62,10 +68,18 @@ pub fn run(rig: &Rig) -> Result<()> {
         Ok(bar["text"] == "Idle"
             && bar["tooltip"]
                 .as_str()
-                .is_some_and(|s| s.contains("EQ + Air 2") && !s.contains("% active")))
+                .is_some_and(|s| s.contains(selected) && !s.contains("% active")))
     })?;
     let mut demo = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
-    expect("extending", "EQ+A2")?;
+    expect("extending", active_badge)?;
+    wait_for("renderer and confirmed delay", || {
+        let view = read("status")?;
+        let expected = if rig.film { 4336 } else { 240 };
+        Ok(view["film"] == rig.film
+            && view["playback"]["film"] == rig.film
+            && view["sink"]["reported_delay_frames"] == expected
+            && view["playback"]["delay_confirmed"] == true)
+    })?;
     wait_for("verified activity on the top bar", || {
         Ok(read("bar")?["tooltip"]
             .as_str()
@@ -117,7 +131,7 @@ pub fn run(rig: &Rig) -> Result<()> {
         expect("idle", "Idle")?;
     }
     let _demo = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
-    expect("extending", "EQ+A2")?;
+    expect("extending", active_badge)?;
     // Interrupt one side of the return on the isolated server.
     let ports = rig.output("pw-link", &["-o"])?;
     let port = ports
@@ -137,7 +151,7 @@ pub fn run(rig: &Rig) -> Result<()> {
     filter.stop()?;
     expect("direct", "Direct")?;
     let mut second = rig.run("eq-air", false)?;
-    expect("extending", "EQ+A2")?;
+    expect("extending", active_badge)?;
     // This time remove one input link from a confirmed stereo player.
     let sources = rig.output("pw-link", &["-o"])?;
     let source = sources
@@ -164,7 +178,7 @@ pub fn run(rig: &Rig) -> Result<()> {
     expect("direct", "Direct")?;
     for inlet in [false, true] {
         let mut crossed = rig.run("eq-air", false)?;
-        expect("extending", "EQ+A2")?;
+        expect("extending", active_badge)?;
         cross_pair(rig, inlet)?;
         let route = read("status")?;
         ensure(

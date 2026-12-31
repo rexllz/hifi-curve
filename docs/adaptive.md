@@ -184,7 +184,9 @@ After the [84 fits comparing context and width](../training/studies/README.md), 
 
 ### Centered context for a longer listening trial
 
-An [eight-run follow-up](../training/studies/context.md#outcome-on-the-40-new-recordings) passed the prespecified comparison on a new 40-recording panel. Its second network checks the proposed addition against four future windows. It reduced average 12–20 kHz magnitude error by another 0.429 percentage points across 555 qualifying cases, with a median paired difference of 0.00 points. Thirteen cases worsened by at least one point relative to regular Air 2. The roughly 90 ms total buffering budget makes it a candidate for deliberate listening. Ordinary playback keeps the low-delay model.
+An [eight-run follow-up](../training/studies/context.md#outcome-on-the-40-new-recordings) passed the prespecified comparison on a new 40-recording panel. Its second network checks the proposed addition against four future windows. It reduced average 12–20 kHz magnitude error by another 0.429 percentage points across 555 qualifying cases, with a median paired difference of 0.00 points. Thirteen cases worsened by at least one point relative to regular Air 2. Choose **Film** in the session controls, or run `hifi-curve run eq-air --film` in the foreground. Stop with Ctrl+C. Normal Air 2 remains the low-delay choice. The separate [Film implementation](../src/film.rs) shapes the proposed edit while the original stays in its own delay line. No microphone, GPU or runtime model downloads are needed.
+
+Film uses **90.33 ms** of DSP delay at 48 kHz, **93.67 ms** at 44.1 kHz and about **92 ms** on the higher supported clocks. This includes the first stage and any conversion filters in the correction path. A held model preserves this timing for seamless dry or EQ playback within the session. The delay also affects games and browser audio. Check sync with a talking face before settling on this trial. [Timing measurements](integration.md#film-timing) separate the filter from graph scheduling.
 
 ## Real-time budget
 
@@ -200,6 +202,8 @@ Three warm release runs on Linux x86-64 exercised active synthesis and EQ. The [
 | 192 kHz | 512 | 48.01 µs | 65.87 µs | 1.80% | 6.67 ms |
 
 The [private graph test](results/adaptive/timing.csv) measured 2.67 ms direct versus 7.67 ms with Adaptive at 48 kHz and 128 frames. At 192 kHz and 1,024 frames it measured 5.33 versus 12.00 ms. The same fixture checks browser and SDL playback, a 39 kHz pilot in the dry path, output changes, simulated Bluetooth and call exclusions. A 10 kHz low-pass demo exercises the detector while source and output both report 48 kHz.
+
+Three additional [Film runs](results/adaptive/film-cpu.csv) used the same probe, 388,539 timed blocks and no late blocks on this host. Run `cargo run --locked --release --features neural --example bench -- --film`. The first 48 kHz measurement averaged 31.89 μs of a 2,667 μs block budget, with p99 at 76.94 μs. Buffering for future evidence dominates Film's latency. Callback tests also exercise active synthesis, reset and route changes without heap operations at all six rates.
 
 ### Training throughput and playback latency
 

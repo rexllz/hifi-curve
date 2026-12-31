@@ -94,17 +94,22 @@ function chart(db,rate,preview) {
 function drawAir(s) {
   const p = s.playback, choose = s.air_on && !s.legacy;
   const report = p.verified && s.sink?.air_status;
-  $("classic").hidden = $("adaptive").hidden = !choose;
+  $("classic").hidden = $("adaptive").hidden = $("film").hidden = $("filmNote").hidden = !choose;
+  $("filmNote").classList.toggle("active",!!s.film);
   $("auto").hidden = choose;
   $("classic").setAttribute("aria-pressed",!s.adaptive);
-  $("adaptive").setAttribute("aria-pressed",s.adaptive);
-  $("airHelp").textContent = (s.preferred_adaptive?"Air 2":"Classic")+" · 48 kHz CPU";
+  $("adaptive").setAttribute("aria-pressed",s.adaptive && !s.film);
+  $("film").setAttribute("aria-pressed",!!s.film);
+  const model = s.film?"Air 2 Film":s.preferred_adaptive?"Air 2":"Classic";
+  $("airHelp").textContent = model+" · 48 kHz CPU";
   $("activity").hidden = !report;
   $("activity").firstChild.style.width = (report?.activity_percent || 0)+"%";
   $("analysis").textContent = p.analysis || (
     !choose ? "Auto setup selects EQ, Air 2 and a wired high-rate preference." :
     !s.adaptive ? "Classic uses the original high-band model." :
-    p.linked ? "Air 2 is holding the high frequencies unchanged." : "Air 2 is selected. Waiting for stereo playback.");
+    s.can_retry ? model+" is waiting for the filter. Use Retry session." :
+    p.linked ? model+" · Waiting for a verified reading." :
+    p.live ? model+" selected. Current output is direct." : model+" selected. Waiting for stereo playback.");
 }
 function draw(s) {
   const out=s.sink, p=s.playback;
@@ -190,6 +195,12 @@ async function request(action="status") {
       $("hint").textContent="Playback state unavailable.";
       $("analysis").textContent="No live reading";
       $("activity").hidden=true;
+      for(const id of ["classic","adaptive","film","filmNote","auto"]) $(id).hidden=true;
+      $("airHelp").textContent="No current settings";
+      $("rateHelp").textContent="No current settings";
+      $("mute").textContent="Mute";
+      $("legacy").hidden=true;
+      $("delay").title="";
       $("others").hidden=true;
       $("name").textContent="No current reading";
       $("caption").textContent="Last EQ preview";
@@ -212,6 +223,7 @@ $("limited").onclick=()=>request("demo-limited");
 $("stop").onclick=()=>request("demo-stop");
 $("auto").onclick=()=>request("auto");
 $("adaptive").onclick=()=>request("adaptive-on");
+$("film").onclick=()=>request("film-on");
 $("classic").onclick=()=>request("adaptive-off");
 $("legacy").onclick=$("off").onclick=()=>request("off");
 $("retry").onclick=()=>request("retry");

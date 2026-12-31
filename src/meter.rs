@@ -18,6 +18,9 @@ use tempfile::NamedTempFile;
 
 pub const ENV: &str = "HIFI_CURVE_AIR_METER";
 const PREFIX: &str = "air2-";
+// One renderer per private meter. An old worker rejects this prefix rather
+// than silently running the five-millisecond model under a long-delay label.
+const FILM_PREFIX: &str = "film-";
 const RANDOM: usize = 14;
 const REV: u32 = 54;
 const DATA: u64 = (1 << REV) - 1;
@@ -49,11 +52,17 @@ pub fn runtime() -> io::Result<PathBuf> {
         })
 }
 
-fn open(dir: &Path, name: &str, write: bool) -> io::Result<File> {
-    if !name
-        .strip_prefix(PREFIX)
+fn valid(name: &str, prefix: &str) -> bool {
+    name.strip_prefix(prefix)
         .is_some_and(|s| s.len() == RANDOM && s.bytes().all(|b| b.is_ascii_alphanumeric()))
-    {
+}
+
+pub fn is_film(name: &str) -> bool {
+    valid(name, FILM_PREFIX)
+}
+
+fn open(dir: &Path, name: &str, write: bool) -> io::Result<File> {
+    if !valid(name, PREFIX) && !is_film(name) {
         return Err(io::Error::other("invalid meter name"));
     }
     let file = OpenOptions::new()
@@ -105,8 +114,11 @@ impl Meter {
         unsafe { self.0.as_ref() }
     }
     pub fn create(dir: &Path, route: Route) -> io::Result<(NamedTempFile, Self)> {
+        Self::create_for(dir, route, false)
+    }
+    pub fn create_for(dir: &Path, route: Route, film: bool) -> io::Result<(NamedTempFile, Self)> {
         let file = tempfile::Builder::new()
-            .prefix(PREFIX)
+            .prefix(if film { FILM_PREFIX } else { PREFIX })
             .rand_bytes(RANDOM)
             .tempfile_in(dir)?;
         file.as_file().set_len(SIZE as u64)?;
@@ -171,6 +183,23 @@ impl Drop for Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn film_uses_a_distinct_strictly_validated_meter() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let (file, meter) = Meter::create_for(dir, Route::default(), true).unwrap();
+        let name = file.path().file_name().unwrap().to_str().unwrap();
+        assert!(is_film(name));
+        assert!(!valid(name, PREFIX));
+        assert!(!is_film("film-aaaaaaaaaaaaa/"));
+        assert!(!is_film(&format!("{name}x")));
+        assert!(!is_film(&format!("../{name}")));
+        assert_eq!(
+            Meter::snapshot(dir, name).unwrap(),
+            (meter.ticket().route(), None)
+        );
+    }
+
     #[test]
     fn two_way_snapshot_is_private_and_transient() {
         let tmp = tempfile::tempdir().unwrap();

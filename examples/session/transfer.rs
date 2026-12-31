@@ -145,7 +145,7 @@ fn measure(
         )?;
     }
     if profile != Profile::Bypass {
-        let expected = profile.plan(rate, multi).1;
+        let expected = profile.plan_for(rate, multi, rig.film).1;
         wait_for("reported delay and graph sampling rate", || {
             let outputs = rig.status()?;
             if play.0.try_wait()?.is_some() {
@@ -205,7 +205,11 @@ fn measure(
     let mut fx = Engine::for_graph(rate, profile, multi);
     #[cfg(feature = "neural")]
     if rig.adaptive {
-        fx = fx.with_adaptive(hifi_curve::adaptive::Network::bundled());
+        fx = if rig.film {
+            fx.with_film()
+        } else {
+            fx.with_adaptive(hifi_curve::adaptive::Network::bundled())
+        };
         fx.set_route(hifi_curve::live::Route {
             source_hz: Some(rate),
             device_hz: Some(rate),
@@ -296,7 +300,7 @@ pub fn tests(rig: &Rig, full: bool, multi: bool) -> Result<()> {
             wait_for("filter teardown", || {
                 Ok(rig.status()?.iter().all(|n| n["profile"].is_null()))
             })?;
-            let dsp = profile.plan(rate, multi).1 as i64;
+            let dsp = profile.plan_for(rate, multi, rig.film).1 as i64;
             let extra = lag - direct - dsp;
             ensure(
                 (0..=i64::from(q)).contains(&extra),

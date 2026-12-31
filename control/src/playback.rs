@@ -2,6 +2,28 @@
 //! Requested settings belong to the switches. Activity requires a live path.
 use serde_json::{Value, json};
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Renderer {
+    #[default]
+    Classic,
+    Adaptive,
+    Film,
+}
+
+impl Renderer {
+    pub fn from_status(node: &Value) -> Self {
+        match (node["adaptive"] == true, node["film"] == true) {
+            (true, true) => Self::Film,
+            (true, false) => Self::Adaptive,
+            _ => Self::Classic,
+        }
+    }
+
+    pub fn adaptive(self) -> bool {
+        self != Self::Classic
+    }
+}
+
 pub fn effects(mode: &str) -> (bool, bool) {
     (
         matches!(mode, "eq" | "eq-air" | "balanced" | "game" | "air"),
@@ -21,11 +43,15 @@ fn rate(value: &Value) -> Option<String> {
 // Describe the filter attached to this output even while idle. Keep it
 // separate from the actual path and from settings on a different device.
 fn selection(node: &Value) -> Option<String> {
-    let adaptive = node["adaptive"] == true;
+    let renderer = Renderer::from_status(node);
+    let adaptive = renderer.adaptive();
+    let film = renderer == Renderer::Film;
     let mode = match node["profile"].as_str()? {
         "eq" => "EQ",
+        "air-only" if film => "Air 2 Film",
         "air-only" if adaptive => "Air 2",
         "air-only" => "Classic",
+        "eq-air" if film => "EQ + Air 2 Film",
         "eq-air" if adaptive => "EQ + Air 2",
         "eq-air" => "EQ + Classic",
         "reference" | "balanced" | "game" | "air" => "Legacy",
@@ -55,8 +81,8 @@ pub fn selected<'a>(
     outputs: &'a [Value],
     id: Option<u64>,
     requested: Option<&'a str>,
-    adaptive: bool,
-) -> (&'a Value, &'a str, bool) {
+    renderer: Renderer,
+) -> (&'a Value, &'a str, Renderer) {
     let sink = outputs
         .iter()
         .find(|o| id.is_some() && o["id"].as_u64() == id)
@@ -64,12 +90,12 @@ pub fn selected<'a>(
     let profile = requested
         .or_else(|| sink["profile"].as_str())
         .unwrap_or("off");
-    let adaptive = if requested.is_some() {
-        adaptive
+    let renderer = if requested.is_some() {
+        renderer
     } else {
-        sink["adaptive"] == true
+        Renderer::from_status(sink)
     };
-    (sink, profile, adaptive)
+    (sink, profile, renderer)
 }
 
 pub fn describe(node: &Value) -> Value {
@@ -88,14 +114,23 @@ pub fn describe(node: &Value) -> Value {
     let hz = rate(&node["filter_rate_hz"]);
     let output = rate(&node["rate_hz"]);
     let report = &node["air_status"];
-    let adaptive = node["adaptive"] == true;
+    let renderer = Renderer::from_status(node);
+    let adaptive = renderer.adaptive();
+    let film = renderer == Renderer::Film;
     let known = linked && hz.is_some() && effective.is_some();
     let eq = known && effects(effective.unwrap()).0;
     let air = known && effects(effective.unwrap()).1;
     let model = node["air_model_rate_hz"] == 48000;
     let mixed = incoming > 1 || (incoming != 0 && direct != 0);
     let hold = node["air_hold"].as_str();
-    let verified = hold.is_none()
+    // Explicit contradictory timing is evidence of a different graph or
+    // an old worker. Never promote its readings to current activity.
+    let mismatch = node["reported_delay_frames"]
+        .as_u64()
+        .zip(node["algorithmic_delay_frames"].as_u64())
+        .is_some_and(|(reported, planned)| reported != planned);
+    let verified = !mismatch
+        && hold.is_none()
         && air
         && model
         && adaptive
@@ -129,6 +164,8 @@ pub fn describe(node: &Value) -> Value {
         "unsupported"
     } else if !air {
         if eq { "eq" } else { "bypass" }
+    } else if mismatch {
+        "timing"
     } else if !adaptive {
         "classic"
     } else if mixed {
@@ -147,6 +184,8 @@ pub fn describe(node: &Value) -> Value {
         "idle" => "Idle",
         "call" | "excluded" | "direct" => "Direct",
         _ if matches!(effective, Some("reference" | "balanced" | "game" | "air")) => "Legacy",
+        _ if adding && eq && film => "EQ + Film",
+        _ if adding && film => "Film",
         _ if adding && eq => "EQ + Air 2",
         _ if adding => "Air 2",
         _ if classic && eq => "EQ + Classic",
@@ -162,6 +201,7 @@ pub fn describe(node: &Value) -> Value {
         "incomplete" => "Check for missing or crossed stereo links.",
         "direct" => "Playback goes directly to this output.",
         "checking" => "Waiting for a verified playback reading.",
+        "timing" => "Reported and expected delays disagree. Check the installed filter.",
         "unsupported" => "Air is unavailable at this processing rate.",
         "eq" => "The equalizer is processing playback.",
         "bypass" => "The filter is passing audio through.",
@@ -173,6 +213,7 @@ pub fn describe(node: &Value) -> Value {
         "quiet" => "Quiet passage. No added treble.",
         "no-gap" => "No clear cutoff. No added treble.",
         "uncertain" => "Low confidence. No added treble.",
+        "extending" if adding && film => "Air 2 Film is adding high frequencies.",
         "extending" if adding => "Air 2 is adding high frequencies.",
         _ => "No verified Air 2 activity.",
     };
@@ -229,6 +270,7 @@ pub fn describe(node: &Value) -> Value {
     let badge = match (chain, live) {
         ("Checking", _) => "?",
         (_, false) => "Idle",
+        ("EQ + Film", _) => "EQ+Film",
         ("EQ + Air 2", _) => "EQ+A2",
         ("Air 2", _) => "A2",
         ("EQ + Classic", _) => "EQ+A1",
@@ -240,7 +282,7 @@ pub fn describe(node: &Value) -> Value {
         .then(|| super::presets::describe(node["autoeq"].as_str(), node["manual_eq"].as_str()).1);
     let eq_detail = eq_setting.as_ref().filter(|_| eq);
     let analysis = verified.then(|| analysis(report)).flatten();
-    json!({"state":state,"live":live,"linked":linked,"eq":eq,"eq_detail":eq_detail,"adding":adding,"verified":verified,
+    json!({"state":state,"film":film,"live":live,"linked":linked,"eq":eq,"eq_detail":eq_detail,"adding":adding,"verified":verified,
       "selection":selection(node),"eq_setting":eq_setting,"analysis":analysis,
       "chain":chain,"label":label,"detail":detail,"reason":explanation,"badge":badge,
       "source_rates":sources,"delay_ms":delay_ms,"delay_confirmed":delay_confirmed,"input_streams":incoming,
@@ -262,7 +304,14 @@ pub fn bar(play: &Value, other: usize) -> Value {
         tips.push(json!(["EQ setting", eq]));
     }
     if let Some(summary) = play["analysis"].as_str() {
-        tips.push(json!(["Air 2", summary]));
+        tips.push(json!([
+            if play["film"] == true {
+                "Air 2 Film"
+            } else {
+                "Air 2"
+            },
+            summary
+        ]));
     }
     if other > 0 {
         tips.push(json!(["Other active outputs", other.to_string()]));
@@ -291,16 +340,44 @@ mod tests {
         "air_status":{"tracked_streams":1,"mixed":false,"state":"extending","device_hz":192000,"source_hz":44100}})
     }
     #[test]
+    fn film_selection_and_actual_activity_remain_distinct() {
+        let mut n = fixture();
+        n["film"] = json!(true);
+        n["algorithmic_delay_frames"] = json!(4336);
+        let timing = describe(&n);
+        assert_eq!(timing["state"], "timing");
+        assert_eq!(timing["adding"], false);
+        assert_eq!(timing["selection"], "EQ + Air 2 Film");
+        n["reported_delay_frames"] = json!(4336);
+        let active = describe(&n);
+        assert_eq!(active["chain"], "EQ + Film");
+        assert_eq!(bar(&active, 0)["text"], "EQ+Film");
+        assert!(active["detail"].as_str().unwrap().ends_with("90.33 ms"));
+        n["air_hold"] = json!("communication");
+        let held = describe(&n);
+        assert_eq!(held["chain"], "EQ");
+        assert!(held["analysis"].is_null());
+        assert_eq!(held["delay_ms"], active["delay_ms"]);
+        assert_eq!(bar(&held, 0)["text"], "EQ");
+        n["profile"] = json!("air-only");
+        n["effective_profile"] = json!("air-only");
+        n["air_hold"] = Value::Null;
+        assert_eq!(bar(&describe(&n), 0)["text"], "Film");
+        n["streams_into_filter"] = json!(3);
+        assert_eq!(bar(&describe(&n), 0)["text"], "Dry");
+    }
+
+    #[test]
     fn no_activity_from_another_sink_or_an_old_reading() {
         let outputs = [
             fixture(),
             json!({"id":17,"running":true,"eligible":false,"call":true,"direct_streams":1,"rate_hz":16000}),
         ];
-        let (node, profile, adaptive) = selected(&outputs, Some(17), None, false);
-        assert_eq!((profile, adaptive), ("off", false));
+        let (node, profile, renderer) = selected(&outputs, Some(17), None, Renderer::Classic);
+        assert_eq!((profile, renderer), ("off", Renderer::Classic));
         assert_eq!(describe(node)["state"], "call");
         assert_eq!(describe(node)["adding"], false);
-        assert_eq!(selected(&outputs, None, None, false).1, "off");
+        assert_eq!(selected(&outputs, None, None, Renderer::Classic).1, "off");
         assert_eq!(describe(&Value::Null)["badge"], "?");
         let mut node = fixture();
         assert_eq!(bar(&describe(&node), 0)["text"], "EQ+A2");

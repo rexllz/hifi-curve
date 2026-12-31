@@ -596,11 +596,12 @@ impl Graph {
                 .and_then(|n| n.process_frames)
                 .or_else(|| outlet.and_then(|n| n.process_frames));
             let rate = filter_rate.or(output.current_rate);
+            let name = inlet.and_then(|n| n.meter.as_deref());
+            let film = name.is_some_and(meter::is_film);
             let plan = input
                 .zip(rate)
-                .map(|((_, mode, multi), rate)| mode.plan(rate, multi));
+                .map(|((_, mode, multi), rate)| mode.plan_for(rate, multi, film));
             let applied = input.and_then(|(id, ..)| self.nodes.get(&id)?.auto);
-            let name = inlet.and_then(|n| n.meter.as_deref());
             let live = name
                 .filter(|_| linked)
                 .and_then(|name| meter::Meter::snapshot(&meter::runtime().ok()?, name).ok())
@@ -617,6 +618,7 @@ impl Graph {
                 });
             outputs.push(json!({
                 "adaptive":name.is_some(),
+                "film":film,
                 "filter_linked":linked,
                 "air_hold":name.and_then(|_| route.hold().map(|s| s.name())),
                 "air_status":live,
@@ -1314,6 +1316,13 @@ mod tests {
             assert_eq!(out["effective_profile"], "eq-air");
             assert_eq!(out["air_model_rate_hz"], 48000);
             assert_eq!(out["algorithmic_delay_frames"], 1280);
+            assert_eq!(out["film"], false);
+            graph.nodes.get_mut(&2).unwrap().meter = Some("film-aaaaaaaaaaaaaa".into());
+            let status = graph.snapshot();
+            let film = &status["outputs"][0];
+            assert_eq!(film["film"], true);
+            assert_eq!(film["algorithmic_delay_frames"], 17664);
+            assert_eq!(film["air_status"], Value::Null);
         } else {
             assert_eq!(out["effective_profile"], "eq");
             assert_eq!(out["air_model_rate_hz"], Value::Null);

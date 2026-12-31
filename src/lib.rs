@@ -37,8 +37,6 @@ fn air_bridge(rate: u32) -> bool {
 pub const START_PROFILE: &str = "HIFI_CURVE_INITIAL_PROFILE";
 #[cfg(target_os = "linux")]
 pub const AIR_BRIDGE_ENV: &str = "HIFI_CURVE_AIR_BRIDGE";
-#[cfg(target_os = "linux")]
-pub const FILM_ENV: &str = "HIFI_CURVE_FILM";
 pub const EQ_ENV: &str = "HIFI_CURVE_EQ"; // Private controller-to-DSP startup weights.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
