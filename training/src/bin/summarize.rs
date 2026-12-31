@@ -31,6 +31,15 @@ fn number(s: &str) -> f64 {
 }
 
 fn read<'a>(data: &'a str, split: &str, tracks: &BTreeSet<String>) -> Vec<Case<'a>> {
+    parse(data, split, tracks, CASES)
+}
+
+fn parse<'a>(
+    data: &'a str,
+    split: &str,
+    tracks: &BTreeSet<String>,
+    conditions: &[&str],
+) -> Vec<Case<'a>> {
     let mut lines = data.lines();
     let header = lines.next().expect("missing report header");
     let shapes = header == CSV_HEADER.replace("edge_hz,active_pct", "gate,qualified_pct");
@@ -43,7 +52,20 @@ fn read<'a>(data: &'a str, split: &str, tracks: &BTreeSet<String>) -> Vec<Case<'
             assert_eq!(cols.len(), 18);
             assert_eq!(cols[0], split);
             if shapes {
-                assert!(matches!(cols[6], "open" | "soft" | "strong" | "strict"));
+                assert!(matches!(
+                    cols[6],
+                    "open"
+                        | "soft"
+                        | "strong"
+                        | "strict"
+                        | "local"
+                        | "light"
+                        | "medium"
+                        | "firm"
+                        | "medium-plus"
+                        | "firm-plus"
+                        | "strict-plus"
+                ));
                 assert_eq!(
                     *gate.get_or_insert(cols[6]),
                     cols[6],
@@ -51,7 +73,7 @@ fn read<'a>(data: &'a str, split: &str, tracks: &BTreeSet<String>) -> Vec<Case<'
                 );
             }
             let (id, condition) = (cols[1], cols[2]);
-            assert!(tracks.contains(id) && CASES.contains(&condition));
+            assert!(tracks.contains(id) && conditions.contains(&condition));
             assert!(keys.insert((id, condition)), "duplicate {id} {condition}");
             Case {
                 id,
@@ -67,7 +89,11 @@ fn read<'a>(data: &'a str, split: &str, tracks: &BTreeSet<String>) -> Vec<Case<'
         })
         .collect();
     assert!(!tracks.is_empty());
-    assert_eq!(rows.len(), tracks.len() * CASES.len(), "incomplete panel");
+    assert_eq!(
+        rows.len(),
+        tracks.len() * conditions.len(),
+        "incomplete panel"
+    );
     rows
 }
 
@@ -206,6 +232,101 @@ fn compare(rows: &[Case], first: &Scores) {
     }
 }
 
+// A second, deliberately harder panel is evaluated separately from the
+// original sixteen rows per track. Never pool the six extra tests into
+// headline results or let a reordered file unpair the two models.
+const CUTS: &[&str] = &[
+    "test81", "test975", "test112", "test126", "test140", "test158",
+];
+
+fn paired_cuts(ids: &BTreeSet<String>, first: &str, second: &str) {
+    let conditions = [CASES, CUTS].concat();
+    let before = parse(first, "audit", ids, &conditions);
+    let after = parse(second, "audit", ids, &conditions);
+    assert_eq!(
+        dry_scores(&before),
+        dry_scores(&after),
+        "dry data differs between files"
+    );
+    let index = before
+        .iter()
+        .map(|r| ((r.id, r.condition), r))
+        .collect::<BTreeMap<_, _>>();
+    println!(
+        "recordings,group,band_khz,eligible,examples,old_gain_pp,new_gain_pp,paired_mean_pp,lo_pp,hi_pp,paired_median_pp,better,small,worse,old_losses,new_losses,old_worst_pp,new_worst_pp,old_overs,new_overs,old_clean_over_60,new_clean_over_60,old_clean_db,new_clean_db,old_weak_db,new_weak_db"
+    );
+    let clean = |rows: &[Case]| {
+        let edits = rows
+            .iter()
+            .filter(|r| r.condition == "clean")
+            .map(|r| r.delta_db);
+        (
+            edits.clone().filter(|&x| x > -60.).count(),
+            edits.reduce(f64::max).unwrap(),
+        )
+    };
+    let (oc, od) = clean(&before);
+    let (nc, nd) = clean(&after);
+    for group in ["ordinary", "cuts"] {
+        let member = |r: &&Case| CUTS.contains(&r.condition) == (group == "cuts");
+        let controls = |rows: &[Case]| {
+            let here = rows.iter().filter(member);
+            let overs = here.clone().map(|r| r.overflows).sum::<usize>();
+            let weak = here
+                .filter(|r| r.condition != "clean" && r.ref12 < TREBLE_DB)
+                .map(|r| r.delta_db)
+                .reduce(f64::max)
+                .map_or_else(String::new, |x| format!("{x:.4}"));
+            (overs, weak)
+        };
+        let (oo, ow) = controls(&before);
+        let (no, nw) = controls(&after);
+        for b in [1, 0] {
+            let mut scores = Vec::new();
+            let mut by_id = BTreeMap::<&str, Vec<f64>>::new();
+            for r in after
+                .iter()
+                .filter(member)
+                .filter(|r| r.condition != "clean" && r.ref12 >= TREBLE_DB)
+            {
+                let a = index[&(r.id, r.condition)];
+                let (old, new) = (r.dry[b] - a.wet[b], r.dry[b] - r.wet[b]);
+                scores.push((old, new));
+                by_id.entry(r.id).or_default().push(new - old);
+            }
+            let n = scores.len();
+            assert_ne!(n, 0, "no qualifying cases");
+            let mean = |x: &Vec<f64>| x.iter().sum::<f64>() / x.len() as f64;
+            let means: Vec<_> = by_id.values().map(mean).collect();
+            let (lo, hi) = interval(&means);
+            let gains = by_id.into_values().flatten().collect::<Vec<_>>();
+            let win = gains.iter().filter(|&&x| x >= 1.).count();
+            let loss = gains.iter().filter(|&&x| x <= -1.).count();
+            let stats = |side: fn(&(f64, f64)) -> f64| {
+                let v = scores.iter().map(side);
+                (
+                    v.clone().sum::<f64>() / n as f64,
+                    v.clone().filter(|&x| x <= -1.).count(),
+                    v.reduce(f64::min).unwrap(),
+                )
+            };
+            let (a, al, aw) = stats(|x| x.0);
+            let (z, zl, zw) = stats(|x| x.1);
+            let k = 8 + 4 * b;
+            let (tracks, eligible, paired, mid, small) = (
+                ids.len(),
+                means.len(),
+                mean(&means),
+                median(gains),
+                n - win - loss,
+            );
+            println!(
+                "{tracks},{group},{k},{eligible},{n},{a:.6},{z:.6},{paired:.6},{lo:.6},{hi:.6},{mid:.6},{win},{small},{loss},{al},{zl},{aw:.5},{zw:.5},{oo},{no},{oc},{nc},{od:.4},{nd:.4},{ow},{nw}"
+            );
+        }
+    }
+}
+
 fn main() {
     let args: Vec<_> = env::args().collect();
     assert!(
@@ -218,6 +339,17 @@ fn main() {
         .filter(|t| t.split == *split)
         .map(|t| t.id)
         .collect::<BTreeSet<_>>();
+    if args[3] == "--paired-cuts" {
+        assert!(
+            split == "audit" && args.len() == 6,
+            "summarize MANIFEST audit --paired-cuts OLD.csv NEW.csv"
+        );
+        return paired_cuts(
+            &ids,
+            &fs::read_to_string(&args[4]).unwrap(),
+            &fs::read_to_string(&args[5]).unwrap(),
+        );
+    }
     let mut expected = None;
     let mut first = None;
     let detailed = args[3] == "--cases";
@@ -306,8 +438,32 @@ mod tests {
         }
         let ids = BTreeSet::from(["124".to_owned()]);
         assert_eq!(read(&report, "audit", &ids).len(), CASES.len());
+        let light = report.replace(",strong,", ",light,");
+        assert_eq!(read(&light, "audit", &ids).len(), CASES.len());
+        let unknown = report.replace(",strong,", ",mystery,");
+        assert!(std::panic::catch_unwind(|| read(&unknown, "audit", &ids)).is_err());
         let mixed = report.replacen(",strong,", ",soft,", 1);
         assert!(std::panic::catch_unwind(|| read(&mixed, "audit", &ids)).is_err());
+    }
+    #[test]
+    fn extra_filter_group_is_strict_and_paired_by_id() {
+        let ids = BTreeSet::from(["124".to_owned()]);
+        let mut rows = [CASES, CUTS]
+            .concat()
+            .iter()
+            .map(|case| format!("audit,124,{case},900000,0,1,0,0,-240,0,0,-240,-20,9,7,-32,4,3"))
+            .collect::<Vec<_>>();
+        let make = |rows: &[String]| format!("{CSV_HEADER}\n{}", rows.join("\n"));
+        let a = make(&rows);
+        rows.reverse();
+        paired_cuts(&ids, &a, &make(&rows));
+        let mismatch = a.replacen("900000", "900001", 1);
+        let duplicate = a.replace("test112", "test81");
+        let short = make(&rows[1..]);
+        for bad in [mismatch, duplicate, short] {
+            assert!(std::panic::catch_unwind(|| paired_cuts(&ids, &a, &bad)).is_err());
+        }
+        assert!(std::panic::catch_unwind(|| read(&a, "audit", &ids)).is_err());
     }
     #[test]
     fn resampling_keeps_recordings_together() {
