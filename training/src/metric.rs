@@ -1,10 +1,34 @@
 //! Spectral magnitude error and edit measurements used by the offline evaluators.
 use crate::RATE;
-use hifi_curve::Stereo;
+use hifi_curve::{Stereo, adaptive::Network, live::Route, neural::Stream};
 use realfft::RealFftPlanner;
 use std::f64::consts::TAU;
 
 const LEN: usize = 2048;
+
+// Preserve the model's state at every window boundary. Use the streaming
+// endpoint, including its initial warm-up and one zero-padded drain.
+pub fn render(input: &[Stereo], film: bool) -> Vec<Stereo> {
+    let mut stream = if film {
+        Stream::film(None)
+    } else {
+        Stream::adaptive(Network::bundled())
+    };
+    let delay = stream.latency();
+    stream.set_route(Route {
+        streams: 1,
+        device_hz: Some(RATE as u32),
+        source_hz: Some(RATE as u32),
+        ..Route::default()
+    });
+    input
+        .iter()
+        .copied()
+        .chain(std::iter::repeat_n([0.; 2], delay))
+        .map(|x| stream.push(x))
+        .skip(delay)
+        .collect()
+}
 
 fn db(part: f64, total: f64) -> f64 {
     10. * (part / total.max(1e-20)).max(1e-24).log10()

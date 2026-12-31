@@ -199,6 +199,10 @@ In a [separate study with 16 fits](../training/studies/fullband.md#external-resu
 
 A [broader check](../training/studies/fullband.md#rechecking-the-earlier-panels) found eight losses of at least one percentage point and a change to an unencoded control above the study limit. This checkpoint remains offline.
 
+### A check against listening data
+
+The [ODAQ analysis](../training/studies/odaq.md) compares the metrics with existing human scores for 17 groups of audio samples. On five processing conditions per group the mean within-group rank correlation was 0.377 for negative 12–20 kHz error, 0.482 for 8–20 kHz and 0.641 for a broader log-band measure. The relative order changes on the music subset. Neither Air 2 nor Film was in the original listening test. On the same inputs the renderers both reduced average error for the deliberately low-pass anchors. On the other 85 conditions both increased mean error in the high bands, especially on a jazz track cut at 12 kHz. Prefer a level-matched listening comparison for deciding whether to keep either effect.
+
 ## Real-time budget
 
 Three warm release runs on Linux x86-64 exercised active synthesis and EQ. The [first run](results/adaptive/cpu.csv) covers 129,513 blocks across six supported clocks. The table uses this first run. No block in the [combined 388,539 measurements](results/adaptive/cpu-repeat.csv) exceeded its duration. The slowest block across the three runs took 259.21 µs. Wall-clock compute time here excludes the audio server, drivers and device queues.

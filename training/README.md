@@ -6,6 +6,8 @@ The [longer context study](studies/README.md), [two-stage experiment](studies/ca
 
 The [continuous movie check](studies/soundtracks.md) evaluates two short films and a trailer with both fixed renderers. It does not train on them.
 
+The [ODAQ study](studies/odaq.md) asks how well the frequency metrics follow existing listening scores on other audio. The desktop outputs have no human ratings. Recompute the statistics from the [paired table](../docs/results/adaptive/odaq.csv) without downloading any recordings.
+
 The [full-band experiment](studies/fullband.md) tests a different task on audio that still has treble after compression. Its offline checkpoint is separate from the three desktop choices.
 
 ## Inspect the results without downloading audio

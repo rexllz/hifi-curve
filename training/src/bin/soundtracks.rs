@@ -1,7 +1,10 @@
 //! Evaluate two fixed renderers on complete, independently sourced film mixes.
 //! All inputs are local. See training/studies/soundtracks.md for provenance.
-use air_training::{CSV_HEADER, RATE, SECONDS, alignment, metric::measure};
-use hifi_curve::{Stereo, adaptive::Network, live::Route, neural::Stream};
+use air_training::{
+    CSV_HEADER, RATE, SECONDS, alignment,
+    metric::{measure, render},
+};
+use hifi_curve::Stereo;
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use std::{env, fs, ops::Range, path::Path, process::Command};
@@ -99,30 +102,6 @@ fn decode(file: &Path, frames: usize) -> Vec<Stereo> {
         .collect();
     assert!(x.as_flattened().iter().all(|s| s.is_finite()));
     x
-}
-
-// Preserve the model's state at every window boundary. Use the streaming
-// endpoint, including its initial warm-up and one zero-padded drain.
-fn render(input: &[Stereo], film: bool) -> Vec<Stereo> {
-    let mut stream = if film {
-        Stream::film(None)
-    } else {
-        Stream::adaptive(Network::bundled())
-    };
-    let delay = stream.latency();
-    stream.set_route(Route {
-        streams: 1,
-        device_hz: Some(RATE as u32),
-        source_hz: Some(RATE as u32),
-        ..Route::default()
-    });
-    input
-        .iter()
-        .copied()
-        .chain(std::iter::repeat_n([0.; 2], delay))
-        .map(|x| stream.push(x))
-        .skip(delay)
-        .collect()
 }
 
 // Use non-overlapping windows. Merge sub-second tails into the last one.
