@@ -127,6 +127,13 @@ sound:["No output. Check browser audio permissions and the playback device.","�
 large:["Choose a file up to 96 MiB. For longer recordings, cut a short excerpt first.","请选择不超过 96 MiB 的文件。较长的录音可以先截取一小段。"],
 trial:["Trial","第"],result:["Correct answers","答对"],same:["The rendered versions are identical. Try a different comparison.","两段输出完全相同，换个对比条件试试。"]
 };
+const study="@@STUDY@@";
+if(study){
+  words.heading=["Listening lab","长延时试听室"];
+  words.sub=["The experimental model reads 60 ms ahead. Both clips start on the same beat.","实验模型多看 60 毫秒。已对齐两段音频的起点，每次点击都从头播放。"];
+  words.instruction=["Compare live Air 2 (5 ms) and an offline research model (65 ms). Both process the same input. The longer wait may bring little audible change. This model is absent from desktop playback.","A 是桌面版 Air 2（5 毫秒），B 是实验模型（65 毫秒）。两边输入相同，多等这段时间，听感差异也可能很小。实验模型仅在本页试听。"];
+  words.labActive=["65 ms activity","实验版工作占比"];
+}
 const t=key=>words[key][zh?1:0];
 document.documentElement.lang=zh?"zh-Hans":"en";document.title=t("heading")+" · Hi-Fi Curve";
 document.querySelectorAll("[data-t]").forEach(el=>el.textContent=t(el.dataset.t));
@@ -137,6 +144,15 @@ const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const engine=WebAssembly.instantiate(bytes("@@WASM@@"),{}).then(r=>r.instance.exports);
 const framesPerSecond=48000;
 const menu=[[0,1],[0,2],[2,3],[0,3],[4,1]],labels=[t("dry"),"Air 2","EQ","EQ + Air 2",t("classic")];
+let researchEngine;
+if(study){
+  menu.push([1,5],[0,5]);
+  labels.push(zh?"实验 · 65 ms":"Lab · 65 ms");
+  for(const title of [zh?"Air 2 → 实验 65 ms":"Air 2 → Lab 65 ms", zh?"原声 → 实验 65 ms":"Direct → Lab 65 ms"]){
+    by("pair").add(new Option(title));
+  }
+  by("pair").selectedIndex=5;
+}
 const menuPair=()=>menu[by("pair").selectedIndex];
 const fmt=s=>Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0")+"."+Math.floor(s*10%10);
 const display=(ids,hide)=>ids.forEach(id=>by(id).hidden=hide);
@@ -212,7 +228,9 @@ function levels(){
 }
 async function prepare(ticket){
   try{
+    const [a,b]=menuPair();
     const module=await engine;
+    const lab=b===5?await (researchEngine??=WebAssembly.instantiate(bytes(study),{}).then(r=>r.instance.exports)):null;
     if(ticket!==session||!source)return;
     const from=Math.round(+by("cut").value*framesPerSecond);
     const n=Math.min(framesPerSecond*20,source.length-from);
@@ -225,8 +243,14 @@ async function prepare(ticket){
       if(!Number.isFinite(l)||!Number.isFinite(r)||Math.abs(l)>16||Math.abs(r)>16)throw Error("clip");
       dst[2*i]=l;dst[2*i+1]=r;
     }
-    const limited=by("damage").value==="1",route=by("route").selectedIndex,[a,b]=menuPair();
-    const A=render(module,a,limited,route,n),B=render(module,b,limited,route,n);
+    if(lab){
+      const other=lab.reserve_input(n);
+      if(!other)throw Error("clip");
+      new Float32Array(lab.memory.buffer,other,2*n).set(dst);
+    }
+    const limited=by("damage").value==="1",route=by("route").selectedIndex;
+    const A=render(module,a,limited,route,n),B=render(lab||module,lab?1:b,limited,route,n);
+    if(lab&&B.stats[3]!==3120)throw Error("engine");
     const original=limited||a!==0?render(module,0,false,route,n):A;
     stems={A,B,original};levels();
     by("nameA").textContent=limited&&a===0?t("cut"):labels[a];by("nameB").textContent=labels[b];
@@ -235,7 +259,7 @@ async function prepare(ticket){
     by("pos").textContent=fmt(0);makeWave(original.buf);
     const activity=B.stats[2];
     by("duty").textContent=activity<0?"5 "+(zh?"段":"bands"):(activity>0&&activity<.1?"<0.1":activity.toFixed(1))+"%";
-    by("dutyLabel").textContent=t(activity<0?"flat":"active");
+    by("dutyLabel").textContent=t(activity<0?"flat":lab?"labActive":"active");
     by("action").textContent=t(activity<0?"curve":route>1?"wait":!activity?"nogap":route?"wireless":"addition");
     by("meter").replaceChildren(...[A,B].map((clip,i)=>{
       const [l,p]=clip.stats,span=document.createElement("span");

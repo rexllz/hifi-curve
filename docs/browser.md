@@ -22,6 +22,16 @@ The 12-trial ABX exercise requires two different renders and measurable loudness
 
 For one fixed, completed 12-trial test with independent fair guesses, 10 or more correct has probability 79/4096. Repeated attempts, practice, selective reporting and early stopping change that interpretation. Discrimination and preference answer different questions.
 
+## Compare the longer model
+
+[Open the 65 ms listening lab](https://rexllz.github.io/hifi-curve/listening-lab.html?lang=en) · [长延时试听室](https://rexllz.github.io/hifi-curve/listening-lab.html?lang=zh)
+
+The [downloadable lab](https://raw.githubusercontent.com/rexllz/hifi-curve/gh-pages/listening-lab.html) contains both compiled engines. Its initial comparison is desktop Air 2 versus a wider offline model with 60 ms of additional context. Both see the very same stereo clip. A uses the 5 ms estimator and B uses the 65 ms estimator. The lab compensates the two delays, including the end of the clip. It can also compare the input directly with the experiment. Try an intact passage as well as a filtered one. The percentage readout belongs to B. Switching the simulated route to two simultaneous players or an unknown format should give identical samples.
+
+The two model sizes, features and weights differ as well as the delay. This is a comparison of two complete systems. It cannot isolate the benefit of buffering or predict a movie player's lip sync. The desktop installer omits the 65 ms experiment. See the [study design](../training/studies/README.md).
+
+![Matched comparison of Air 2 and the 65 ms research model](listening-lab.png)
+
 ## Reproduce
 
 ```sh
@@ -30,6 +40,27 @@ CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--remap-path-prefix=$HOME=/builde
   cargo build --release --locked --lib --features neural --target wasm32-unknown-unknown
 cargo run --locked --example listen -- target/wasm32-unknown-unknown/release/hifi_curve.wasm listening-room.html
 cargo test --locked --all-features --lib preview::
+```
+
+The following optional steps add the second model. Start in the root of a full checkout after building the ordinary module above. The [study patch](../training/studies/temporal.patch) changes feature definitions. The [listening patch](../training/studies/listen.patch) supplies the experimental weights only to the 48 kHz preview engine. Use a separate source and build tree.
+
+```sh
+root=$PWD
+lab=$(mktemp -d /var/tmp/listen.XXXXXXXX)
+git archive cdec1e5 | tar -xf - -C "$lab"
+(
+  cd "$lab"
+  git apply "$root/training/studies/temporal.patch"
+  git apply "$root/training/studies/listen.patch"
+  cp "$root/training/studies/horizon.f32le" .
+  export AIR_STUDY=horizon
+  export CARGO_TARGET_DIR="$lab/target"
+  export CARGO_TARGET_WASM32_UNKNOWN_UNKNOWN_RUSTFLAGS="--remap-path-prefix=$HOME=/builder --remap-path-prefix=$lab=/lab"
+  cargo test --locked --all-features --lib preview::
+  cargo build --release --locked --lib --features neural --target wasm32-unknown-unknown
+)
+cargo run --locked --example listen -- target/wasm32-unknown-unknown/release/hifi_curve.wasm \
+  listening-lab.html "$lab/target/wasm32-unknown-unknown/release/hifi_curve.wasm"
 ```
 
 Inspect the compiled module for local paths and remap additional build roots before distribution. Check desktop and phone widths. Verify a short mono file, a stereo clip exceeding 20 seconds, invalid media followed by demo reload, rapid replay, silence, ABX cancellation and a completed run. Check the direct and EQ fallback cases with the simulated route menu.
