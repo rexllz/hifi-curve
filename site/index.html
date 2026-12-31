@@ -7,8 +7,8 @@
 <meta name="theme-color" content="#091114">
 <meta name="referrer" content="no-referrer">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; img-src 'self' data:; base-uri 'none'; form-action 'none'">
-<meta name="description" content="One local Linux dashboard to tune sound across every app with zero-delay live EQ, plus optional Air / Air+ / Film treble restoration that helps most on low-bitrate MP3 and AAC.">
-<title>Otofex · One dashboard for everything your computer plays</title>
+<meta name="description" content="Tune games, music and video with one equalizer for Linux. Listen to matched examples of Otofex EQ and Air+ in your browser before you install.">
+<title>Otofex · One EQ for your Linux desktop</title>
 <link rel="icon" href="logo.svg">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -24,20 +24,20 @@
         <circle cx="31.5" cy="12" r="1.8" fill="#f8ca82"/>
       </svg>
       <span>Otofex</span>
-      <small class="tag">0.4.0</small>
+      <small class="tag">0.4.1</small>
     </a>
     <nav id="sections">
-      <a href="#why" data-zh="优势与对比">Why Otofex</a>
+      <a href="#why" data-zh="怎么开始">Where to start</a>
       <a href="#tone" data-zh="选音色">Tone</a>
-      <a href="#route" data-zh="智能避让">In Real Life</a>
-      <a href="#results" data-zh="实测数据">Proof</a>
+      <a href="#route" data-zh="播放路径">Playback</a>
+      <a href="#results" data-zh="实测数据">Measurements</a>
       <a href="#start" data-zh="三步安装">Get Started</a>
       <a href="#help" data-zh="常见问题">FAQ</a>
     </nav>
     <div class="actions">
       <button id="menu" class="minor" aria-expanded="false" aria-controls="sections" type="button" data-zh="目录">Menu</button>
       <button id="lang" class="minor" type="button">中文</button>
-      <a class="minor repo" href="https://github.com/rexllz/hifi-curve">GitHub ↗</a>
+      <a class="minor repo" href="https://github.com/rexllz/otofex">GitHub ↗</a>
     </div>
   </div>
 </header>
@@ -48,17 +48,17 @@
   <section class="hero" id="listen">
     <div class="intro">
       <div class="kicker"><i></i> <span data-zh="OTOFEX · 免费开源 · LINUX 桌面调音面板">OTOFEX · FREE &amp; OPEN SOURCE · LINUX AUDIO</span></div>
-      <h1><span data-zh="一个面板，">One dashboard,</span><br><em data-zh="调好整台电脑的声音。">zero-delay desktop sound.</em></h1>
-      <p class="lead" data-zh="浏览器、游戏、电影和音乐软件共用一套本地调音面板：EQ 零延迟热切音色并自动匹配常见耳机；可选 Air / Air+ / Film 三档补高频，对低码率 MP3 与部分 AAC 音源效果最明显。安装后默认保持直连，按需开启，随时一键关闭。">Tune games, browsers, movies and music from one local dashboard while keeping your usual headphones selected. Live EQ switches presets in 20 ms with zero added delay. Optional Air, Air+ and Film modes restore missing treble — helping most on low-bitrate MP3 and some AAC. Fresh installs stay off until you enable them.</p>
+      <h1><span data-zh="一个面板，">One EQ for</span><br><em data-zh="调好桌面的声音。">your Linux desktop.</em></h1>
+      <p class="lead" data-zh="浏览器、游戏和播放器共用一套均衡器。试试更饱满的低音、更清楚的对白，或用 Air+ 给压缩过的录音补一点高频。先听五秒，再决定要不要装。">Tune your browser, games and music player together. Try warmer bass, clearer dialogue or a little extra treble with Air+. Hear five seconds before you install.</p>
       <div class="actions">
         <a class="primary" href="#start" data-zh="免费获取 Otofex ↓">Get Otofex free ↓</a>
-        <a class="secondary" data-page="listening-room" href="https://rexllz.github.io/hifi-curve/listening-room.html?lang=en" data-zh="用自己的歌盲听对比 ↗">Try your own song ↗</a>
+        <a class="secondary" data-page="listening-room" href="https://rexllz.github.io/otofex/listening-room.html?lang=en" data-zh="用自己的歌盲听对比 ↗">Try your own song ↗</a>
       </div>
       <ul class="trust" aria-label="Key highlights" data-label-zh="核心特性">
-        <li data-zh="零延迟热切 EQ">0 ms live EQ</li>
-        <li data-zh="低码率补高频可选">Optional Air / Air+ / Film</li>
-        <li data-zh="纯本地 CPU · 零云端">100% local · Zero cloud</li>
-        <li data-zh="安装默认关闭 · 一键直连">Off by default · 1-click off</li>
+        <li data-zh="EQ 不增加缓冲">EQ adds no buffering</li>
+        <li data-zh="三档可选增强">Air · Air+ · Film</li>
+        <li data-zh="本地 CPU 处理">Runs on your CPU</li>
+        <li data-zh="默认关闭">Off by default</li>
       </ul>
     </div>
 
@@ -108,7 +108,7 @@
         <span role="status" id="playing" data-zh="每次点击都从头播放">Each click starts at zero</span>
         <label><span data-zh="音量">Level</span> <input type="range" min="0" max="100" step="1" value="35" id="level"> <output for="level">35%</output></label>
       </div>
-      <p class="caption" id="listenNote" data-zh="对比 A 和 B 的鼓镲尾音，再听 C 对照。响度已严格对齐。注意切到 Opus 96 kb/s 时 Air+ 会保持 0% 原样通过——它只在低码率高频被截掉时出手。">Compare cymbal tails in A and B, then try C. Loudness is matched. Notice that on Opus 96 kb/s Air+ stays at 0% (unchanged) — it acts mainly when low-bitrate compression cuts off upper treble.</p>
+      <p class="caption" id="listenNote" data-zh="先听 A 和 B 的镲片尾音，再听原声 C。三段响度已匹配。每次点击都会从头播放。想听 Air+ 不改动的例子，把音源换成 Opus。">Compare the cymbal tails in A and B, then try C. Loudness is matched. Each tap restarts the clip. Choose Opus for a clip that Air+ leaves unchanged.</p>
     </article>
     <p class="fallback" hidden data-zh="当前打开的是网页源码模板。请使用打包生成的 GitHub Pages 页面体验音频与交互功能。">This is the source template. Open the published GitHub page for the embedded audio and interactive demos.</p>
   </section>
@@ -116,29 +116,29 @@
   <section class="chapter" id="why">
     <div class="sectionhead">
       <div>
-        <span class="over" data-zh="01 / 核心优势与对比">01 / WHY OTOFEX</span>
-        <h2 data-zh="先做好零延迟全机调音，再按需为低码率补高频。">Effortless system-wide EQ first. Honest treble recovery second.</h2>
+        <span class="over" data-zh="01 / 怎么开始">01 / WHERE TO START</span>
+        <h2 data-zh="想让声音更顺耳，从 EQ 开始。">Start with the sound you want.</h2>
       </div>
-      <p data-zh="不用给每个播放器单独调音，也不用面对满屏晦涩的参数图。Otofex 把最常用的桌面音频需求收进一个轻量本地面板：EQ 负责顺耳音色，Air / Air+ / Film 按需服务低码率音源，不需要时随时保持安静。">Skip per-app equalizers and tangled audio graphs. Otofex puts everyday desktop sound in one clear local panel: zero-delay EQ for every app, plus optional Air modes where low-bitrate tracks actually need help.</p>
+      <p data-zh="保留你平常的耳机，先听一个熟悉的片段。只调音色就开 EQ。如果压缩让高音听起来发闷，再试试 Air+。">Keep your usual headphones selected and play a familiar passage. Try EQ for tone and Air+ if compressed audio sounds dull.</p>
     </div>
 
     <div class="pillars">
       <article class="card benefit">
         <div class="iconBox" aria-hidden="true">01</div>
-        <h3 data-zh="全机共享 · 零延迟 20 ms 热切 EQ">One EQ for every app · 0 ms delay</h3>
-        <p data-zh="浏览器、游戏、电影和音乐软件共用一套调音，系统里依然选中你平常的耳机。内置本地 AutoEq 耳机库与 9 套预设，边播边切在 20 毫秒内平滑过渡，不卡顿、不重连。">Games, browsers, movies and music share one dashboard while keeping your usual headphones selected. Built-in AutoEq matching and 9 presets crossfade smoothly in 20 ms with zero added delay.</p>
+        <h3 data-zh="一套 EQ，多个应用共用">One EQ across apps</h3>
+        <p data-zh="在九种音色间切换，或手动调整五个频段。开启实时 EQ 后，预设在 20 毫秒内平滑过渡，播放无需额外缓冲。">Choose from nine starting points or adjust five bands. Live EQ blends presets over 20 ms without adding a playback buffer.</p>
       </article>
 
       <article class="card benefit">
         <div class="iconBox" aria-hidden="true">02</div>
-        <h3 data-zh="可选 Air / Air+ / Film：低码率最明显">Optional Air / Air+ / Film</h3>
-        <p data-zh="一键三选、再点即关。Air 与 Air+ 仅 5 ms 延迟，对低码率 MP3 与部分 AAC 补高频最明显；遇到本来就清晰的 Opus 或高码率 AAC 会自动克制或跳过。Film（90 ms）供专辑/电影进阶试听。">Pick Air (Classic, 5 ms), Air+ (Air 2, 5 ms) or optional Film (90 ms) in one click — press again to turn off. Helps most on low-bitrate MP3 and some AAC while leaving clean streams mostly untouched.</p>
+        <h3 data-zh="听听补高频的区别">Try a little more treble</h3>
+        <p data-zh="点选 Air、Air+ 或 Film，再点一次关闭。48 kHz 下，Air 和 Air+ 额外缓冲 5 毫秒，Film 约 90 毫秒。听到齿音发尖时，保留 EQ 就好。">Select Air, Air+ or Film. Tap again to clear it. At 48 kHz, Air and Air+ add 5 ms of buffering and Film adds about 90 ms. If voices sound sharp, keep EQ alone.</p>
       </article>
 
       <article class="card benefit">
         <div class="iconBox" aria-hidden="true">03</div>
-        <h3 data-zh="懂避让、纯本地、安装默认关闭">Private, restrained &amp; off by default</h3>
-        <p data-zh="装完默认不开启任何处理也不加开机自启。纯 CPU 本地运算、无显卡要求、零云端上传、不碰麦克风；语音通话、蓝牙免提、环绕声或多软件混播时自动暂停补高频并如实显示状态。">Fresh installs start off with login startup disabled. Runs locally on CPU with no GPU, account or mic access, and automatically holds treble synthesis on calls, surround sound or overlapping apps.</p>
+        <h3 data-zh="保留原来的播放设备">Keep your usual output</h3>
+        <p data-zh="首次安装默认关闭音效和登录自启。处理在本机 CPU 上完成，不需要显卡，也不读取麦克风。打开面板就能看到正在生效的效果。">New installs leave effects and login startup off. Processing stays on your CPU. The dashboard shows the active path. No GPU or microphone access is needed.</p>
       </article>
     </div>
 
@@ -146,36 +146,36 @@
       <table class="compareTable">
         <thead>
           <tr>
-            <th scope="col" data-zh="日常场景">Day-to-day need</th>
-            <th scope="col" class="hi" data-zh="Otofex（免费开源）">Otofex (Free · MIT)</th>
-            <th scope="col" data-zh="逐个软件调音">Per-app EQs</th>
-            <th scope="col" data-zh="传统复杂音效插件">Complex EQ racks</th>
+            <th scope="col" data-zh="想调什么">Listening goal</th>
+            <th scope="col" class="hi" data-zh="建议先试">Start with</th>
+            <th scope="col" data-zh="怎么比较">How to compare</th>
+            <th scope="col" data-zh="需要留意">What to listen for</th>
           </tr>
         </thead>
         <tbody>
           <tr>
-            <th scope="row" data-zh="全电脑统一调音">Tune every app at once</th>
-            <td class="hi" data-col="Otofex" data-zh="一个面板管所有软件，耳机选择不变，20 ms 零延迟切换">One panel for all apps; keep your usual headphones; 20 ms live blend, 0 ms delay</td>
-            <td data-col="逐个软件" data-col-en="Per-app EQs" data-zh="游戏、浏览器、播放器各自独立，很多软件根本没 EQ">Fragmented; many browsers and games have no EQ</td>
-            <td data-col="传统插件" data-col-en="Complex racks" data-zh="需要手连虚拟节点或折腾几十个参数，切换易断流">Manual routing and dozens of knobs; switches can pop</td>
+            <th scope="row" data-zh="低音偏薄">Thin bass</th>
+            <td class="hi" data-col="建议先试" data-col-en="Start with" data-zh="Warm">Warm</td>
+            <td data-col="怎么比较" data-col-en="How to compare" data-zh="保持 EQ 开启，在 Flat 和 Warm 间切换。">Keep EQ on and switch between Flat and Warm.</td>
+            <td data-col="需要留意" data-col-en="What to listen for" data-zh="低音更饱满时，人声是否依然清楚？">Does the bass fill out without covering the vocal?</td>
           </tr>
           <tr>
-            <th scope="row" data-zh="低码率老歌与压缩音轨">Low-bitrate MP3 &amp; AAC</th>
-            <td class="hi" data-col="Otofex" data-zh="按需开启 Air / Air+（5 ms），对低码率 MP3/AAC 补高频最明显；高码率 AAC/Opus 几乎不干预">Optional Air / Air+ (5 ms) helps most on low-bitrate MP3/AAC; leaves clean Opus/AAC 160 largely alone</td>
-            <td data-col="逐个软件" data-col-en="Per-app EQs" data-zh="只能拉高现有频段，截断的高频拉不回来">Cannot restore cut-off treble</td>
-            <td data-col="传统插件" data-col-en="Complex racks" data-zh="通常只有固定激励器，容易把本来清晰的歌推刺耳">Fixed exciters can make clean tracks sound harsh</td>
+            <th scope="row" data-zh="压缩录音发闷">Dull recordings</th>
+            <td class="hi" data-col="建议先试" data-col-en="Start with" data-zh="Air+">Air+</td>
+            <td data-col="怎么比较" data-col-en="How to compare" data-zh="选择低码率 MP3，反复点 A 和 B。">Select MP3 at 64 kb/s. Replay A and B.</td>
+            <td data-col="需要留意" data-col-en="What to listen for" data-zh="镲片尾音更清楚，还是齿音更刺耳？">Do cymbals sound clearer? Is speech too sharp?</td>
           </tr>
           <tr>
-            <th scope="row" data-zh="通话、游戏与多软件混播">Calls, games &amp; mixes</th>
-            <td class="hi" data-col="Otofex" data-zh="自动暂停 Air 并保留 0 ms EQ，蓝牙通话/环绕声自动直连，顶栏实时透明提示">Auto-holds Air while keeping 0 ms EQ; bypasses calls &amp; surround with a live status badge</td>
-            <td data-col="逐个软件" data-col-en="Per-app EQs" data-zh="需要手动开关">Manual toggling</td>
-            <td data-col="传统插件" data-col-en="Complex racks" data-zh="容易常驻生效，导致语音发刺或游戏延迟增加">Often stays forced on during calls or games</td>
+            <th scope="row" data-zh="游戏、通话和混播">Games and calls</th>
+            <td class="hi" data-col="建议先试" data-col-en="Start with" data-zh="仅开 EQ">EQ only</td>
+            <td data-col="怎么比较" data-col-en="How to compare" data-zh="在下方切换游戏、同时播放和蓝牙通话场景。">Try the game, two-player and call mode examples below.</td>
+            <td data-col="需要留意" data-col-en="What to listen for" data-zh="混播时增强会等待。蓝牙通话输出直接播放。">Overlapping streams pause enhancement. Headset call outputs stay direct.</td>
           </tr>
           <tr>
-            <th scope="row" data-zh="隐私、资源与可逆性">Privacy &amp; control</th>
-            <td class="hi" data-col="Otofex" data-zh="安装默认关闭，纯本地 CPU 零联网，随时一键恢复直连">Off by default, 100% local CPU, zero cloud, 1-click return to direct playback</td>
-            <td data-col="逐个软件" data-col-en="Per-app EQs" data-zh="取决于各软件账号与平台">Varies by app and account</td>
-            <td data-col="传统插件" data-col-en="Complex racks" data-zh="部分商业软件需付费或常驻后台服务">Some require paid licenses or heavy background chains</td>
+            <th scope="row" data-zh="电影对白">Movie dialogue</th>
+            <td class="hi" data-col="建议先试" data-col-en="Start with" data-zh="先试 Dialogue，再试 Film">Dialogue, then Film</td>
+            <td data-col="怎么比较" data-col-en="How to compare" data-zh="先听对白，再用同一段对比 Air+ 和 Film。">Try the dialogue preset, then compare Air+ with Film on the same passage.</td>
+            <td data-col="需要留意" data-col-en="What to listen for" data-zh="用实际视频看口型。如果声音落后，取消 Film。">Check lip sync on a video. Clear Film if speech lags.</td>
           </tr>
         </tbody>
       </table>
@@ -185,7 +185,7 @@
   <section class="chapter" id="tone">
     <div class="sectionhead">
       <div><span class="over" data-zh="02 / 选你喜欢的音色">02 / LIVE EQUALIZER</span><h2 data-zh="想要温暖人声，还是更扎实的低音？点一下马上听见。">Pick a preset and hear it right away.</h2></div>
-      <p data-zh="下面 9 套预设由桌面版真实滤波器生成并严格对齐响度。先点 A 听原声，再点 B 边播边切预设。装到桌面后，还可自动匹配 AutoEq 耳机曲线或拖动五段滑块微调。">These 9 presets use the real desktop equalizer with matched loudness. Press A for the original, then press B and switch presets live. On desktop, AutoEq can also match popular headphones automatically.</p>
+      <p data-zh="用响度匹配的同一段声音试听九种音色。先按 A 听原声，再按 B 试听预设。桌面版还会尝试在本地 AutoEq 数据库里匹配耳机。">Use A for the original and B for the preset. Compare nine choices with matched loudness. On Linux, Otofex can also look up a matching headphone profile in its local AutoEq index.</p>
     </div>
     <div class="eqpanel card requires">
       <div class="eqIntro">
@@ -216,8 +216,8 @@
 
   <section class="chapter" id="route">
     <div class="sectionhead">
-      <div><span class="over" data-zh="03 / 真实场景智能避让">03 / SMART IN REAL LIFE</span><h2 data-zh="每一种场景怎么处理，面板和顶栏一清二楚。">Always transparent about what reaches your headphones.</h2></div>
-      <p data-zh="点选下面任意日常场景并切换开关——这里直接运行桌面版的真实判断规则，不读取你的设备。你可以直观看到：游戏、蓝牙通话、环绕声或多软件同时播放时，Otofex 如何保留 EQ 或自动让路。">Choose any everyday scenario and flip the switches below. This simulator uses the real desktop decision rules (without reading your hardware) so you can see how Otofex handles games, Bluetooth calls, surround sound and overlapping apps.</p>
+      <div><span class="over" data-zh="03 / 播放路径">03 / PLAYBACK</span><h2 data-zh="此刻哪些效果在工作？">Which effects are active?</h2></div>
+      <p data-zh="选个场景，点 Air、Air+ 或 Film，再点一次关闭。这里演示桌面版的判断规则，不会读取设备或改变上面的试听。">Pick a scene and select Air, Air+ or Film. Click it again to clear it. This simulation uses the desktop rules and leaves your device and the audio above alone.</p>
     </div>
     <div class="routeGrid requires">
       <div id="scenes" class="choices" role="group" aria-label="Example situations" data-label-zh="播放场景示例"></div>
@@ -225,8 +225,11 @@
         <div class="barline"><span class="barbrand"><i></i> Otofex</span><span class="bartext" data-zh="顶栏实时状态">Live status badge</span><strong id="badge">EQ+A2</strong></div>
         <div class="switches">
           <label><input type="checkbox" id="toggleEQ" checked><span></span>EQ</label>
-          <label><input type="checkbox" id="toggleAir" checked><span></span>Air+</label>
-          <label><input type="checkbox" id="toggleFilm"><span></span><b>Film</b></label>
+          <div class="routeModes" role="group" aria-label="Treble enhancement. Press the selected mode again to turn it off." data-label-zh="高频增强。再点一次已选中的模式即可关闭。">
+            <button type="button" data-mode="Air" aria-pressed="false">Air</button>
+            <button type="button" data-mode="Air+" aria-pressed="true">Air+</button>
+            <button type="button" data-mode="Film" aria-pressed="false">Film</button>
+          </div>
           <label><input type="checkbox" id="toggleHigh" checked><span></span><b data-zh="优先高采样率">High rates</b></label>
         </div>
         <div class="flow" aria-live="polite">
@@ -242,87 +245,88 @@
 
   <section class="chapter" id="results">
     <div class="sectionhead">
-      <div><span class="over" data-zh="04 / 实测数据与物理边界">04 / MEASURED PROOF</span><h2 data-zh="哪些音源真正受益？用实测数据说话。">Where Air+ actually helps — and where it stays quiet.</h2></div>
-      <p data-zh="有损压缩丢掉的原始细节不可能在数学上 100% 复原。我们在独立测试集上公开了全部频谱误差结果和失败案例：低码率 MP3 与部分 AAC 改善明显；高码率 AAC 160 和 Opus 96 基本没有变化，也有少数片段变差。">Lost recording detail cannot be recreated bit-for-bit. Our independent spectral tests show the real trade-off: low-bitrate MP3 and some AAC benefit most, while cleaner streams like AAC 160 or Opus 96 change little (and a few clips get worse).</p>
+      <div><span class="over" data-zh="04 / 效果与局限">04 / MEASUREMENTS</span><h2 data-zh="哪些录音值得试试 Air+？">When is Air+ worth trying?</h2></div>
+      <p data-zh="模型只能推测丢失的高频。我们给录音制作不同的压缩和截频版本，再比较处理前后的高频和原声有多接近。">Air+ estimates missing treble. We compressed or filtered recordings, then compared their high frequencies with the originals before and after processing.</p>
     </div>
     <div class="resultgrid">
       <article class="card results">
-        <div class="over" data-zh="独立测试集 / 12–20 kHz 高频误差">INDEPENDENT TEST / 12–20 kHz TREBLE</div>
+        <div class="over" data-zh="留出测试集 / 12–20 kHz">HELD-OUT TEST / 12–20 kHz</div>
         <div class="big"><strong>855</strong><span data-zh="个受损音频样本">degraded clips measured</span></div>
         <div class="stack" aria-hidden="true"><i></i><i></i><i></i></div>
         <div class="counts"><div><b>392</b><span data-zh="更接近原声">Closer</span></div><div><b>442</b><span data-zh="变化极微">Small change</span></div><div><b>21</b><span data-zh="略逊原样">Further away</span></div></div>
-        <p data-zh="87 段新录音中，57 段拥有可供比较的高频，每段制作 15 个受损版本，按频谱误差变化是否达到 1 个百分点分组。平均误差下降 3.59 个百分点，中位数下降 0.42 个百分点。">Of 87 held-out recordings, 57 had enough treble to compare across 15 damaged versions each (1-point threshold in spectral error). Mean error fell 3.59 points; median fell 0.42.</p>
-        <p class="caption" data-zh="这里是客观频谱误差测量，并非真人盲听打分。想知道自己是否喜欢，请用熟悉歌曲在试听室做响度对齐的盲听。">These are objective spectral error measurements, not human blind-listening scores. Use the listening room to blind-test your own music.</p>
+        <p data-zh="87 段留出录音中，57 段有足够的高频可比较。每段制作 15 个受损版本。以 1 个百分点为分组阈值，平均误差下降 3.59 个百分点，中位数下降 0.42 个百分点。">Of 87 held-out recordings, 57 had enough treble to compare. We made 15 degraded copies of each. Groups use a one percentage point threshold. Mean error fell 3.59 points and the median fell 0.42.</p>
+        <p class="caption" data-zh="频谱更接近原声，不代表你一定更喜欢。可以在试听室用熟悉的歌做盲测。">A closer spectrum may still sound worse to you. Try a blind comparison with music you know.</p>
       </article>
       <article class="card examples">
         <h3 data-zh="同一批录音，不同压缩格式的表现">Same recordings, different bitrates</h3>
-        <p class="caption" data-zh="12–20 kHz 平均频谱误差减少量（百分点，正数代表更接近原声）。">Mean reduction in 12–20 kHz spectral error (percentage points; positive is closer to original).</p>
+        <p class="caption" data-zh="Air+ 让 12–20 kHz 频谱误差平均降低了多少？单位是百分点，正数表示更接近原声。">Mean reduction in 12–20 kHz spectral error with Air+, in percentage points. Positive values are closer to the original.</p>
         <dl><div><dt>MP3 · 64 kb/s</dt><dd>+9.48</dd></div><div><dt>AAC · 96 kb/s</dt><dd>+3.53</dd></div><div><dt>AAC · 160 kb/s</dt><dd>−0.25</dd></div><div><dt>Opus · 96 kb/s</dt><dd>−0.04</dd></div></dl>
-        <p data-zh="可以看到：多数高质量网页视频与现代流媒体（接近 AAC 160 / Opus 96）几乎不会受益于补高频，这类音源单用零延迟 EQ 调音色就足够；低码率 MP3/AAC 才是 Air+ 的主场。">Higher-bitrate streams near AAC 160 or Opus 96 gain essentially nothing from treble synthesis — use zero-delay EQ alone there, and turn on Air+ mainly for low-bitrate MP3 and AAC.</p>
-        <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/adaptive.md#final-87-recording-check" data-zh="查看完整数据与失败案例 ↗">All results &amp; failure cases ↗</a>
+        <p data-zh="这组录音中，MP3 64 和 AAC 96 的平均误差下降。AAC 160 和 Opus 96 的平均误差略有上升。日常听音时可以先只开 EQ。">On these recordings the average error fell for MP3 at 64 kb/s and AAC at 96 kb/s. It rose slightly for AAC at 160 kb/s and Opus at 96 kb/s. Try EQ alone first.</p>
+        <a href="https://github.com/rexllz/otofex/blob/main/docs/adaptive.md#final-87-recording-check" data-zh="查看完整数据与失败案例 ↗">All results &amp; failure cases ↗</a>
       </article>
     </div>
     <div class="research" id="film">
-      <div><span class="over" data-zh="面板三档对比 · AIR / AIR+（5 MS）与可选 FILM（90 MS）">THREE AIR MODES · AIR / AIR+ (5 MS) VS FILM (90 MS)</span>
-        <h3 data-zh="日常用 Air+（5 ms），专辑与电影可按需试 Film（90 ms）。">Use Air+ (5 ms) day to day, or try optional Film (90 ms).</h3>
-        <p data-zh="面板里可一键点选 Air（Classic 经典模型，5 ms）、Air+（Air 2 自适应模型，5 ms）或 Film（两阶段模型，约 90–94 ms），再点一次当前挡位即可关闭。在另一批 555 个受损样本中，Film 比 Air+ 平均误差再降 0.43 个百分点（47 更好、495 相近、13 更差）。">In the dashboard, click Air (Classic, 5 ms), Air+ (Air 2, 5 ms) or Film (two-stage lookahead, ~90–94 ms) directly, or click the active button again to turn it off. Across 555 separate degraded versions, Film reduced mean error by an extra 0.43 points (47 improved, 495 similar, 13 worse).</p>
+      <div><span class="over" data-zh="48 kHz 下的处理延时">PROCESSING DELAY AT 48 kHz</span>
+        <h3 data-zh="Air 和 Air+ 增加 5 毫秒，Film 增加 90.33 毫秒。">Air and Air+ add 5 ms. Film adds 90.33 ms.</h3>
+        <p data-zh="Air 用 Classic 模型，Air+ 用 Air 2，Film 再用第二个模型微调高频。此前在另一个测试集的 555 个受损版本中，Film 比 Air+ 的平均误差少 0.43 个百分点。其中 47 个更接近原声，495 个变化小，13 个更差。">Air uses Classic, Air+ uses Air 2 and Film adds a second model. In an earlier test of 555 degraded clips, Film lowered mean error by another 0.43 points over Air+. It brought 47 clips closer, changed 495 little and made 13 worse.</p>
         <details><summary data-zh="为什么 Film 仅作可选项？">Why is Film optional?</summary>
           <p data-zh="Film 会给经过滤镜的所有应用增加约 90 毫秒缓冲（打游戏请选回 Air / Air+ 或只开 EQ，看视频也请留意口型）。此外低采样率测试中有个别女声在 Air+ 和 Film 上都偏亮；若人声齿音发尖，关掉 Air 保留喜欢的 EQ 即可。">Film buffers every filtered app by ~90 ms (keep Air, Air+ or EQ alone for games and check lip sync on video). Low-rate tests also showed occasional vocal sharpness in both Air+ and Film — if voices sound sharp, switch Air off and keep your EQ.</p>
-          <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/adaptive.md#low-rate-inputs" data-zh="查看低采样率测试与人声案例 ↗">Low-rate &amp; vocal edge cases ↗</a> · <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/adaptive.md#film" data-zh="查看电影原声对比 ↗">Film &amp; soundtrack notes ↗</a>
+          <a href="https://github.com/rexllz/otofex/blob/main/docs/adaptive.md#low-rate-inputs" data-zh="查看低采样率测试与人声案例 ↗">Low-rate &amp; vocal edge cases ↗</a> · <a href="https://github.com/rexllz/otofex/blob/main/docs/adaptive.md#film" data-zh="查看电影原声对比 ↗">Film &amp; soundtrack notes ↗</a>
         </details>
       </div>
-      <a class="primary" data-page="listening-room" href="https://rexllz.github.io/hifi-curve/listening-room.html?lang=en&amp;compare=film" data-zh="盲听对比 Air+ 与 Film ↗">Blind-test Air+ vs Film ↗</a>
+      <a class="primary" data-page="listening-room" href="https://rexllz.github.io/otofex/listening-room.html?lang=en&amp;compare=film" data-zh="盲听对比 Air+ 与 Film ↗">Blind-test Air+ vs Film ↗</a>
     </div>
   </section>
 
   <section class="chapter" id="start">
     <div class="sectionhead">
       <div><span class="over" data-zh="05 / 三步免费上手">05 / THREE-STEP SETUP</span><h2 data-zh="装好默认关闭，按需开启，随时一键恢复直连。">Starts off. Switch on only what you want.</h2></div>
-      <p data-zh="当前 0.4.0 发布包已完整内置 EQ 与 Air / Air+ / Film 三档（改名发布前安装包、命令和截图仍显示 hifi-curve / hifi-control）。首次安装不启用处理，也不添加开机自启。">The 0.4.0 bundle includes EQ plus Air, Air+ and Film (packages, commands and screenshots still use hifi-curve / hifi-control until the rename release). Fresh installs leave processing and login startup off.</p>
+      <p data-zh="Otofex 原名 Hi-Fi Curve。0.4.1 预发布版已包含三个增强按钮和可展开的 Demo。为兼容原有安装，压缩包前缀和命令名保持不变。">Otofex was previously called Hi-Fi Curve. The 0.4.1 pre-release includes the three mode buttons and expandable Demo. Existing commands and the hifi-curve archive prefix stay the same for upgrades.</p>
     </div>
     <div class="getGrid">
       <div class="steps">
         <div><h3 data-zh="确认系统环境">Check your Linux setup</h3>
-          <p data-zh="适用于使用 PipeWire、WirePlumber 与双声道输出的 Linux 桌面。本地控制面板需要 systemd 用户服务、wpctl、xdg-open 和图形浏览器。无需独立显卡；手机或其他系统可直接在浏览器试听。">Needs a Linux desktop with PipeWire, WirePlumber, stereo output, systemd user services, wpctl, xdg-open and a browser. No GPU required; try the browser listening room on any device.</p>
+          <p data-zh="需要 Linux 桌面、PipeWire、WirePlumber、双声道输出、systemd 用户服务、wpctl、xdg-open 和图形浏览器。安装只写入当前用户目录。">Use a Linux desktop with PipeWire, WirePlumber, stereo output, systemd user services, wpctl, xdg-open and a graphical browser. Installation writes to your user directories.</p>
           <details><summary data-zh="从源码编译需要哪些工具？">Building from source? See tools</summary>
             <p data-zh="需要 Git、当前稳定版 Rust 与 Cargo、pkg-config、libclang、PipeWire/SPA 开发头文件，以及 PipeWire filter-chain 与 LADSPA 支持。">Requires Git, stable Rust &amp; Cargo, pkg-config, libclang, PipeWire and SPA dev headers, plus PipeWire filter-chain and LADSPA support.</p>
-            <a href="https://github.com/rexllz/hifi-curve#build-from-source" data-zh="查看完整编译依赖 ↗">See build requirements ↗</a>
+            <a href="https://github.com/rexllz/otofex#build-from-source" data-zh="查看完整编译依赖 ↗">See build requirements ↗</a>
           </details>
         </div>
 
         <div><h3 data-zh="下载安装包并打开本地面板">Install &amp; open the dashboard</h3>
-          <p data-zh="Linux x86-64（glibc 2.43+）下载 0.4.0 预编译包，校验文件后以普通用户在下载目录运行：">On Linux x86-64 (glibc 2.43+), download and verify the 0.4.0 bundle, then run in your download folder as your normal user:</p>
-          <a href="https://github.com/rexllz/hifi-curve/releases/download/v0.4.0/hifi-curve-0.4.0-linux-x86_64.tar.gz" data-zh="下载 Linux 0.4.0 安装包 ↓">Download Linux 0.4.0 bundle ↓</a> · <a class="smallLink" href="https://github.com/rexllz/hifi-curve/blob/main/docs/controls.md#prebuilt-bundle" data-zh="校验下载文件 ↗">Verify download ↗</a>
+          <p data-zh="适用于 Linux x86-64，要求 glibc 2.43 或更高版本。下载并校验 0.4.1 安装包，关闭旧版面板，然后在下载目录以普通用户运行下列命令。">For Linux x86-64 with glibc 2.43 or later, download and verify the 0.4.1 bundle. Close older dashboards and run these commands in your download folder as a regular user.</p>
+          <a href="https://github.com/rexllz/otofex/releases/download/v0.4.1/hifi-curve-0.4.1-linux-x86_64.tar.gz" data-zh="下载 Linux 0.4.1 安装包 ↓">Download Linux 0.4.1 bundle ↓</a> · <a class="smallLink" href="https://github.com/rexllz/otofex/blob/main/docs/controls.md#prebuilt-bundle" data-zh="校验下载文件 ↗">Verify download ↗</a>
           <div class="code"><div class="between"><span>Linux x86-64</span><button type="button" class="copy" data-for="bundle" data-zh="复制命令">Copy</button></div>
-          <pre id="bundle">tar -xzf hifi-curve-0.4.0-linux-x86_64.tar.gz &amp;&amp;
-./hifi-curve-0.4.0-linux-x86_64/install.sh --prebuilt &amp;&amp;
+          <pre id="bundle">tar -xzf hifi-curve-0.4.1-linux-x86_64.tar.gz &amp;&amp;
+./hifi-curve-0.4.1-linux-x86_64/install.sh --prebuilt &amp;&amp;
 ~/.local/bin/hifi-control web</pre></div>
+          <p class="caption" data-zh="升级 Noctalia 顶栏面板时，请在 --prebuilt 后加 --noctalia。其他系统请看下方的源码安装说明。">Updating the Noctalia panel? Add --noctalia after --prebuilt. Other Linux systems can use the source instructions below.</p>
           <details><summary data-zh="其他 Linux 发行版，或从源码编译安装">Other Linux distros or source install</summary>
           <div class="code"><div class="between"><span>Terminal</span><button type="button" class="copy" data-for="cmd" data-zh="复制命令">Copy</button></div>
-          <pre id="cmd">git clone --depth 1 https://github.com/rexllz/hifi-curve.git &amp;&amp;
-cd hifi-curve &amp;&amp;
+          <pre id="cmd">git clone --depth 1 https://github.com/rexllz/otofex.git &amp;&amp;
+cd otofex &amp;&amp;
 ./install.sh &amp;&amp;
 ~/.local/bin/hifi-control web</pre></div>
-          <a class="smallLink" href="https://github.com/rexllz/hifi-curve/blob/main/install.sh" data-zh="审阅 install.sh 脚本 ↗">Review install.sh ↗</a>
+          <a class="smallLink" href="https://github.com/rexllz/otofex/blob/main/install.sh" data-zh="审阅 install.sh 脚本 ↗">Review install.sh ↗</a>
           </details>
         </div>
 
-        <div><h3 data-zh="按需开启 EQ 或 Air / Air+ / Film">Turn on EQ or Air when you want</h3>
-          <p data-zh="保持平常的耳机选中、放一段熟悉的声音。打开 EQ 即可边播边切预设（0 ms 延迟）；想在低码率音源上试补高频，直接点面板上方的 Air、Air+ 或 Film，再点一次即关，也可展开 Demo 按钮直接对比 10 kHz 截频。">Keep your usual headphones selected and play something familiar. Enable EQ for zero-delay live presets, or click Air, Air+ or Film directly (click again to turn off). Expand Demo inside the dashboard anytime to test with the built-in loop.</p>
+        <div><h3 data-zh="先只开 EQ，再试高频增强">Try EQ, then add treble if needed</h3>
+          <p data-zh="保留平常的耳机，播放熟悉的片段。点选 Air、Air+ 或 Film，再点一次即可关闭，EQ 设置不变。展开 Demo，每次点击播放都会从头开始。">Play something familiar on your usual headphones. Select Air, Air+ or Film. Click it again to clear the mode and keep your EQ. Open Demo to replay a clip from the start.</p>
           <div class="undoBox">
-            <span data-zh="随时一键恢复系统直连：关闭面板里的开关，或运行">Return to direct playback anytime: switch off in the dashboard or run</span>
+            <span data-zh="点 Turn off 可恢复直连，也可运行下列命令。">Choose Turn off to return to direct playback, or run the command below.</span>
             <div class="code compact"><pre id="undo">~/.local/bin/hifi-control off</pre><button type="button" class="copy" data-for="undo" data-zh="复制">Copy</button></div>
           </div>
         </div>
       </div>
 
       <figure class="preview">
-        <button type="button" id="enlarge" aria-label="Enlarge the Linux dashboard" data-label-zh="放大查看桌面控制面板"><img id="screen" src="../docs/control.png" width="1170" height="1528" alt="Local desktop dashboard showing the current output, Air / Air+ / Film selector, EQ and High rates switches, expandable Demo controls and live five-band equalizer" data-alt-zh="桌面控制面板实拍截图，展示当前耳机、Air / Air+ / Film 三档切换、EQ 与高采样率开关、可展开的 Demo 试听以及五段均衡器"></button>
-        <figcaption data-zh="点击放大。截自当前最新面板（改名发布前标题仍显示 Hi-Fi Curve），可一眼看到当前耳机、Air / Air+ / Film 三档选择、EQ 开关与五段实时曲线。">Click to enlarge. Captured from the latest desktop dashboard (still titled Hi-Fi Curve until the rename release), showing the Air / Air+ / Film bar, EQ toggle and live five-band curve.</figcaption>
+        <button type="button" id="enlarge" aria-label="Enlarge the Linux dashboard" data-label-zh="放大查看桌面控制面板"><img id="screen" src="../docs/control.png" width="1170" height="1470" alt="Local desktop dashboard showing the current output, Air / Air+ / Film selector, EQ and High rates switches, expandable Demo controls and live five-band equalizer" data-alt-zh="桌面控制面板实拍截图，展示当前耳机、Air / Air+ / Film 三档切换、EQ 与高采样率开关、可展开的 Demo 试听以及五段均衡器"></button>
+        <figcaption data-zh="点击放大。示例设备上的 Otofex 0.4.1 控制面板，已选择 Air+ 和 Warm。">Click to enlarge. The Otofex 0.4.1 dashboard shows Air+ and Warm on an example device.</figcaption>
         <details>
           <summary data-zh="支持 Noctalia 顶栏与 Niri 快捷键">Noctalia bar &amp; Niri shortcut integration</summary>
           <p data-zh="在源码目录运行 ./install.sh --bind-volume 可安装 Noctalia 面板并尝试绑定音量图标中键；Niri 用户也可为控制面板绑定快捷键随时呼出。">Run ./install.sh --bind-volume to add the Noctalia panel and volume middle-click shortcut, or bind a Niri key to open the dashboard anytime.</p>
-          <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/controls.md#noctalia-and-niri" data-zh="查看顶栏与快捷键配置 ↗">Bar, panel &amp; shortcut setup ↗</a>
+          <a href="https://github.com/rexllz/otofex/blob/main/docs/controls.md#noctalia-and-niri" data-zh="查看顶栏与快捷键配置 ↗">Bar, panel &amp; shortcut setup ↗</a>
         </details>
       </figure>
     </div>
@@ -330,34 +334,34 @@ cd hifi-curve &amp;&amp;
   </section>
 
   <section class="chapter faq" id="help">
-    <div><span class="over" data-zh="06 / 常见问题">06 / FAQ</span><h2 data-zh="直白的回答，不绕弯子。">Straight answers, zero jargon.</h2>
-    <a class="textlink" href="https://github.com/rexllz/hifi-curve/blob/main/docs/controls.md" data-zh="查看完整操作手册 ↗">Full controls manual ↗</a></div>
+    <div><span class="over" data-zh="06 / 常见问题">06 / FAQ</span><h2 data-zh="使用前后，可能遇到的问题">Everyday questions</h2>
+    <a class="textlink" href="https://github.com/rexllz/otofex/blob/main/docs/controls.md" data-zh="查看完整操作手册 ↗">Full controls manual ↗</a></div>
     <div>
       <details><summary data-zh="刷网页视频、听高码率流媒体时，开不开 Air+ 有区别吗？">Does Air+ help on high-bitrate streaming or web video?</summary>
-        <p data-zh="实测数据显示，AAC 160 kb/s（−0.25）和 Opus 96 kb/s（−0.04）这类本来保留了高频的音源基本不会受益，试听区里的 Opus 96 kb/s 片段 Air+ 参与度也是 0%。这类场景下，最实在的提升来自零延迟全机 EQ 和 AutoEq 耳机匹配；Air / Air+ 主要针对低码率 MP3 和部分 AAC。">In our measurements, cleaner encodings like AAC 160 kb/s (−0.25) and Opus 96 kb/s (−0.04) show essentially no gain, and the Opus demo clip above stays at 0% activity. For those streams, zero-delay live EQ and AutoEq headphone matching do the real work; Air / Air+ helps most on low-bitrate MP3 and some AAC.</p>
+        <p data-zh="要看具体录音。测试中，AAC 160 和 Opus 96 的平均频谱误差都略有上升。此页的 Opus 示例完全没有加高频，这一个片段无法代表所有音源。">It depends on the recording. Average spectral error rose slightly for AAC at 160 kb/s and Opus at 96 kb/s. Air+ added nothing to the Opus example on this page. Other clips can behave differently.</p>
       </details>
       <details><summary data-zh="页面最上面播放的 A、B、C 到底是什么？">What exactly are A, B and C at the top?</summary>
         <p data-zh="三段都来自 ADnova 的 CC0 曲目 minifunk（未参与训练）。A 是真实编码压缩再解码的版本（或 10 kHz 截频版），B 是 A 经桌面版 Air+ 处理的结果，C 是原声。三段响度严格对齐。">All three come from ADnova’s CC0 track minifunk (outside training). A is encoded and decoded once (or 10 kHz cut), B is A processed by Air+, and C is the original, with matched loudness.</p>
-        <a href="https://github.com/rexllz/hifi-curve/blob/main/control/assets/README.md" data-zh="曲目来源与许可 ↗">Track source &amp; license ↗</a>
+        <a href="https://github.com/rexllz/otofex/blob/main/control/assets/README.md" data-zh="曲目来源与许可 ↗">Track source &amp; license ↗</a>
       </details>
       <details><summary data-zh="电影或游戏播到一半，可以直接切换 EQ 预设吗？">Can I switch EQ presets mid-movie or mid-game?</summary>
         <p data-zh="可以。保持 EQ 开启时，切换预设会在 20 毫秒内平滑过渡，不断流也不增加延迟。Web UI 里绿色实线代表生效中的曲线，橙色虚线是草稿预览，点击 Apply EQ 才会写入声音。">Yes. With EQ enabled, preset changes blend smoothly over 20 ms with zero reconnects and zero added delay. In the Web UI, the solid green line shows live sound and the dashed amber line previews your draft until you click Apply EQ.</p>
       </details>
       <details><summary data-zh="为什么开着 Air+，顶栏有时只显示 EQ 或 Dry？">Why can the badge show EQ or Dry with Air+ on?</summary>
-        <p data-zh="按钮表示你想开启的模式，顶栏表示此刻真正在生效的效果。当音源不缺高频、多个软件同时出声，或遇到通话/环绕声时，Air 会自动等待并保留 EQ 或原声（Dry），避免乱加刺耳高频。">The controls show your selection; the badge reports what is actually happening now. When a track has no clear cutoff, multiple apps overlap, or a call starts, Air pauses automatically rather than forcing artifacts.</p>
-        <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/film-game.png" data-zh="查看游戏延迟提醒示例 ↗">See the game delay notice ↗</a>
+        <p data-zh="按钮表示你的选择，顶栏表示当前效果。当多路声音重叠或输入不确定时，高频增强暂停。EQ 仍可工作，Dry 表示没有合成且保留对齐延时。蓝牙通话模式和环绕声输出直接播放。">The buttons show your selection. The badge shows the active path. Mixed or uncertain input pauses synthesis. EQ can still run. Dry keeps the alignment delay. Headset calls and surround outputs stay direct.</p>
+        <a href="https://github.com/rexllz/otofex/blob/main/docs/film-game.png" data-zh="查看游戏延迟提醒示例 ↗">See the game delay notice ↗</a>
       </details>
       <details><summary data-zh="蓝牙耳机突然变闷像打电话一样，是怎么回事？">Why does Bluetooth sound muffled during calls?</summary>
         <p data-zh="当软件调用蓝牙耳机麦克风时，系统会切入低带宽通话模式（面板会提示 Call profile / Direct）。此时 Otofex 自动让开，不干扰通话；通话结束后在系统声音设置里切回立体声即可恢复。">When an app opens your Bluetooth mic, the OS switches to low-bandwidth call mode (shown as Call profile / Direct). Otofex steps aside cleanly; switch back to stereo playback in system settings after the call.</p>
-        <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/controls.md#when-bluetooth-sounds-like-a-phone-call" data-zh="查看蓝牙通话面板示例 ↗">See Bluetooth call example ↗</a>
+        <a href="https://github.com/rexllz/otofex/blob/main/docs/controls.md#when-bluetooth-sounds-like-a-phone-call" data-zh="查看蓝牙通话面板示例 ↗">See Bluetooth call example ↗</a>
       </details>
       <details><summary data-zh="延迟多少？需要独立显卡或联网吗？">What about latency, GPU and privacy?</summary>
         <p data-zh="单开 EQ 为 0 ms 缓冲；Air 与 Air+ 在 48 kHz 下仅 5 ms；可选 Film 为 90–94 ms。全部在本地 CPU 运行，不需要显卡，零网络上报、不碰麦克风；控制面板只监听本机回环地址。">EQ adds 0 ms, Air and Air+ add 5 ms at 48 kHz, and optional Film adds 90–94 ms. Everything runs locally on CPU with no GPU, no analytics and no microphone access.</p>
-        <a href="https://github.com/rexllz/hifi-curve/blob/main/SECURITY.md" data-zh="隐私与安全说明 ↗">Privacy &amp; security ↗</a> · <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/integration.md" data-zh="稳定性与同步测试 ↗">Reliability &amp; sync tests ↗</a>
+        <a href="https://github.com/rexllz/otofex/blob/main/SECURITY.md" data-zh="隐私与安全说明 ↗">Privacy &amp; security ↗</a> · <a href="https://github.com/rexllz/otofex/blob/main/docs/integration.md" data-zh="稳定性与同步测试 ↗">Reliability &amp; sync tests ↗</a>
       </details>
       <details><summary data-zh="怎么升级或卸载？">How do I update or uninstall?</summary>
-        <p data-zh="下载新版压缩包重新运行 ./install.sh --prebuilt 即可升级；关闭当前会话运行 ~/.local/bin/hifi-control off；完整移除步骤见控制手册。">Extract a new bundle and re-run ./install.sh --prebuilt to update, or run ~/.local/bin/hifi-control off to stop the active session immediately.</p>
-        <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/controls.md#remove" data-zh="升级与卸载步骤 ↗">Update &amp; removal steps ↗</a>
+        <p data-zh="升级前关闭旧面板，重新安装。若正在使用临时会话，暂停播放后运行 ~/.local/bin/hifi-control reload，再重新打开面板。登录服务的重启方法和完整卸载步骤见控制手册。">Close earlier dashboards before reinstalling. For an active preview, pause playback and run ~/.local/bin/hifi-control reload before reopening. The controls guide covers login services and removal.</p>
+        <a href="https://github.com/rexllz/otofex/blob/main/docs/controls.md#remove-the-integration" data-zh="升级与卸载步骤 ↗">Update &amp; removal steps ↗</a>
       </details>
     </div>
   </section>
@@ -369,7 +373,7 @@ cd hifi-curve &amp;&amp;
       <p data-zh="完全离线运行在你的浏览器中，支持 6 轮盲选与 12 轮 ABX 检验。觉得顺耳，再装到 Linux 桌面上。">Runs offline in your browser with six blind preference rounds and a 12-trial ABX test. Install on Linux only if your ears say yes.</p>
     </div>
     <div class="endingActions">
-      <a class="primary" data-page="listening-room" href="https://rexllz.github.io/hifi-curve/listening-room.html?lang=en" data-zh="打开完整试听室 ↗">Open listening room ↗</a>
+      <a class="primary" data-page="listening-room" href="https://rexllz.github.io/otofex/listening-room.html?lang=en" data-zh="打开完整试听室 ↗">Open listening room ↗</a>
       <a class="secondary" href="#start" data-zh="查看安装步骤 ↑">Install on Linux ↑</a>
     </div>
   </section>
@@ -378,8 +382,8 @@ cd hifi-curve &amp;&amp;
 <dialog id="zoom" aria-label="Dashboard" data-label-zh="控制面板"><button type="button" id="close" class="minor" data-zh="关闭">Close</button></dialog>
 
 <footer class="wrap">
-  <div><b>Otofex</b> · <span data-zh="由 hifi-curve 开源项目提供">Built on open-source hifi-curve</span> · MIT · <a href="https://freesound.org/s/475302/">minifunk — ADnova (CC0)</a></div>
-  <div class="actions"><a href="https://github.com/rexllz/hifi-curve" data-zh="GitHub 仓库 ↗">GitHub ↗</a><a href="https://github.com/rexllz/hifi-curve/blob/main/docs/browser.md" data-zh="离线试听室 ↗">Offline ↗</a><a href="#top" data-zh="回到顶部 ↑">Back to top ↑</a></div>
+  <div><b>Otofex</b> · MIT · <a href="https://freesound.org/s/475302/">minifunk — ADnova (CC0)</a></div>
+  <div class="actions"><a href="https://github.com/rexllz/otofex" data-zh="GitHub 仓库 ↗">GitHub ↗</a><a href="https://github.com/rexllz/otofex/blob/main/docs/browser.md" data-zh="离线试听室 ↗">Offline ↗</a><a href="#top" data-zh="回到顶部 ↑">Back to top ↑</a></div>
 </footer>
 
 <script id="guide-data" type="application/json">{}</script>

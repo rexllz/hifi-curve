@@ -9,7 +9,7 @@ use std::{env, process::ExitCode};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
-const HELP: &str = "Hi-Fi Curve — stereo playback on PipeWire + WirePlumber
+const HELP: &str = "Otofex — stereo playback on PipeWire + WirePlumber
 
   hifi-curve --autoeq-license             Show the embedded AutoEq notice
   hifi-curve status [--json]              Inspect actual routing and PCM rates
@@ -257,7 +257,7 @@ fn run() -> Result<()> {
         }
         Some("--version") => {
             println!(
-                "Hi-Fi Curve {} (neural: {1}, multirate: {1}, adaptive: {1}, film: {1}, {2})",
+                "Otofex {} (neural: {1}, multirate: {1}, adaptive: {1}, film: {1}, {2})",
                 env!("CARGO_PKG_VERSION"),
                 cfg!(feature = "neural"),
                 live_eq::CAPABILITY

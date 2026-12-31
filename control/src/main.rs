@@ -1,4 +1,4 @@
-//! Session controls for the installed Hi-Fi Curve. Never change login policy.
+//! Session controls for the installed Otofex. Never change login policy.
 #[path = "../../src/bluetooth.rs"]
 mod bluetooth;
 mod demo;
@@ -44,7 +44,7 @@ fn binary() -> Result<PathBuf> {
     let file = PathBuf::from(env::var_os("HOME").ok_or("Missing home directory")?)
         .join(".local/bin/hifi-curve");
     if !file.is_file() {
-        return Err("Install Hi-Fi Curve with ./install.sh first.".into());
+        return Err("Install Otofex with ./install.sh first.".into());
     }
     Ok(file)
 }
@@ -357,8 +357,8 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
     } else {
         presets::describe(sink["autoeq"].as_str(), saved.as_deref())
     };
-    Ok(
-        json!({"codec":codec,"output_ref":output.map(|n|n.reference()),
+    Ok(json!({"control_version":env!("CARGO_PKG_VERSION"),
+        "codec":codec,"output_ref":output.map(|n|n.reference()),
         "eq_model":{"centers_hz":eq::CENTERS,"q":eq::Q,"default_db":eq::BASE_DB},
         "eq_detail":eq_detail,"foreground":foreground,
         "air_choices":renderer.choices(air_on && !legacy),
@@ -368,8 +368,7 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
         "demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
         "sink":sink,"profile":profile,"high":high,"adaptive":adaptive,"film":renderer==Renderer::Film,"eq":curve,
         "preferred_adaptive": if air_on {adaptive} else {prefer_adaptive()},
-        "playback":current,"other_outputs":others,"attached":attached.is_some()}),
-    )
+        "playback":current,"other_outputs":others,"attached":attached.is_some()}))
 }
 
 fn toggle(prior: &str, command: &str) -> Option<&'static str> {

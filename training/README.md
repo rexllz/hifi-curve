@@ -84,7 +84,7 @@ sha256sum "$work/selected/best.f32le" ../model/adaptive/large.f32le
 ```
 
 
-The second stage has a different training objective. The [pinned Film recipe](https://github.com/rexllz/hifi-curve/blob/97173a844b01d64fae2c16ffd5ca6bc477f76814/training/studies/context.md#reproduce) uses the same recording partitions and a frozen first stage. The runtime loads its weights from [film.f32le](../model/adaptive/film.f32le). Compare both stages using the [playback probes](../docs/integration.md) and [paired measurements](../docs/adaptive.md).
+The second stage has a different training objective. The [pinned Film recipe](https://github.com/rexllz/otofex/blob/97173a844b01d64fae2c16ffd5ca6bc477f76814/training/studies/context.md#reproduce) uses the same recording partitions and a frozen first stage. The runtime loads its weights from [film.f32le](../model/adaptive/film.f32le). Compare both stages using the [playback probes](../docs/integration.md) and [paired measurements](../docs/adaptive.md).
 
 For external audio, credits and reproduction details see [evaluation references](references.md). Only original weights, manifests and numerical results are included here.
 

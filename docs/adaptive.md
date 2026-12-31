@@ -11,7 +11,7 @@ cargo build --locked --release --features neural --workspace --lib --bins
 target/release/hifi-curve run auto
 ```
 
-Start a stereo stream in a browser, game or player using normal PipeWire routing. In another terminal run `target/release/hifi-curve status --json`. The active output should have two return channels and incoming streams. Ctrl+C stops a foreground session. Stop an existing Hi-Fi Curve service before a foreground trial. Neither a local build nor a foreground trial configures login startup.
+Start a stereo stream in a browser, game or player using normal PipeWire routing. In another terminal run `target/release/hifi-curve status --json`. The active output should have two return channels and incoming streams. Ctrl+C stops a foreground session. Stop an existing `hifi-curve.service` before a foreground trial. Neither a local build nor a foreground trial configures login startup.
 
 | Choice | What it does |
 | --- | --- |
@@ -102,11 +102,11 @@ Film adds a second model to Air 2. It can attenuate a proposed addition or stren
 
 Film can reject the entire proposal for a window. A rejected window contributes exactly zero, while neighboring accepted windows can still overlap it. For accepted proposals, only the 8–20 kHz synthesis bins below the route ceiling enter the inverse transform. The delayed original has its own buffer.
 
-The results below describe the published 0.4.0 renderer. The stricter handling of rejected windows and out-of-band bins in the source build uses the same weights. Its listening effect has not been measured separately.
+The results below describe the published 0.4.0 renderer. The stricter handling of rejected windows and out-of-band bins in 0.4.1 uses the same weights. Its listening effect has not been measured separately.
 
 Among [40 additional recordings](../model/adaptive/context.txt), 37 supplied 555 eligible damaged versions. Mean 12–20 kHz improvement over the decoded input was 2.287 pp with [Air 2](results/adaptive/live-context.csv) and 2.716 pp with [Film](results/adaptive/centered-context.csv). Film gained 0.429 pp on average relative to Air 2, with a 95% recording bootstrap interval of +0.132 to +0.823. The median difference was zero. At a one-point threshold, 47 versions improved, 495 changed little and 13 got worse.
 
-Across [three full soundtracks](results/adaptive/soundtracks.csv) with eight encodes each, Film had lower average error on one mix and higher error on two. [Try a matched comparison](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en&compare=film) before choosing the extra delay. [Playback checks](integration.md#picture-and-sound-in-a-browser) describe timing on virtual devices.
+Across [three full soundtracks](results/adaptive/soundtracks.csv) with eight encodes each, Film had lower average error on one mix and higher error on two. [Try a matched comparison](https://rexllz.github.io/otofex/listening-room.html?lang=en&compare=film) before choosing the extra delay. [Playback checks](integration.md#picture-and-sound-in-a-browser) describe timing on virtual devices.
 
 ### Low-rate inputs
 

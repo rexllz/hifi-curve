@@ -52,7 +52,8 @@ render = function()
   local rows = {
     ui.row({ gap = 9, align = "center" }, {
       ui.glyph({ name = "volume", size = 20, color = "primary" }),
-      ui.label({ text = noctalia.tr("title"), fontWeight = "semibold", flexGrow = 1 }),
+      ui.label({ text = noctalia.tr("title"), fontWeight = "semibold" }),
+      ui.label({ text = data and data.control_version or "", flexGrow = 1, fontSize = 12, color = "on_surface_variant" }),
       ui.button({ text = noctalia.tr("web"), controlSize = "sm", enabled = not busy,
         onClick = function() request("web") end }),
     }),

@@ -15,6 +15,7 @@ use hifi_curve::{
     eq,
     live::{Guard, Route, State},
 };
+use playback::Renderer;
 use realfft::RealFftPlanner;
 use serde_json::{Value, json};
 use std::{env, f32::consts::TAU, fs, path::Path, process::Command};
@@ -305,11 +306,17 @@ const SCENES: [&str; 14] = [
     "video", "game", "music", "dac", "wireless", "mixed", "speech", "relay", "unknown", "call",
     "surround", "odd", "peak", "idle",
 ];
-fn example(scene: &str, switches: u8) -> Value {
-    let eq = switches & 1 != 0;
-    let air = switches & 2 != 0;
-    let high = switches & 4 != 0;
-    let film = air && switches & 8 != 0;
+const MODES: [Option<Renderer>; 4] = [
+    None,
+    Some(Renderer::Classic),
+    Some(Renderer::Adaptive),
+    Some(Renderer::Film),
+];
+
+fn example(scene: &str, mode: Option<Renderer>, eq: bool, high: bool) -> Value {
+    let air = mode.is_some();
+    let adaptive = mode.is_some_and(Renderer::adaptive);
+    let film = mode == Some(Renderer::Film);
     let mut route = source();
     let mut expected = State::Extending;
     match scene {
@@ -353,7 +360,7 @@ fn example(scene: &str, switches: u8) -> Value {
         (false, true) => Profile::AirOnly,
         _ => Profile::Bypass,
     };
-    let (effective, delay) = profile.plan_for(clock, true, film);
+    let (effective, delay) = profile.plan_for(clock, high || adaptive, film);
     let mut rates: Vec<_> = route.source_hz.into_iter().collect();
     if route.streams > 1 {
         rates = vec![44100, 48000];
@@ -364,7 +371,8 @@ fn example(scene: &str, switches: u8) -> Value {
         "direct_streams":if linked{0}else{route.streams},"active_filter_channels":if linked{2}else{0},
         "filtered_game":linked && matches!(scene,"game"|"mixed"),
         "peak_guard_recent":linked && eq && scene=="peak",
-        "filter_linked":linked, "adaptive":eligible&&air, "film":eligible&&film,
+        "filter_linked":linked, "adaptive":eligible&&adaptive, "film":eligible&&film,
+        "classic_meter":eligible && mode == Some(Renderer::Classic),
         "profile":(eligible&&(eq||air)).then(||profile.name()),
         "effective_profile":effective.name(),"filter_rate_hz":clock,"rate_hz":clock,"stream_rates_hz":rates,
         "algorithmic_delay_frames":delay,"reported_delay_frames":delay,"air_model_rate_hz":effective.uses_air().then_some(RATE),
@@ -373,7 +381,7 @@ fn example(scene: &str, switches: u8) -> Value {
          "source_hz":route.source_hz,"device_hz":clock},
     });
     let list = [node];
-    let sink = playback::selected(&list, Some(1), None, playback::Renderer::Classic).0;
+    let sink = playback::selected(&list, Some(1), None, mode.unwrap_or_default()).0;
     let view = playback::describe(sink);
     let badge = playback::bar(&view, &[]);
     json!({"badge":badge["text"],"state":view["state"],"chain":view["chain"],"delay":view["delay_ms"],
@@ -387,10 +395,14 @@ fn data() -> Result<Value> {
     let paths: serde_json::Map<_, _> = SCENES
         .into_iter()
         .map(|scene| {
-            (
-                scene.to_owned(),
-                Value::Array((0..16).map(|s| example(scene, s)).collect()),
-            )
+            let mut paths = serde_json::Map::new();
+            for mode in MODES {
+                let name = mode.map_or("off", |renderer| renderer.label(false));
+                // The two remaining independent switches are EQ and High rates.
+                let states = (0..4).map(|i| example(scene, mode, i & 1 != 0, i & 2 != 0));
+                paths.insert(name.to_owned(), Value::Array(states.collect()));
+            }
+            (scene.to_owned(), Value::Object(paths))
         })
         .collect();
     let curves = curves();
@@ -504,67 +516,108 @@ mod tests {
 
     #[test]
     fn hold_keeps_selected_eq_and_delay_while_both_off_stays_direct() {
-        for s in SCENES {
-            if s != "idle" {
-                assert_eq!(example(s, 0)["badge"], "Direct");
+        for scene in SCENES {
+            if scene != "idle" {
+                assert_eq!(example(scene, None, false, false)["badge"], "Direct");
             }
         }
-        for s in ["speech", "relay", "mixed", "unknown", "game"] {
-            assert_eq!(example(s, 3)["badge"], "EQ");
-            assert_eq!(example(s, 2)["badge"], "Dry");
-            assert_eq!(example(s, 3)["delay"], 5.);
+        for mode in MODES.into_iter().flatten() {
+            let delay = if mode == Renderer::Film {
+                4336. / 48.
+            } else {
+                5.
+            };
+            for scene in ["speech", "relay", "mixed", "unknown", "game"] {
+                let wet = example(scene, Some(mode), true, false);
+                assert_eq!(wet["badge"], "EQ");
+                assert_eq!(example(scene, Some(mode), false, false)["badge"], "Dry");
+                assert_eq!(wet["delay"], delay);
+            }
+            for scene in ["call", "surround"] {
+                let path = example(scene, Some(mode), true, true);
+                assert_eq!(path["badge"], "Direct");
+                assert!(path["delay"].is_null());
+            }
         }
-        for s in ["call", "surround"] {
-            assert_eq!(example(s, 7)["badge"], "Direct");
-            assert!(example(s, 7)["delay"].is_null());
-        }
-        assert_eq!(example("music", 3)["state"], "uncertain");
-        assert_eq!(example("music", 3)["out"], "44.1 kHz");
-        assert_eq!(example("wireless", 3)["ceiling"], 18);
-        assert_eq!(example("dac", 7)["out"], "192 kHz");
-        assert_eq!(example("dac", 3)["out"], "48 kHz");
-        assert_eq!(example("odd", 3)["badge"], "EQ");
-        assert_eq!(example("odd", 3)["delay"], 0.);
-        assert_eq!(example("video", 3)["badge"], "EQ+A2");
     }
+
+    #[test]
+    fn renderer_selection_respects_the_clock_and_the_high_rate_preference() {
+        let classic = Some(Renderer::Classic);
+        let plus = Some(Renderer::Adaptive);
+        assert_eq!(example("video", classic, true, false)["badge"], "EQ+A1");
+        assert_eq!(example("video", plus, true, false)["badge"], "EQ+A2");
+        assert_eq!(
+            example("music", classic, true, false)["state"],
+            "unsupported"
+        );
+        assert_eq!(example("music", classic, true, false)["delay"], 0.);
+        assert_eq!(example("music", classic, true, true)["state"], "uncertain");
+        assert_eq!(example("music", plus, true, false)["state"], "uncertain");
+        assert_eq!(example("music", plus, true, false)["out"], "44.1 kHz");
+        for mode in [classic, plus, Some(Renderer::Film)] {
+            assert_eq!(example("wireless", mode, true, false)["ceiling"], 18);
+            assert_eq!(example("dac", mode, true, true)["out"], "192 kHz");
+            assert_eq!(example("dac", mode, true, false)["out"], "48 kHz");
+            assert_eq!(example("odd", mode, true, false)["badge"], "EQ");
+            assert_eq!(example("odd", mode, true, false)["delay"], 0.);
+        }
+    }
+
     #[test]
     fn film_only_changes_a_supported_air_path_and_keeps_its_delay_while_held() {
-        for s in SCENES {
-            for switches in 0..8 {
-                let normal = example(s, switches);
-                let longer = example(s, switches | 8);
-                if switches & 2 == 0 || matches!(s, "call" | "surround" | "odd" | "idle") {
-                    assert_eq!(normal, longer, "{s} {switches}");
-                } else {
-                    assert_eq!(normal["state"], longer["state"]);
-                    assert_eq!(normal["input"], longer["input"]);
-                    assert_eq!(normal["out"], longer["out"]);
-                    assert!((90.0..94.0).contains(&longer["delay"].as_f64().unwrap()));
-                    if normal["state"] != "extending" {
-                        assert_eq!(normal["badge"], longer["badge"]);
+        let film = Some(Renderer::Film);
+        for scene in SCENES {
+            for eq in [false, true] {
+                for high in [false, true] {
+                    let normal = example(scene, Some(Renderer::Adaptive), eq, high);
+                    let longer = example(scene, film, eq, high);
+                    if matches!(scene, "call" | "surround" | "odd" | "idle") {
+                        assert_eq!(normal, longer, "{scene}");
+                    } else {
+                        assert_eq!(normal["state"], longer["state"]);
+                        assert_eq!(normal["input"], longer["input"]);
+                        assert_eq!(normal["out"], longer["out"]);
+                        assert!((90.0..94.0).contains(&longer["delay"].as_f64().unwrap()));
+                        if normal["state"] != "extending" {
+                            assert_eq!(normal["badge"], longer["badge"]);
+                        }
                     }
                 }
             }
         }
-        assert_eq!(example("video", 11)["badge"], "EQ+Film");
-        assert_eq!(example("video", 10)["badge"], "Film");
-        assert_eq!(example("dac", 15)["delay"], 92.);
+        assert_eq!(example("video", film, true, false)["badge"], "EQ+Film");
+        assert_eq!(example("video", film, false, false)["badge"], "Film");
+        assert_eq!(example("dac", film, true, true)["delay"], 92.);
     }
+
     #[test]
     fn notices_follow_the_rendered_path_during_each_example() {
         for scene in SCENES {
-            for switches in 0..16 {
-                let path = example(scene, switches);
-                let game = matches!(scene, "game" | "mixed") && switches & 10 == 10;
-                let boosted = scene == "peak" && switches & 1 == 1;
-                assert_eq!(path["latencyNote"], game, "{scene} {switches}");
-                assert_eq!(path["peak"], boosted, "{scene} {switches}");
-                assert_eq!(path["badge"].as_str().unwrap().ends_with('!'), boosted);
+            for mode in MODES {
+                for eq in [false, true] {
+                    for high in [false, true] {
+                        let path = example(scene, mode, eq, high);
+                        let game =
+                            matches!(scene, "game" | "mixed") && mode == Some(Renderer::Film);
+                        let boosted = scene == "peak" && eq;
+                        assert_eq!(path["latencyNote"], game, "{scene} {mode:?}");
+                        assert_eq!(path["peak"], boosted, "{scene} {mode:?}");
+                        assert_eq!(path["badge"].as_str().unwrap().ends_with('!'), boosted);
+                    }
+                }
             }
         }
-        assert_eq!(example("peak", 11)["badge"], "EQ!");
-        assert_eq!(example("peak", 10)["badge"], "Dry");
+        assert_eq!(
+            example("peak", Some(Renderer::Film), true, false)["badge"],
+            "EQ!"
+        );
+        assert_eq!(
+            example("peak", Some(Renderer::Film), false, false)["badge"],
+            "Dry"
+        );
     }
+
     #[test]
     fn matched_comparison_keeps_the_actual_treble_correction() {
         let clean = samples(DEMO);

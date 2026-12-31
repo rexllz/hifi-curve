@@ -40,5 +40,19 @@ See [rebuilding and verifying the index](data/README.md#updates). The submodule 
 
 - Review changes to the locked dependency tree. Run `cargo audit` with a current RustSec database. Regenerate the notices using `cargo about generate --workspace --all-features --frozen docs/licenses.hbs -o THIRD_PARTY.txt`, normalize line endings to LF and trim trailing whitespace and empty lines. Review the licenses as well as the generated report.
 - Build the [offline listening room](docs/browser.md) and verify a local clip, playback switching, loudness matching, ABX reset and the route diagram in a current browser. Test a narrow window. Build and check the [standalone product guide](site/README.md) in both languages.
-- Check a staged install with `DESTDIR="$(mktemp -d)" ./install.sh`. Verify that it copies the library, both binaries and unit without enabling the service. Test the packaged sources from an empty directory using the locked build. Do not include local recordings, profiles, executable test clients or generated caches in the archive.
+- Test the packaged sources from an empty directory using the locked build. The staged install must copy the library, both binaries and unit without enabling the service. Keep local recordings, profiles, executable test clients and caches out of the archive.
 - Include a checksum and preserve the version, MIT license, model card and dependency notices. Review the [reporting guidance](SECURITY.md) before making a public tracker available.
+
+### Check the binary bundle
+
+Rust can embed absolute paths from the Cargo cache in stripped binaries. Build in a clean directory, remap local paths and scan the staged files, including hidden directories. For example, run the following from the project root.
+
+```sh
+stage=$(mktemp -d) &&
+RUSTFLAGS="--remap-path-prefix=$HOME=/builder --remap-path-prefix=$PWD=/source" \
+  DESTDIR="$stage" ./install.sh --noctalia-files &&
+printf 'Staged in %s\n' "$stage" &&
+grep -arFl -e "$HOME" -e "$PWD" "$stage"
+```
+
+Expect no matches (grep exit code 1). Check any separate Cargo, toolchain or build directories too. Unpack the finished archive into a new directory, install it with `DESTDIR="$(mktemp -d)" ./install.sh --prebuilt --noctalia-files` and compare its installed files with the originals.

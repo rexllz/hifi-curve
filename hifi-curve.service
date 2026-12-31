@@ -1,5 +1,5 @@
 [Unit]
-Description=Hi-Fi Curve stereo playback filters
+Description=Otofex stereo playback filters
 After=pipewire.service wireplumber.service
 Wants=pipewire.service wireplumber.service
 StartLimitIntervalSec=60

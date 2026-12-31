@@ -142,6 +142,7 @@ function draw(s) {
   const out=s.sink, p=s.playback;
   if (!chips.length) { initPresets(s.presets); initEqualizer(s.eq_model); }
   drawAir(s);
+  $("version").textContent=s.control_version || "";
   $("name").textContent=s.name;
   $("retry").hidden=!s.can_retry;
   $("live").textContent=p.label;
