@@ -141,7 +141,7 @@ The Web UI and panel refresh independently. A brief difference is possible betwe
 
 The desktop controls compare both the PipeWire node number and its per-session object serial. A stale volume or mute command is rejected if the default changed. Wait for the current device and try again. The dashboard clears an unfinished EQ draft when the output changes.
 
-After a persistent link fault, the filter on that output is withdrawn. If a service is running and an eligible default output has no filter, **Retry session** starts a new preview with the same effects, curve and rate preference. This manual restart can briefly interrupt other outputs. It leaves login settings untouched. A call, an unknown source format or an unsupported layout does not require a retry.
+If either stereo pair is missing or has the left and right channels crossed, the controls show a link problem. A persistent fault withdraws the filter on that output. Unknown channel positions alone hold Air 2 and still allow EQ. If a service is running and an eligible default output has no filter, **Retry session** starts a new preview with the same effects, curve and rate preference. This manual restart can briefly interrupt other outputs. It leaves login settings untouched. A call, an unknown source format or an unsupported layout does not require a retry.
 
 ## Command reference
 

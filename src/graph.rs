@@ -220,6 +220,10 @@ struct Graph {
     monitors: BTreeSet<u32>,
     links: BTreeMap<u32, (u32, u32, bool)>,
     ports: BTreeMap<u32, (u32, u32)>,
+    // Node info arrives asynchronously after its registry entry. Only
+    // remember the left/right tags belonging to playback nodes.
+    playback_nodes: BTreeSet<u32>,
+    sides: BTreeMap<u32, (u32, Side)>,
     workers: BTreeMap<u32, Worker>,
     failed: BTreeSet<u32>,
     armed: BTreeSet<u32>,
@@ -237,6 +241,48 @@ const SETTLE: Duration = Duration::from_millis(400);
 const POLICY_GRACE: Duration = Duration::from_millis(25);
 const RELINK: Duration = Duration::from_millis(120);
 
+// Port order and local port numbers are not channel positions. Registry
+// channel tags let us distinguish a crossed pair from two valid stereo links.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Side {
+    Left,
+    Right,
+}
+
+#[derive(Default)]
+struct StereoPair {
+    count: usize,
+    previous: Option<(u32, u32)>,
+    sides: [bool; 2],
+    invalid: bool,
+}
+
+impl StereoPair {
+    fn add(&mut self, graph: &Graph, link: u32, from: u32, to: u32) {
+        self.count += 1;
+        let Some(&(a, b)) = graph.ports.get(&link) else {
+            return;
+        };
+        if let Some((x, y)) = self.previous.replace((a, b)) {
+            self.invalid |= x == a || y == b;
+        }
+        let position = |port, node| {
+            graph
+                .sides
+                .get(&port)
+                .and_then(|&(parent, side)| (parent == node).then_some(side))
+        };
+        if let (Some(source), Some(sink)) = (position(a, from), position(b, to)) {
+            self.invalid |= source != sink || self.sides[source as usize];
+            self.sides[source as usize] = true;
+        }
+    }
+
+    fn verified(&self) -> bool {
+        self.count == 2 && !self.invalid && self.sides == [true, true]
+    }
+}
+
 /// One view of the graph for both route policy and the public snapshot.
 /// Keep both legs of each filter distinct from direct playback.
 #[derive(Default)]
@@ -247,7 +293,7 @@ struct Path {
     direct: BTreeSet<u32>,
     incoming: usize,
     channels: usize,
-    duplicate_return: bool,
+    wrong_return: bool,
     broken_input: bool,
     incomplete_ports: bool,
     conflict: bool,
@@ -258,7 +304,7 @@ impl Path {
     }
     fn broken_path(&self) -> bool {
         !self.feeding.is_empty()
-            && (self.channels != 2 || self.duplicate_return || self.broken_input || self.conflict)
+            && (self.channels != 2 || self.wrong_return || self.broken_input || self.conflict)
     }
     fn source(&self) -> Option<u32> {
         (self.feeding.len() == 1).then(|| *self.feeding.first().unwrap())
@@ -283,35 +329,23 @@ impl Graph {
                 _ => {}
             }
         }
-        let mut returned = BTreeSet::new();
-        let mut filled = BTreeSet::new();
-        let mut stereo = BTreeMap::<u32, (usize, BTreeSet<u32>, BTreeSet<u32>)>::new();
+        let mut returned = StereoPair::default();
+        let mut stereo = BTreeMap::<u32, StereoPair>::new();
         for (&link, &(from, to, active)) in &self.links {
             if !active {
                 continue;
             }
             if Some(from) == path.send {
                 if to == id {
-                    path.channels += 1;
-                    if let Some(&(source, sink)) = self.ports.get(&link) {
-                        path.duplicate_return |= !returned.insert(source) || !filled.insert(sink);
-                    } else {
-                        path.incomplete_ports = true;
-                    }
+                    returned.add(self, link, from, to);
                 } else if !self.monitors.contains(&to) {
                     path.conflict = true;
                 }
             } else if Some(to) == path.input.map(|p| p.0) {
                 path.feeding.insert(from);
                 path.incoming += 1;
-                let ports = self.ports.get(&link);
-                path.incomplete_ports |= ports.is_none();
                 if self.nodes.get(&from).is_some_and(|p| p.negotiated_stereo) {
-                    let (count, origins, inputs) = stereo.entry(from).or_default();
-                    *count += 1;
-                    if let Some(&(origin, input)) = ports {
-                        path.broken_input |= !origins.insert(origin) || !inputs.insert(input);
-                    }
+                    stereo.entry(from).or_default().add(self, link, from, to);
                 }
             } else if to == id {
                 path.direct.insert(from);
@@ -319,7 +353,13 @@ impl Graph {
         }
         // A valid mono stream can fan out to both inputs. Only withdraw a
         // filter for a broken input pair when the source is confirmed stereo.
-        path.broken_input |= stereo.values().any(|(count, ..)| *count != 2);
+        path.channels = returned.count;
+        path.wrong_return = returned.invalid;
+        path.broken_input = stereo.values().any(|pair| pair.count != 2 || pair.invalid);
+        // A missing label can keep EQ playing. Only a positive conflict
+        // or a physically broken pair can trigger filter withdrawal.
+        path.incomplete_ports =
+            !returned.verified() || stereo.values().any(|pair| !pair.verified());
         path
     }
     fn route(&self, id: u32, path: &Path, wireless: bool) -> Route {
@@ -737,6 +777,23 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                     query();
                     return;
                 }
+                if obj.type_ == ObjectType::Port {
+                    if let Some(p) = obj.props
+                        && let Some(node) = p.get("node.id").and_then(|s| s.parse().ok())
+                        && graph.borrow().playback_nodes.contains(&node)
+                    {
+                        let side = match p.get("audio.channel") {
+                            Some("FL") => Side::Left,
+                            Some("FR") => Side::Right,
+                            _ => return,
+                        };
+                        graph.borrow_mut().sides.insert(id, (node, side));
+                        if follow {
+                            query();
+                        }
+                    }
+                    return;
+                }
                 if obj.type_ == ObjectType::Link {
                     let Ok(link) = reg.bind::<Link, _>(obj) else {
                         return;
@@ -779,6 +836,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 let Ok(node) = reg.bind::<Node, _>(obj) else {
                     return;
                 };
+                graph.borrow_mut().playback_nodes.insert(id);
                 let info_query = query.clone();
                 let param_query = query.clone();
                 let params = graph.clone();
@@ -923,6 +981,10 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 let mut state = graph_remove.borrow_mut();
                 let removed_node = state.nodes.remove(&id).is_some();
                 let removed_monitor = state.monitors.remove(&id);
+                let removed_side = state.sides.remove(&id).is_some();
+                if state.playback_nodes.remove(&id) {
+                    state.sides.retain(|_, (node, _)| *node != id);
+                }
                 if removed_node {
                     for worker in state.workers.values_mut() {
                         worker.forget_source(id);
@@ -933,7 +995,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 state.retire(id);
                 state.failed.remove(&id);
                 state.armed.remove(&id);
-                if follow && (removed_node || removed_link || removed_monitor) {
+                if follow && (removed_node || removed_link || removed_monitor || removed_side) {
                     removal_query();
                 }
             })
@@ -997,7 +1059,7 @@ mod tests {
         assert!(path.broken_path());
         path.channels = 2;
         assert!(!path.broken_path());
-        path.duplicate_return = true;
+        path.wrong_return = true;
         assert!(path.broken_path());
 
         let mut graph = Graph::default();
@@ -1101,6 +1163,19 @@ mod tests {
             (12, (57, 44)),
             (13, (61, 45)),
         ]);
+        use Side::{Left, Right};
+        graph.sides.extend([
+            (78, (3, Left)),
+            (79, (3, Right)),
+            (98, (1, Left)),
+            (99, (1, Right)),
+            (57, (4, Left)),
+            (61, (4, Right)),
+            (44, (2, Left)),
+            (45, (2, Right)),
+            (70, (5, Left)),
+            (71, (5, Right)),
+        ]);
         let status = graph.snapshot();
         let out = &status["outputs"][0];
         assert_eq!(out["filter_rate_hz"], 96000);
@@ -1132,6 +1207,23 @@ mod tests {
         let held = |g: &Graph| g.route(1, &g.path(1, 200), false).hold();
         use hifi_curve::live::State;
         assert_eq!(held(&graph), None);
+        // Unique port IDs can still map the left side to the right. Check
+        // both legs, including a transiently missing or reused port.
+        for (a, b, parent) in [(98, 99, 1), (57, 61, 4)] {
+            graph.sides.insert(a, (parent, Right));
+            graph.sides.insert(b, (parent, Left));
+            assert_eq!(held(&graph), Some(State::NoRoute));
+            assert!(graph.path(1, 200).broken_path());
+            graph.sides.insert(b, (parent, Right));
+            graph.sides.remove(&a);
+            assert_eq!(held(&graph), Some(State::NoRoute));
+            assert!(!graph.path(1, 200).broken_path());
+            graph.sides.insert(a, (739, Right));
+            assert_eq!(held(&graph), Some(State::NoRoute));
+            assert!(!graph.path(1, 200).broken_path());
+            graph.sides.insert(a, (parent, Left));
+            assert_eq!(held(&graph), None);
+        }
         // A monitor of the return may be connected in parallel. Unknown
         // destinations or a second playback sink still invalidate the path.
         graph.links.insert(40, (3, 127, true));

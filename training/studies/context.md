@@ -1,0 +1,79 @@
+# Do neighboring frames help a second stage?
+
+This offline experiment tests whether a second network can reduce mistakes in [Air 2](../../docs/adaptive.md) by consulting the next few frames. The Linux player and browser builds keep the same 5 ms model. Use a separate checkout for this experiment. Substituting these weights in either player would give the network the wrong input and output meanings.
+
+## Method
+
+Keep the first-stage 5 ms result and save just its difference from the time-aligned input. The second stage uses 2,048-sample Hann windows at 48 kHz and a 512-sample hop. Both channels share the same gain per band. The [original two-stage study](calibration.md) analyzed one window at a time. This study makes three changes.
+
+1. The estimator sees changes in the input spectrum and the level of the existing addition up to four hops ahead. Weights decrease from four to one. If there is no active correction in a future frame, use the current input spectrum and the power floor for the missing addition. No clean reference features enter the network.
+2. A teacher with the clean reference scores gain factors between zero and two in steps of 0.25. Pool each gain's change in squared spectral magnitude error across nine frames, with triangular weights from one to five and back. Use the minimum-cost factor per 1 kHz band from 8 to 20 kHz. A second target estimates the benefit of scaling the correction by 1.5, relative to leaving the input alone.
+3. Use the frozen first-stage output to test both the standard and [extended, varied training recipes](../README.md). The loss multiplier for `--weighted` in this study is `1 + 0.75 × helpfulness × (target_gain − 1)`. The network estimates 12 gains and 12 confidence values. A cap, confidence penalty and the existing `--bounded` energy checks affect the addition only.
+
+A straightforward streaming version would cost 240 + 2,048 + 4 × 512 = 4,336 frames, or **about 90.33 ms** at 48 kHz. This is a buffering estimate. The research tool works on files. No real-time performance or lip sync has been measured for it.
+
+## Model selection on development audio
+
+The 202 training recordings produce 1,873,256 usable windows with the 20 s recipe and 5,322,435 with the 60 s recipe. Both use the same 258,058 development windows from 29 separate recordings. The balanced sampler limits each training recording to eight batches. For each recipe we trained four 295,384-parameter networks for 16 epochs using plain training, dropout, dropout with balanced sampling, and dropout with weighted loss. Each automatic CPU/Vulkan probe selected Vulkan. Each restored checkpoint matched its saved weights byte for byte. See [eight runs](../../docs/results/adaptive/context-fits.csv) and [128 epoch records](../../docs/results/adaptive/context-epochs.csv).
+
+The [48 development comparisons](../../docs/results/adaptive/context-screen.csv) combine each fitted model with caps 1.5, 1.75 and 2, and confidence penalties 1 and 1.25. Use only the bounded render. The [evaluation](../../docs/adaptive.md#held-out-recordings) gives 20 qualifying references × 15 damaged variants. Values below are reductions in normalized spectral magnitude error against the clean recording, in percentage points (pp).
+
+| System | 12–20 kHz mean | 8–20 kHz mean | Worst changes, 12 / 8 | Largest clean / weak-treble edits |
+| --- | ---: | ---: | ---: | ---: |
+| [Live Air 2](../../docs/results/adaptive/revised-dev.csv) | 4.426 | 2.271 | −0.922 / −0.121 | −42.94 / −38.16 dB |
+| [Selected centered model](../../docs/results/adaptive/context-dev.csv) | 4.536 | 2.324 | −0.681 / −0.089 | −43.33 / −37.22 dB |
+
+Require higher means in both bands, no losses of 1 pp or more, no new sample overs and no extra clean edits above −60 dB. Limit the increases in largest clean and weak-treble edits to 1 and 2 dB. Of 48 settings, 27 cleared these requirements. To prioritize smaller unintended edits we further preferred no increase in the largest clean edit and at most a 1 dB increase on weak-treble variants. Four settings met that preference. Among those, the highest sum of mean gains used the short weighted recipe at epoch 15, cap 1.5 and confidence penalty 1. Development improvements were small, +0.110 and +0.052 pp. Both paired bootstrap intervals included zero. This screen involved model selection.
+
+## Frozen decision
+
+Test only that candidate against the unmodified live Air 2 on [40 new recordings](../../model/adaptive/context.txt). See [provenance and separation](../../model/adaptive/README.md#centered-context-study). The previous 38, 44 and 87 recordings have no role in selecting these weights or in this decision.
+
+| File | SHA-256 |
+| --- | --- |
+| Decision manifest | `b115bb2b2175dfd3fa346e4dea0243d63784d460cb8f1e4704a9b85bb9427873` |
+| [Second stage](context.f32le), 1,181,536 bytes, MIT | `3da9c998f738303cbc2ce35b50ecd53106fe216cb6259b0f7998dd22aef0e88f` |
+| Live first stage | `4dce073bd925cda962f867a2928fbbbb051dec3bf6a90cbe1aa49cc00d1e85d3` |
+
+Require both paired 95% recording-bootstrap lower bounds to exceed zero, no extra losses of at least 1 pp in either band, no additional sample overs and no extra unencoded edits above −60 dB. Reject any increase above 1 pp in either worst loss, above 1 dB in the largest clean edit or above 2 dB in the largest weak-treble edit. A pass would justify a listening trial. It cannot establish human preference. Never use this panel for additional candidate selection.
+
+## Reproduce
+
+Use a full Git checkout with commit `4818346`, the [training prerequisites](../README.md) and a private scratch directory on disk. The commands below reproduce the short weighted model. Use separate directories for different recipes. Allow at least 75 GiB for the short recipe, more than 200 GiB for the long recipe. Omit the GPU feature to use CPU training. Different toolchains, codec versions and numerical backends can change results.
+
+```sh
+root=$PWD
+study="$root/training/studies"
+box=$(mktemp -d /var/tmp/air-context.XXXXXXXX)
+mkdir "$box/tree"
+git archive 4818346 | tar -xf - -C "$box/tree"
+cd "$box/tree"
+git apply "$study/calibration.patch"
+git apply "$study/context.patch"
+export CARGO_TARGET_DIR="$box/build"
+cd training
+cargo test --locked --release --features gpu
+cargo build --locked --release --features gpu --bins
+bin="$CARGO_TARGET_DIR/release"
+manifest="$root/model/adaptive/sources.txt"
+"$bin/prepare" "$manifest" "$box/data" --download
+for split in dev train
+do
+    "$bin/correction" "$manifest" "$box/data" "$box/delta" "$split"
+    "$bin/calibrate" "$manifest" "$box/data" "$box/delta" "$split" learn
+done
+"$bin/fit" "$manifest" "$box/data" "$box/fit" --auto --dropout --weighted
+"$bin/calibrate" "$manifest" "$box/data" "$box/delta" dev "$box/fit/best.f32le" 1.5 1 --bounded > "$box/dev.csv"
+"$bin/summarize" "$manifest" dev "$root/docs/results/adaptive/revised-dev.csv" "$box/dev.csv"
+```
+
+For the long recipe add `--extended --varied` to `prepare`. To evaluate the published checkpoint directly, stop after building the binaries in the patched tree and use the following commands. The second-stage CSV reports zero for the unavailable cutoff. Its activity counter measures windows with positive gain. Compare the aligned signals and edit statistics.
+
+```sh
+panel="$root/model/adaptive/context.txt"
+"$bin/prepare" "$panel" "$box/new" --download
+"$bin/correction" "$panel" "$box/new" "$box/edits" audit
+"$bin/evaluate" "$panel" "$box/new" audit bundled > "$box/first.csv"
+"$bin/calibrate" "$panel" "$box/new" "$box/edits" audit "$study/context.f32le" 1.5 1 --bounded > "$box/second.csv"
+"$bin/summarize" "$panel" audit "$box/first.csv" "$box/second.csv"
+```

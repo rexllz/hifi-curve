@@ -2,7 +2,7 @@
 
 This separate Rust workspace is for offline experiments. Playback embeds the selected weights at build time and needs no training tools or GPU. See the [model card](../model/adaptive/README.md) and [held-out results](../docs/adaptive.md#held-out-recordings).
 
-The [longer context study](studies/README.md) and [two-stage experiment](studies/calibration.md) have separate reproducible patches, candidate weights and evaluation panels. Keep their workspaces separate.
+The [longer context study](studies/README.md), [two-stage experiment](studies/calibration.md) and [centered context experiment](studies/context.md) have reproducible patches, candidate weights and different evaluation panels. Keep their workspaces separate. The centered context study applies two patches in order.
 
 ## Inspect the results without downloading audio
 
