@@ -137,7 +137,10 @@ impl Processor {
                 .source_hz
                 .is_some_and(|r| r < 44_100 && (r / 2).abs_diff(hz) <= 1600);
         let transport = if self.route.wireless { 0.72 } else { 1. };
-        let dynamics = 0.24 + 0.76 * ramp((self.motion - 0.045) / 0.095);
+        // Keep very little synthetic level on stationary material. A new
+        // attack can contribute before the 100 ms estimate catches up.
+        let sustained = 0.05 + 0.95 * ramp((self.motion - 0.045) / 0.095);
+        let dynamics = sustained + (1. - sustained) * 0.25 * ramp((contrast - 0.05) / 0.16);
         let mut added_power = 0.;
         for (i, gain) in self.gains.iter_mut().enumerate() {
             let b = START + i;
@@ -154,29 +157,37 @@ impl Processor {
             };
             let prob = probability(prediction[TARGETS + i]);
             let confidence = ramp((prob - if supported { 0.22 } else { 0.40 }) / 0.45);
-            let target = envelope(prediction[i]).min(-30.).min(obs.db[donor]);
+            // Follow donor attacks within ±2.5 dB and gently taper the top
+            // octave. Both the absolute and donor-relative ceilings remain.
+            let rise = ramp((obs.db[donor] - obs.smooth_db[donor] + 3.) / 9.);
+            let tilt = -2. * ((b as f32 - 13.) / 6.);
+            let target = (envelope(prediction[i]) + 5. * (rise - 0.5) + tilt)
+                .min(-30.)
+                .min(obs.db[donor]);
             let missing = ramp((target - obs.db[b] - 3.) / 9.);
             let desired = evidence * confidence * missing * transport * dynamics;
-            // Attack over 12 ms and relax over 40 ms. Suppress a band
-            // immediately if it has returned, including at track changes.
-            *gain += (desired - *gain)
-                * if desired > *gain {
-                    0.188_064
-                } else {
-                    0.060_587
-                };
+            // At 2.5 ms per hop the time constants are about 4.2 ms and
+            // 15.4 ms. These change the residual, never the dry signal.
+            *gain += (desired - *gain) * if desired > *gain { 0.45 } else { 0.15 };
             if *gain < 0.025 || missing <= 0. || obs.db[donor] < -62. || obs.db[b] > -38. {
                 continue;
             }
             let power = (obs.level * 10f32.powf(target * 0.1) - obs.power[b]).max(0.);
             let scale = (power / obs.power[donor].max(1e-20)).sqrt().min(1.) * *gain;
+            let average = obs.power[donor] / PER_BAND as f32;
             for j in 0..PER_BAND {
                 let k = b * PER_BAND + j;
                 if k < bin {
                     continue;
                 }
+                // Reduce copies of sharp donor peaks. Move partway toward
+                // uniform magnitude while retaining phase and stereo balance.
+                let src = donor * PER_BAND + j;
+                let local = z[0][src].norm_sqr() + z[1][src].norm_sqr();
+                let uniform = (average / local.max(1e-20)).sqrt().min(2.);
+                let shape = 1. + 0.60 * (uniform - 1.);
                 for c in 0..2 {
-                    out[c][k] = z[c][donor * PER_BAND + j] * scale;
+                    out[c][k] = z[c][src] * scale * shape;
                     added_power += out[c][k].norm_sqr();
                 }
             }

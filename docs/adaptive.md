@@ -27,7 +27,7 @@ To compare the effect itself, keep volume, EQ and graph rate fixed. Use **Play 1
 
 1. The host follows active links, negotiated PCM formats and output changes. It supplies a lone input's PCM rate when known. A mixer upstream can hide the number of actual applications. No microphone or application names are needed.
 2. The engine analyzes a 48 kHz copy with 5 ms windows every 2.5 ms. It tracks roughly 60 ms of previous spectral energy, looking for a sustained drop around 7–16 kHz. An edge near the Nyquist limit of a low-rate source is supporting evidence. An intact wide spectrum, silence or a weak donor can prevent synthesis.
-3. The [network](../model/adaptive/README.md) estimates twelve clean band levels and twelve deficit scores over 8–20 kHz. It runs only when the signal and device permit a correction. A stereo-linked renderer shifts existing bins, checks local deficits and limits the total power of the addition. Its 12 ms attack and 40 ms release affect the synthetic component. No extra future samples are required for the trailing estimates.
+3. The [network](../model/adaptive/README.md) estimates twelve clean band levels and twelve deficit scores over 8–20 kHz. It runs only when the signal and device permit a correction. A stereo-linked renderer shifts existing bins, softens narrow donor peaks, follows transients and limits the total power of the addition. Its roughly 4.2 ms attack and 15.4 ms release affect only the synthetic component. No extra future samples are required for the trailing estimates.
 4. The original signal stays at the graph rate, delayed to match the added signal. When there is little sample headroom, the renderer reduces the contribution it adds. The separate final stereo overflow guard can still act on above-full-scale audio, including EQ boosts. No fixed trim or full-band lookahead limiter is used by the independent effects.
 5. The wired rate preference asks PipeWire for the highest advertised stereo candidate among 192, 176.4, 96 and 88.2 kHz. PipeWire can decline. Bluetooth keeps its negotiated transport. Processing an existing high-rate signal preserves the native dry path. A higher output clock alone cannot fill in missing musical information.
 
@@ -55,9 +55,21 @@ The top-level `stream_rates_hz`, `filter_rate_hz`, `rate_hz` and `air_model_rate
 
 A route revision prevents a late reading from a previous player being attached to the next one. The controller also checks current links and the observed route before displaying a live result. They cannot identify headphones behind an analog amplifier or read the final acoustic response. A hardware display and the server's PCM rate may differ.
 
+## Renderer selection
+
+The revised renderer keeps the causal 295,384-coefficient network. It reduces the contribution on steady sounds, follows the rise of the donor band, adds a gentle downward tilt to the predicted targets and moves donor bins 60% toward a more uniform magnitude within each band. Both channels use the same factor. The per-frame power budget, sample headroom rules and 5 ms delay at 48 kHz are unchanged.
+
+The [development render](results/adaptive/revised-dev.csv) improved mean 12–20 kHz error by 4.4259 pp against decoded audio. The [earlier renderer](results/adaptive/dev.csv) improved it by 4.1137 pp on the same 300 variants. The number of losses of at least 1 pp fell from seven to zero, with those seven losses concentrated on one recording. The 8–20 kHz mean moved from 2.19 to 2.27 pp. The largest clean edit was −42.94 dB. These are selection data.
+
+We also trained 29 predictors including a 669,208-parameter network and models with 20 ms of future context. The best delayed predictor by mean 12–20 kHz gain reached 4.4335 pp with this renderer. It dropped to 2.2591 pp on 8–20 kHz versus 2.2715 pp for the causal model. This small, inconsistent difference does not justify extra latency even for movies. We are keeping that experiment in the offline trainer.
+
 ## Held-out recordings
 
-The [manifest](../model/adaptive/sources.txt) assigns 202 recordings to training, 29 to development, 26 to testing and 29 to reserve. Test uploaders are disjoint from training and development. Only training rows contribute gradients. Development was used for checkpoint and renderer decisions, so it is optimistic evidence. The test was run after selecting the checkpoint and renderer. The reserve is unscored.
+### Original Air 2 evaluation
+
+This historical panel uses the original renderer at [db4d2d0](https://github.com/rexllz/hifi-curve/tree/db4d2d0).
+
+The [manifest](../model/adaptive/sources.txt) assigns 202 recordings to training, 29 to development, 26 to testing and 29 to reserve. Test uploaders are disjoint from training and development. Only training rows contribute gradients. Development was used for checkpoint and renderer decisions, so it is optimistic evidence. The test was run after selecting the checkpoint and renderer. The original evaluation did not use the reserve.
 
 We evaluated all **416** test combinations at 48 kHz. Each recording supplies one unencoded reference control and 15 degraded variants. Eight references had very little energy at 12–20 kHz, below −55 dB relative to the total spectrum. Their 120 degraded variants are reported separately because dividing by a nearly empty reference band can magnify small edits. The remaining **18 recordings** supply 270 degraded variants. They are correlated within each recording.
 

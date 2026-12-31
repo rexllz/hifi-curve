@@ -11,6 +11,9 @@ use std::{
 struct Case<'a> {
     id: &'a str,
     condition: &'a str,
+    // Match time origins, clean energy and decoded errors across reports.
+    alignment: [f64; 3],
+    ref8: f64,
     ref12: f64,
     dry: [f64; 2],
     wet: [f64; 2],
@@ -38,6 +41,8 @@ fn read<'a>(data: &'a str, split: &str, tracks: &BTreeSet<String>) -> Vec<Case<'
             Case {
                 id,
                 condition,
+                alignment: [number(cols[3]), number(cols[4]), number(cols[5])],
+                ref8: number(cols[12]),
                 ref12: number(cols[15]),
                 dry: [number(cols[13]), number(cols[16])],
                 wet: [number(cols[14]), number(cols[17])],
@@ -112,6 +117,59 @@ fn report(rows: &[Case], condition: &str, band: usize) {
     }
 }
 
+/// Resample whole recordings. Codecs made from the same excerpt are
+/// correlated. A sensitivity interval does not test audibility or preference.
+fn interval(means: &[f64]) -> (f64, f64) {
+    assert!(!means.is_empty());
+    let mut seed = 0xcc052f1780f37177_u64;
+    let mut draws: Vec<f64> = (0..10_000)
+        .map(|_| {
+            let mut s = 0.;
+            for _ in means {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                let i = (u128::from(seed) * means.len() as u128) >> 64;
+                s += means[i as usize];
+            }
+            s / means.len() as f64
+        })
+        .collect();
+    draws.sort_by(f64::total_cmp);
+    (draws[249], draws[9749])
+}
+
+type Scores = BTreeMap<(String, String), [f64; 2]>;
+
+fn compare(rows: &[Case], first: &Scores) {
+    for b in [1, 0] {
+        let mut by_id = BTreeMap::<&str, (f64, usize)>::new();
+        for r in rows
+            .iter()
+            .filter(|r| r.condition != "clean" && r.ref12 >= -55.)
+        {
+            let right = first[&(r.id.to_owned(), r.condition.to_owned())][b];
+            let sum = by_id.entry(r.id).or_default();
+            sum.0 += right - r.wet[b];
+            sum.1 += 1;
+        }
+        if by_id.len() < 2 {
+            continue;
+        }
+        let means: Vec<_> = by_id.values().map(|&(s, n)| s / n as f64).collect();
+        let (lo, hi) = interval(&means);
+        println!(
+            "  vs first file, {}–20 kHz: {:+.3} pp, {}/{} recordings positive, recording bootstrap 2.5–97.5% [{:+.3}, {:+.3}]",
+            8 + b * 4,
+            means.iter().sum::<f64>() / means.len() as f64,
+            means.iter().filter(|&&m| m > 0.).count(),
+            means.len(),
+            lo,
+            hi
+        );
+    }
+}
+
 fn main() {
     let args: Vec<_> = env::args().collect();
     assert!(
@@ -125,12 +183,18 @@ fn main() {
         .map(|t| t.id)
         .collect::<BTreeSet<_>>();
     let mut expected = None;
+    let mut first = None;
     for file in &args[3..] {
         let data = fs::read_to_string(file).unwrap();
         let rows = read(&data, split, &ids);
         let dry: BTreeMap<_, _> = rows
             .iter()
-            .map(|r| ((r.id.to_owned(), r.condition.to_owned()), (r.ref12, r.dry)))
+            .map(|r| {
+                (
+                    (r.id.to_owned(), r.condition.to_owned()),
+                    (r.alignment, r.ref8, r.ref12, r.dry),
+                )
+            })
             .collect();
         if let Some(previous) = &expected {
             assert_eq!(&dry, previous, "dry data differs between files")
@@ -167,6 +231,15 @@ fn main() {
         for b in [1, 0] {
             report(&rows, "all", b);
         }
+        if let Some(first) = &first {
+            compare(&rows, first);
+        } else {
+            first = Some(
+                rows.iter()
+                    .map(|r| ((r.id.to_owned(), r.condition.to_owned()), r.wet))
+                    .collect::<Scores>(),
+            );
+        }
     }
 }
 
@@ -177,6 +250,15 @@ mod tests {
     fn order_statistics() {
         assert_eq!(median(vec![6., 2., 3., 4.]), 3.5);
         assert_eq!(median(vec![-8., 1., 0.]), 0.);
+    }
+    #[test]
+    fn resampling_keeps_recordings_together() {
+        assert_eq!(interval(&[0.; 18]), (0., 0.));
+        assert_eq!(interval(&[-1., 1.]), (-1., 1.));
+        let clips = [1., 1., 1., 1., 0., -0.5, 2.];
+        let (lo, hi) = interval(&clips);
+        assert!(lo < 0.75 && hi > 0.75);
+        assert_eq!((lo, hi), interval(&clips));
     }
     #[test]
     fn frozen_panels_are_complete() {

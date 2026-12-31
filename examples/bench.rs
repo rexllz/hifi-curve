@@ -14,6 +14,12 @@ fn exercise(rate: u32, block: usize, mode: Profile) {
     #[cfg(feature = "neural")]
     if adaptive {
         fx = fx.with_adaptive(hifi_curve::adaptive::Network::bundled());
+        fx.set_route(hifi_curve::live::Route {
+            source_hz: Some(rate),
+            device_hz: Some(rate),
+            streams: 1,
+            ..Default::default()
+        });
     }
     let mut seed = 3726183u32;
     let mut noise = || {

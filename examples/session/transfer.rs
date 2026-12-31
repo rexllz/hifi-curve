@@ -206,6 +206,12 @@ fn measure(
     #[cfg(feature = "neural")]
     if rig.adaptive {
         fx = fx.with_adaptive(hifi_curve::adaptive::Network::bundled());
+        fx.set_route(hifi_curve::live::Route {
+            source_hz: Some(rate),
+            device_hz: Some(rate),
+            streams: 1,
+            ..Default::default()
+        });
     }
     if let Some(weights) = eq {
         fx = fx.with_eq(hifi_curve::eq::parse(weights)?);

@@ -14,7 +14,7 @@ cargo run --locked --release --bin summarize -- "$manifest" test \
     "$scores/adaptive.csv" "$scores/linear.csv" "$scores/classic.csv"
 ```
 
-The summary checks complete recording/condition keys and compares identical dry data. It reports median dry and processed error, median and mean paired reductions, worst individual change, and counts at a 1 percentage point threshold. The two band summaries use the same reference screen. The clean controls and variants of weak-treble references are retained.
+The summary checks complete recording/condition keys and compares identical dry data. When comparing files, the first is the baseline. Positive paired differences indicate lower error in the later file. For a sensitivity check, the tool samples whole recordings with replacement 10,000 times using a fixed seed and reports the 2.5th and 97.5th percentiles of recording means. Conditions within a recording stay together. It reports median dry and processed error, median and mean paired reductions, worst individual change, and counts at a 1 percentage point threshold. The two band summaries use the same reference screen. The clean controls and variants of weak-treble references are retained.
 
 ## Prepare a private work directory
 
