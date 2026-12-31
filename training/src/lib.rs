@@ -7,6 +7,8 @@ use std::{
     path::{Path, PathBuf},
 };
 
+pub mod metric;
+
 pub const RATE: usize = 48000;
 pub const SECONDS: usize = 20;
 pub const EXTENDED_SECONDS: usize = 60;
