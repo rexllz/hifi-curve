@@ -324,3 +324,102 @@ pub fn tests(rig: &Rig, full: bool, multi: bool) -> Result<()> {
     }
     Ok(())
 }
+
+// Unlike the transfer probe, each source exits immediately after its last
+// sample. The monitor is on the virtual output only. Never connect a capture
+// port to a microphone. A final 77 ms sound is shorter than Film's delay.
+pub fn tails(rig: &Rig) -> Result<()> {
+    use std::{io::Write, process::Stdio, thread::sleep, time::Duration};
+
+    rig.metadata("clock.force-rate", 48_000)?;
+    rig.metadata("clock.force-quantum", 256)?;
+    let _filter = rig
+        .adaptive
+        .then(|| rig.run("air-only", false))
+        .transpose()?;
+    let path = rig.home.path().join("tails.f32");
+    let mut tap = Task(
+        rig.cmd("pw-cat")
+            .args([
+                "-a",
+                "-r",
+                "--target",
+                "0",
+                "--rate",
+                "48000",
+                "--channels",
+                "2",
+                "--format",
+                "f32",
+                "-P",
+                "{node.name=test.boundary adapter.auto-port-config={mode=dsp position=preserve}}",
+                "-n",
+                "192000",
+                "-",
+            ])
+            .stdout(fs::File::create(&path)?)
+            .spawn()?,
+    );
+    rig.ports("test.boundary:input_FR")?;
+    for ch in ["FL", "FR"] {
+        rig.link(
+            &format!("fixture.main:monitor_{ch}"),
+            &format!("test.boundary:input_{ch}"),
+        )?;
+    }
+    let lengths = [24_000_usize, 27_381, 3_690];
+    for (index, len) in lengths.into_iter().enumerate() {
+        sleep(Duration::from_millis(350));
+        let samples: Vec<_> = (0..len)
+            .flat_map(|t| {
+                let mut sample = [0f32; 2];
+                sample[index % 2] = if t % 48 < 24 { 0.04 } else { -0.04 };
+                sample.into_iter().flat_map(f32::to_le_bytes)
+            })
+            .collect();
+        let mut player = Task(
+            rig.cmd("pw-play")
+                .args(["--raw", "--rate=48000", "--channels=2", "--format=f32", "-"])
+                .stdin(Stdio::piped())
+                .spawn()?,
+        );
+        player
+            .0
+            .stdin
+            .take()
+            .ok_or("missing input")?
+            .write_all(&samples)?;
+        wait_for("client drain", || Ok(player.0.try_wait()?.is_some()))?;
+        ensure(player.0.wait()?.success(), "client failed to drain")?;
+    }
+    wait_for("tail capture", || Ok(tap.0.try_wait()?.is_some()))?;
+    let status = tap.0.wait()?;
+    let samples = fs::read(path)?;
+    // pw-cat can exit 1 on reaching its own -n limit. Require a normal
+    // exit, every requested frame and the exact sequence on both channels.
+    ensure(matches!(status.code(), Some(0 | 1)), "tail capture aborted")?;
+    ensure(samples.len() == 192_000 * 8, "truncated recording")?;
+    let mut observed = Vec::new();
+    let mut last = None;
+    for sample in samples.as_chunks::<4>().0.as_chunks::<2>().0 {
+        let pair = [0, 1].map(|i| f32::from_le_bytes(sample[i]).abs() > 0.02);
+        let channel = match pair {
+            [false, false] => None,
+            [true, false] => Some(0),
+            [false, true] => Some(1),
+            _ => return Err("overlapping streams on isolated output".into()),
+        };
+        if let Some(c) = channel {
+            if last != channel {
+                observed.push((c, 0usize));
+            }
+            observed.last_mut().unwrap().1 += 1;
+        }
+        last = channel;
+    }
+    println!("Separated channel runs {observed:?}");
+    ensure(
+        observed == [(0, lengths[0]), (1, lengths[1]), (0, lengths[2])],
+        "an old tail, missing frames or a channel swap crossed a stream boundary",
+    )
+}

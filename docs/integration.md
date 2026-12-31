@@ -18,6 +18,9 @@ probe=target/release/examples/session
 "$probe" --film --browser --matrix
 "$probe" --film --media
 "$probe" --film --demo
+"$probe" --tails
+"$probe" --adaptive --tails
+"$probe" --film --tails
 "$probe" --browser --routes-only --stress
 ```
 
@@ -28,6 +31,7 @@ probe=target/release/examples/session
 - **HTML media** plays a local 96 kb/s AAC or Opus clip in Firefox. It compares normal routing with a filtered route. Change the default output three times. Stop and reattach the filter three times while playback continues. Removing the current device is a separate check. The browser may pause when a headset disappears. Compare with direct playback and check a fresh client on the surviving device. No command tries to resume the user's player.
 - **Demo** checks both versions of the shared [CC0 clip](../control/assets/README.md) and automatic stop. **AutoEq** checks matching on hotplug, unknown devices and manual override.
 - **ALSA** sends aplay through the PipeWire PCM plugin while Firefox is playing. Three stereo taps check both channels on input, return and output. A monitor of the filter must leave the playback route intact. An application holding an exclusive ALSA hardware device bypasses this test.
+- **Stream boundaries** uses `--tails` to send 24,000, 27,381 and 3,690 frames through three consecutive players. The final sound is shorter than Film's buffering. The virtual output must contain all three runs in order, with no extra audio. Repeat directly, with regular Air 2 and with Film.
 - **Matrix** measures timing and channel integrity across rates and quantum sizes. The browser and SDL exercise both PulseAudio compatibility and native PipeWire. The ordinary run includes negative tests for competing sessions, missing devices, forced controller termination and a killed worker. The Adaptive run checks mixed inputs, wireless limits, live changes in PCM rates and the separate 48 kHz model path. The high-rate pass checks a native 39 kHz test tone at 192 kHz.
 
 ## Sustained playback

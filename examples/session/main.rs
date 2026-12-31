@@ -550,6 +550,9 @@ fn main() -> Result<()> {
     if has("--autoeq") {
         return autoeq(&Rig::new()?);
     }
+    if has("--tails") {
+        return transfer::tails(&Rig::new()?);
+    }
     if has("--demo") {
         return demo(&Rig::new()?);
     }
