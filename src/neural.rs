@@ -294,6 +294,8 @@ pub struct Stream {
     frame: [Stereo; N],
     render: [Stereo; N],
     out: [Stereo; HOP],
+    dry: [Stereo; HOP],
+    skip: u8,
     index: usize,
     ready: bool,
 }
@@ -306,6 +308,8 @@ impl Default for Stream {
             frame: [[0.; 2]; N],
             render: [[0.; 2]; N],
             out: [[0.; 2]; HOP],
+            dry: [[0.; 2]; HOP],
+            skip: 0,
             index: 0,
             ready: false,
         }
@@ -320,8 +324,21 @@ impl Stream {
         }
     }
     pub fn set_route(&mut self, route: crate::live::Route) {
+        if self.route() != Some(route) {
+            self.change_route(route);
+        }
+    }
+    pub(crate) fn route(&self) -> Option<crate::live::Route> {
+        self.adaptive.as_ref().map(|p| p.route)
+    }
+    pub(crate) fn change_route(&mut self, route: crate::live::Route) {
         if let Some(p) = &mut self.adaptive {
-            p.route = route;
+            p.change_route(route);
+            // Drop synthesized overlap immediately, never a queued dry frame.
+            self.render.fill([0.; 2]);
+            self.out.fill([0.; 2]);
+            // A route can change between any two samples, even mid-window.
+            self.skip = if self.index == 0 { 0 } else { 2 };
         }
     }
     pub fn report(&self) -> Option<crate::live::Report> {
@@ -339,6 +356,7 @@ impl Stream {
     pub fn reset(&mut self) {
         self.index = 0;
         self.ready = false;
+        self.skip = 0;
         self.fx.prev = None;
         self.fx.smoothed.fill(0.);
         self.fx.bins.fill(0.);
@@ -358,7 +376,12 @@ impl Stream {
     #[inline]
     fn advance(&mut self, input: Stereo, residual_only: bool) -> Stereo {
         let y = if self.ready {
-            self.out[self.index - HOP]
+            let i = self.index - HOP;
+            if self.adaptive.is_some() && !residual_only {
+                crate::adaptive::mix(self.dry[i], self.out[i])
+            } else {
+                self.out[i]
+            }
         } else {
             [0.; 2]
         };
@@ -371,21 +394,22 @@ impl Stream {
         self.index += 1;
         if self.index == N {
             if let Some(p) = &mut self.adaptive {
-                let spectrum = self.fx.stft.analyze(&self.frame);
-                let mut r = [[C::default(); BINS]; 2];
-                if p.residual(&spectrum, &mut r) {
-                    self.fx.stft.add_frame(&mut r, &mut self.render);
+                if self.skip > 0 {
+                    self.skip -= 1;
+                } else if !p.held() {
+                    let spectrum = self.fx.stft.analyze(&self.frame);
+                    let mut r = [[C::default(); BINS]; 2];
+                    if p.residual(&spectrum, &mut r) {
+                        self.fx.stft.add_frame(&mut r, &mut self.render);
+                    }
                 }
             } else {
                 self.fx.process(&self.frame, &mut self.render);
             }
             for i in 0..HOP {
                 if self.adaptive.is_some() {
-                    self.out[i] = if residual_only {
-                        self.render[i]
-                    } else {
-                        crate::adaptive::mix(self.frame[i], self.render[i])
-                    };
+                    self.out[i] = self.render[i];
+                    self.dry[i] = self.frame[i];
                     continue;
                 }
                 self.out[i] = from_fn(|c| {

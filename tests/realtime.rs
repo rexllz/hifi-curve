@@ -95,6 +95,7 @@ fn adaptive_route_changes_and_meter_do_no_heap_work() {
                     streams: 1,
                     device_hz: Some(rate),
                     source_hz: Some(48000),
+                    ..Route::default()
                 });
             }
             std::hint::black_box(fx.process([x, -x]));

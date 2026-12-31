@@ -32,6 +32,8 @@ pub struct Worker {
     child: Child,
     _config: NamedTempFile,
     meter: Option<(NamedTempFile, Meter)>,
+    source: Option<u32>,
+    pub instance: String,
     pub target: u64,
     pub hint: Option<u32>,
     pub auto: Option<crate::autoeq::Match>,
@@ -61,8 +63,9 @@ fn config(
     multirate: bool,
     hint: Option<u32>,
     auto: Option<crate::autoeq::Match>,
-    meter: Option<&str>,
+    identity: (Option<&str>, &str),
 ) -> Result<String> {
+    let (meter, instance) = identity;
     let lib = library.to_str().ok_or("library path must be UTF-8")?;
     let rate = hint
         .map(|r| format!("node.rate = 1/{r}"))
@@ -76,6 +79,7 @@ fn config(
                 .map(|m| format!(r#"hifi-curve.autoeq = "{}""#, m.key))
                 .unwrap_or_default(),
         )
+        .replace("@INSTANCE@", instance)
         .replace("@TARGET@", &target.to_string())
         .replace(
             "@METER@",
@@ -143,6 +147,16 @@ impl Host {
         let name = meter
             .as_ref()
             .map(|(file, _)| file.path().file_name().unwrap().to_str().unwrap());
+        // A random per-client tag distinguishes our own filters from
+        // unrelated nodes that happen to use a similar node name.
+        let instance = file
+            .path()
+            .file_stem()
+            .unwrap()
+            .to_str()
+            .unwrap()
+            .trim_start_matches("playback-")
+            .to_owned();
         let text = config(
             &self.library,
             target,
@@ -150,7 +164,7 @@ impl Host {
             multirate,
             hint,
             auto,
-            name,
+            (name, &instance),
         )?;
         file.write_all(text.as_bytes())?;
         file.flush()?;
@@ -198,6 +212,8 @@ impl Host {
             child,
             _config: file,
             meter,
+            source: None,
+            instance,
             target,
             hint,
             auto,
@@ -206,9 +222,10 @@ impl Host {
 }
 
 impl Worker {
-    pub fn set_route(&self, route: Route) {
+    pub fn set_route(&mut self, route: Route, source: Option<u32>) {
         if let Some((_, meter)) = &self.meter {
-            meter.set_route(route);
+            meter.set_route(route, self.source != source);
+            self.source = source;
         }
     }
     pub fn exited(&mut self) -> bool {
@@ -235,7 +252,7 @@ mod tests {
             false,
             None,
             None,
-            None,
+            (None, "test"),
         )
         .unwrap();
         assert!(cfg.contains(r#"plugin = "/an @RATE@ \"odd\" file.so""#));

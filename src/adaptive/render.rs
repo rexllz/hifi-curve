@@ -68,6 +68,18 @@ impl Processor {
         self.motion = 0.;
         self.quiet = 0;
     }
+    pub fn change_route(&mut self, route: Route) {
+        self.reset();
+        self.route = route;
+        self.finish(route.hold().unwrap_or(State::Uncertain), None);
+    }
+    pub fn held(&mut self) -> bool {
+        if let Some(state) = self.route.hold() {
+            self.finish(state, None);
+            return true;
+        }
+        false
+    }
     fn finish(&mut self, state: State, edge_hz: Option<u32>) -> bool {
         let extended = state == State::Extending;
         // 200 ms duty cycle, independent of synthesis gain and desktop volume.
@@ -116,7 +128,6 @@ impl Processor {
                 .route
                 .source_hz
                 .is_some_and(|r| r < 44_100 && (r / 2).abs_diff(hz) <= 1600);
-        let mix = if self.route.streams > 1 { 0.55 } else { 1. };
         let transport = if self.route.wireless { 0.72 } else { 1. };
         let dynamics = 0.24 + 0.76 * ramp((self.motion - 0.045) / 0.095);
         let mut added_power = 0.;
@@ -137,7 +148,7 @@ impl Processor {
             let confidence = ramp((prob - if supported { 0.22 } else { 0.40 }) / 0.45);
             let target = envelope(prediction[i]).min(-30.).min(obs.db[donor]);
             let missing = ramp((target - obs.db[b] - 3.) / 9.);
-            let desired = evidence * confidence * missing * mix * transport * dynamics;
+            let desired = evidence * confidence * missing * transport * dynamics;
             // Attack over 12 ms and relax over 40 ms. Suppress a band
             // immediately if it has returned, including at track changes.
             *gain += (desired - *gain)
@@ -164,7 +175,7 @@ impl Processor {
         }
         // Keep the synthetic part modest even if a bright tone is mistaken
         // for broadband material. The original spectrum is never scaled.
-        let budget = obs.level * 0.001 * dynamics * dynamics * mix * mix * transport * transport;
+        let budget = obs.level * 0.001 * dynamics * dynamics * transport * transport;
         if added_power > budget {
             let gain = (budget / added_power).sqrt();
             for channel in out {

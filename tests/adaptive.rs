@@ -17,6 +17,7 @@ fn route(rate: u32) -> Route {
         source_hz: Some(48000),
         streams: 1,
         wireless: false,
+        ..Route::default()
     }
 }
 fn tone(t: usize) -> [f32; 2] {
@@ -71,6 +72,7 @@ fn a_nominally_identical_stream_changes_with_content_and_output() {
 #[test]
 fn silence_tones_and_wide_noise_are_unchanged_after_alignment() {
     let mut fx = processor();
+    fx.set_route(route(48000));
     let mut rng = 9328571u32;
     let mut noise = || {
         rng ^= rng << 13;
@@ -101,7 +103,7 @@ fn silence_tones_and_wide_noise_are_unchanged_after_alignment() {
 }
 
 #[test]
-fn stereo_is_linked_and_multiple_streams_get_a_gentler_correction() {
+fn stereo_is_linked_and_multiple_streams_are_left_alone() {
     let energy = |r: Route| {
         let mut fx = processor();
         fx.set_route(r);
@@ -126,7 +128,8 @@ fn stereo_is_linked_and_multiple_streams_get_a_gentler_correction() {
         wireless: true,
         ..route(48000)
     });
-    assert!(solo > 0. && wireless > 0. && mixed > 0.);
+    assert!(solo > 0. && wireless > 0.);
+    assert_eq!(mixed, 0.);
     assert!(
         mixed < solo * 0.5 && wireless < solo * 0.75,
         "{solo} {mixed} {wireless}"
@@ -148,6 +151,106 @@ fn opt_in_preserves_profile_and_delay_contracts() {
             assert_eq!(fx.report().is_some(), effective.uses_air());
             fx.reset();
             assert!(fx.report().is_none());
+        }
+    }
+}
+
+#[test]
+fn unverified_routes_clear_overlap_immediately_without_losing_dry_or_eq() {
+    use hifi_curve::live::Guard;
+    for rate in [44100u32, 48000, 88200, 96000, 176400, 192000] {
+        let verified = route(rate);
+        let mut fx =
+            Engine::for_graph(rate, Profile::AirOnly, true).with_adaptive(Network::bundled());
+        let mut both =
+            Engine::for_graph(rate, Profile::EqAir, true).with_adaptive(Network::bundled());
+        let mut eq = Engine::new(rate, Profile::Eq);
+        let sample = |i: usize| {
+            let x = 0.03 * probe::carriers(i % (rate as usize / 10), rate as usize);
+            [x, -x]
+        };
+        let mut i = 0;
+        let delay = fx.latency();
+        for (r, reason) in [
+            (
+                Route {
+                    streams: 0,
+                    ..verified
+                },
+                State::NoRoute,
+            ),
+            (
+                Route {
+                    source_hz: None,
+                    ..verified
+                },
+                State::NoRoute,
+            ),
+            (
+                Route {
+                    device_hz: None,
+                    ..verified
+                },
+                State::NoRoute,
+            ),
+            (
+                Route {
+                    guard: Guard::Speech,
+                    ..verified
+                },
+                State::Speech,
+            ),
+            (
+                Route {
+                    guard: Guard::Concurrent,
+                    ..verified
+                },
+                State::Mixed,
+            ),
+            (
+                Route {
+                    guard: Guard::Incomplete,
+                    ..verified
+                },
+                State::NoRoute,
+            ),
+            (
+                Route {
+                    streams: 3,
+                    ..verified
+                },
+                State::Mixed,
+            ),
+            (route(16000), State::DeviceLimit),
+        ] {
+            fx.set_route(verified);
+            let mut active = false;
+            for _ in 0..rate / 6 + 3 {
+                let x = sample(i);
+                let y = fx.process(x);
+                active |= i >= delay && y != sample(i - delay);
+                // EQ-only fallback and its reference must start with the same history.
+                both.process(x);
+                eq.process(if i < delay {
+                    [0.; 2]
+                } else {
+                    sample(i - delay)
+                });
+                i += 1;
+            }
+            assert!(active, "never extended after recovery at {rate}");
+            fx.set_route(r);
+            both.set_route(r);
+            assert_eq!(fx.report().unwrap().state, reason);
+            for _ in 0..delay * 3 + 7 {
+                let dry = sample(i - delay);
+                assert_eq!(fx.process(sample(i)), dry);
+                assert_eq!(both.process(sample(i)), eq.process(dry));
+                i += 1;
+            }
+            let report = fx.report().unwrap();
+            assert_eq!(report.state, reason);
+            assert_eq!(report.activity_percent, 0);
         }
     }
 }

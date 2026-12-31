@@ -2,6 +2,7 @@
 mod client;
 mod compat;
 mod game;
+mod media;
 mod server;
 mod soak;
 mod tones;
@@ -235,8 +236,19 @@ fn routes(rig: &Rig, web: bool) -> Result<()> {
     unsafe {
         libc::kill(child, libc::SIGKILL);
     }
-    wait_for("worker exit", || Ok(engine.0.try_wait()?.is_some()))?;
     wait_for("direct playback after worker crash", || connected(false))?;
+    ensure(
+        engine.0.try_wait()?.is_none(),
+        "other outputs lost their controller",
+    )?;
+    rig.add_sink("fixture.recovery", 900, "FL FR")?;
+    wait_for("a fresh output after a worker crash", || {
+        Ok(rig
+            .status()?
+            .iter()
+            .any(|n| n["id"] != id && n["profile"] == "balanced"))
+    })?;
+    engine.stop()?;
     println!("PASS  insertion, switching, unplug, exclusions, stop and both failure paths");
     Ok(())
 }
@@ -522,6 +534,9 @@ fn main() -> Result<()> {
         return client::worker(side == "play", rate, q);
     }
     let has = |arg: &str| opts.iter().any(|s| s == arg);
+    if has("--media") {
+        return media::run();
+    }
     if has("--autoeq") {
         return autoeq(&Rig::new()?);
     }

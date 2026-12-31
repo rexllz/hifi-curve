@@ -98,6 +98,7 @@ fn evaluate(root: &Path, t: &Track, model: Option<&Arc<Network>>) -> Vec<String>
             streams: 1,
             wireless: false,
             device_hz: Some(48000),
+            ..Route::default()
         });
         let mut wet = Vec::with_capacity(size);
         let mut active = 0;

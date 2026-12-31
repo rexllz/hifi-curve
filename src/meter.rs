@@ -12,19 +12,31 @@ use std::{
     },
     path::{Path, PathBuf},
     ptr::NonNull,
-    sync::atomic::{AtomicU32, AtomicU64, Ordering},
+    sync::atomic::{AtomicU64, Ordering},
 };
 use tempfile::NamedTempFile;
 
 pub const ENV: &str = "HIFI_CURVE_AIR_METER";
-const PREFIX: &str = "air-";
+const PREFIX: &str = "air2-";
 const RANDOM: usize = 14;
+const REV: u32 = 54;
+const DATA: u64 = (1 << REV) - 1;
 #[repr(C)]
 struct Words {
     route: AtomicU64,
-    report: AtomicU32,
+    report: AtomicU64,
 }
 const SIZE: usize = size_of::<Words>();
+
+/// The callback must tag its result with the graph it actually processed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Ticket(u64);
+
+impl Ticket {
+    pub fn route(self) -> Route {
+        Route::decode(self.0)
+    }
+}
 
 pub fn runtime() -> io::Result<PathBuf> {
     env::var_os("PIPEWIRE_RUNTIME_DIR")
@@ -99,38 +111,51 @@ impl Meter {
             .tempfile_in(dir)?;
         file.as_file().set_len(SIZE as u64)?;
         let meter = Self::map(file.as_file())?;
-        meter.set_route(route);
-        meter.publish(None);
+        meter.set_route(route, true);
+        meter.publish(meter.ticket(), None);
         Ok((file, meter))
     }
     pub fn connect(name: &str) -> io::Result<Self> {
         let meter = Self::map(&open(&runtime()?, name, true)?)?;
         // Touch the page at setup, before the audio callback.
-        meter.route();
+        meter.ticket();
         Ok(meter)
     }
-    pub fn route(&self) -> Route {
-        Route::decode(self.words().route.load(Ordering::Relaxed))
+    pub fn ticket(&self) -> Ticket {
+        Ticket(self.words().route.load(Ordering::Acquire))
     }
-    pub fn set_route(&self, route: Route) {
-        self.words().route.store(route.encode(), Ordering::Relaxed);
+    pub fn set_route(&self, route: Route, new_stream: bool) {
+        let old = self.ticket().0;
+        let data = route.encode();
+        if new_stream || old & DATA != data {
+            let rev = old.wrapping_add(1 << REV) & !DATA;
+            self.words().route.store(rev | data, Ordering::Release);
+        }
     }
-    pub fn publish(&self, report: Option<Report>) {
+    pub fn publish(&self, ticket: Ticket, report: Option<Report>) {
+        let data = u64::from(report.map_or(u32::MAX, Report::encode));
         self.words()
             .report
-            .store(report.map_or(u32::MAX, Report::encode), Ordering::Relaxed);
+            .store(ticket.0 & !DATA | data, Ordering::Release);
     }
     pub fn snapshot(dir: &Path, name: &str) -> io::Result<(Route, Option<Report>)> {
         // Never map a path obtained from a remote graph property. A status
-        // read is outside real time and the two words are independent.
+        // read is outside real time. Reject a late result after a route
+        // change, even when both sources have the same nominal sample rate.
         let mut bytes = [0; SIZE];
-        open(dir, name, false)?.read_exact_at(&mut bytes, 0)?;
+        let file = open(dir, name, false)?;
+        file.read_exact_at(&mut bytes, 0)?;
         let (a, tail) = bytes.split_first_chunk::<8>().unwrap();
-        let b = tail.first_chunk::<4>().unwrap();
-        Ok((
-            Route::decode(u64::from_ne_bytes(*a)),
-            Report::decode(u32::from_ne_bytes(*b)),
-        ))
+        let route = u64::from_ne_bytes(*a);
+        let report = u64::from_ne_bytes(tail.try_into().unwrap());
+        let mut check = [0; 8];
+        file.read_exact_at(&mut check, 0)?;
+        let reading = if *a == check && (route ^ report) & !DATA == 0 {
+            Report::decode(report as u32)
+        } else {
+            None
+        };
+        Ok((Route::decode(route), reading))
     }
 }
 
@@ -165,22 +190,27 @@ mod tests {
             device_hz: Some(44100),
             ..Route::default()
         };
-        host.set_route(route);
-        assert_eq!(audio.route(), route);
+        host.set_route(route, false);
+        let ticket = audio.ticket();
+        assert_eq!(ticket.route(), route);
         let report = Report {
             activity_percent: 75,
             ..Report::default()
         };
-        audio.publish(Some(report));
+        audio.publish(ticket, Some(report));
+        host.set_route(route, false);
         assert_eq!(Meter::snapshot(dir, &name).unwrap(), (route, Some(report)));
-        audio.publish(None);
+        host.set_route(route, true);
+        audio.publish(ticket, Some(report));
+        assert_eq!(Meter::snapshot(dir, &name).unwrap(), (route, None));
+        audio.publish(audio.ticket(), None);
         assert_eq!(Meter::snapshot(dir, &name).unwrap(), (route, None));
         assert!(Meter::snapshot(dir, "../test").is_err());
-        let alias = "air-aaaaaaaaaaaaaa";
+        let alias = "air2-aaaaaaaaaaaaaa";
         std::os::unix::fs::symlink(file.path(), dir.join(alias)).unwrap();
         assert!(Meter::snapshot(dir, alias).is_err());
         drop(file);
         assert!(Meter::snapshot(dir, &name).is_err());
-        assert_eq!(audio.route(), route);
+        assert_eq!(audio.ticket().route(), route);
     }
 }

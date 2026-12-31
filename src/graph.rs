@@ -5,11 +5,16 @@ use crate::{
     format::Format,
     host::{Host, Worker},
 };
-use hifi_curve::{Profile, live::Route, meter};
+use hifi_curve::{
+    Profile,
+    live::{Guard, Route},
+    meter,
+};
 use pipewire::{
     self as pw,
     link::{Link, LinkState},
     loop_::Signal,
+    metadata::Metadata,
     node::{Node, NodeChangeMask, NodeState},
     proxy::{Listener, ProxyT},
     spa::{param::ParamType, utils::dict::DictRef},
@@ -46,6 +51,7 @@ enum Kind {
         target: u64,
     },
     Player,
+    Speech,
     Ignore,
 }
 
@@ -100,7 +106,11 @@ fn classify(p: &DictRef) -> Kind {
         return Kind::Send { target };
     }
     if p.get("media.class") == Some("Stream/Output/Audio") {
-        return Kind::Player;
+        // These are playback roles, never microphone/capture nodes.
+        return match p.get("media.role") {
+            Some("Communication" | "Phone" | "Notification" | "Accessibility") => Kind::Speech,
+            _ => Kind::Player,
+        };
     }
     if p.get("media.class") != Some("Audio/Sink")
         || p.get("node.link-group").is_some()
@@ -134,6 +144,7 @@ fn classify(p: &DictRef) -> Kind {
 }
 
 struct Endpoint {
+    instance: Option<String>,
     meter: Option<String>,
     auto: Option<crate::autoeq::Match>,
     call: bool,
@@ -141,11 +152,15 @@ struct Endpoint {
     running: bool,
     formats: Vec<Format>,
     current_rate: Option<u32>,
+    incompatible: bool,
     driver: Option<u32>,
     process_frames: Option<u32>,
 }
 impl Endpoint {
     fn eligible(&self) -> bool {
+        if self.incompatible {
+            return false;
+        }
         match self.kind {
             Kind::Output {
                 layout: Layout::Stereo,
@@ -169,44 +184,153 @@ impl Endpoint {
 struct Graph {
     nodes: BTreeMap<u32, Endpoint>,
     links: BTreeMap<u32, (u32, u32, bool)>,
+    ports: BTreeMap<u32, (u32, u32)>,
     workers: BTreeMap<u32, Worker>,
+    failed: BTreeSet<u32>,
+}
+
+/// One view of the graph for both route policy and the public snapshot.
+/// Keep both legs of each filter distinct from direct playback.
+#[derive(Default)]
+struct Path {
+    input: Option<(u32, Profile, bool)>,
+    send: Option<u32>,
+    feeding: BTreeSet<u32>,
+    direct: BTreeSet<u32>,
+    incoming: usize,
+    channels: usize,
+    conflict: bool,
+}
+impl Path {
+    fn linked(&self) -> bool {
+        !self.conflict && self.channels == 2 && !self.feeding.is_empty()
+    }
+    fn source(&self) -> Option<u32> {
+        (self.feeding.len() == 1).then(|| *self.feeding.first().unwrap())
+    }
 }
 
 impl Graph {
-    // Each channel has a separate PipeWire link. Count unique active
-    // sources at this filter, excluding direct or paused playback.
-    fn route(&self, id: u32, target: u64, wireless: bool) -> Route {
-        let input = self.nodes.iter().find_map(|(id, n)| {
-            matches!(n.kind,Kind::Input{target:t,..} if t==target).then_some(*id)
-        });
-        let sources: BTreeSet<_> = self
-            .links
-            .values()
-            .filter_map(|&(from, to, active)| (active && Some(to) == input).then_some(from))
-            .collect();
-        let source_hz = if sources.len() == 1 {
-            sources
-                .first()
-                .and_then(|n| self.nodes.get(n))
-                .and_then(|n| n.current_rate)
+    fn path(&self, id: u32, target: u64) -> Path {
+        let mut path = Path::default();
+        for (&n, endpoint) in &self.nodes {
+            match endpoint.kind {
+                Kind::Input {
+                    target: t,
+                    mode,
+                    multirate,
+                } if t == target => {
+                    path.conflict |= path.input.replace((n, mode, multirate)).is_some();
+                }
+                Kind::Send { target: t } if t == target => {
+                    path.conflict |= path.send.replace(n).is_some();
+                }
+                _ => {}
+            }
+        }
+        let mut returned = BTreeSet::new();
+        let mut filled = BTreeSet::new();
+        let mut inputs = BTreeSet::new();
+        for (&link, &(from, to, active)) in &self.links {
+            if !active {
+                continue;
+            }
+            if Some(from) == path.send {
+                if to == id {
+                    path.channels += 1;
+                    if let Some(&(source, sink)) = self.ports.get(&link) {
+                        path.conflict |= !returned.insert(source) || !filled.insert(sink);
+                    }
+                } else {
+                    path.conflict = true;
+                }
+            } else if Some(to) == path.input.map(|p| p.0) {
+                path.feeding.insert(from);
+                path.incoming += 1;
+                if let Some(&(_, input)) = self.ports.get(&link) {
+                    inputs.insert(input);
+                }
+            } else if to == id {
+                path.direct.insert(from);
+            }
+        }
+        if path.incoming == 2 && path.feeding.len() == 1 && inputs.len() == 1 {
+            path.conflict = true;
+        }
+        path
+    }
+    fn route(&self, id: u32, path: &Path, wireless: bool) -> Route {
+        let output = &self.nodes[&id];
+        let player = path.source().and_then(|n| self.nodes.get(&n));
+        let running = |n: u32| self.nodes.get(&n).is_some_and(|node| node.running);
+        let guard = if player.is_some_and(|p| p.kind == Kind::Speech) {
+            Guard::Speech
+        } else if !path.direct.is_empty() && !path.feeding.is_empty() {
+            Guard::Concurrent
+        } else if !path.linked()
+            || path.incoming != 2
+            || !output.running
+            || !output.eligible()
+            || !path.send.is_some_and(running)
+            || !path.input.is_some_and(|(n, ..)| running(n))
+            || !player.is_some_and(|n| n.running && !n.incompatible && n.kind == Kind::Player)
+        {
+            Guard::Incomplete
         } else {
-            None
+            Guard::Open
         };
         Route {
-            device_hz: self.nodes.get(&id).and_then(|n| n.current_rate),
-            source_hz,
-            streams: u8::try_from(sources.len()).unwrap_or(u8::MAX),
+            device_hz: output.current_rate,
+            source_hz: player.and_then(|n| n.current_rate),
+            streams: u8::try_from(path.feeding.len()).unwrap_or(u8::MAX),
             wireless,
+            guard,
         }
     }
+    fn detach(&self, metadata: &Metadata) -> bool {
+        let mut draining = false;
+        for (&id, node) in &self.nodes {
+            if let Kind::Input { target, .. } = node.kind
+                && node.running
+                && self.workers.values().any(|worker| {
+                    worker.target == target
+                        && Some(worker.instance.as_str()) == node.instance.as_deref()
+                })
+            {
+                // Ask the session manager to relink first. Removing a sink
+                // underneath an HTML media stream can pause the player.
+                metadata.set_property(
+                    id,
+                    "filter.smart.disabled",
+                    Some("Spa:String:JSON"),
+                    Some("true"),
+                );
+                draining = true;
+            }
+        }
+        draining
+    }
+    fn reap(&mut self) {
+        // Quarantine only this output until it is reconnected. Repeated
+        // respawns would interrupt unrelated players on every failure.
+        self.workers.retain(|id, worker| {
+            let failed = worker.exited();
+            if failed {
+                self.failed.insert(*id);
+                eprintln!("A playback worker exited. Leaving its output to WirePlumber.");
+            }
+            !failed
+        });
+    }
 
-    fn reconcile(&mut self, host: &Host) -> Result<()> {
+    fn reconcile(&mut self, host: &Host) {
         let mut desired = BTreeMap::new();
         for (id, output) in &self.nodes {
             if let Kind::Output {
                 target, wireless, ..
             } = output.kind
                 && output.eligible()
+                && !self.failed.contains(id)
             {
                 let hint = if host.high && !wireless {
                     output.best()
@@ -225,22 +349,30 @@ impl Graph {
         self.workers
             .retain(|id, w| desired.get(id) == Some(&(w.target, w.hint, w.auto)));
         for (id, (target, hint, auto)) in desired {
-            let route = if host.adaptive {
+            let (route, source) = if host.adaptive {
                 let wireless = matches!(self.nodes[&id].kind, Kind::Output { wireless: true, .. });
-                self.route(id, target, wireless)
+                let path = self.path(id, target);
+                (self.route(id, &path, wireless), path.source())
             } else {
-                Route::default()
+                (Route::default(), None)
             };
             match self.workers.entry(id) {
                 std::collections::btree_map::Entry::Vacant(entry) => {
-                    entry.insert(host.launch(target, hint, auto, route)?);
+                    match host.launch(target, hint, auto, route) {
+                        Ok(worker) => {
+                            entry.insert(worker);
+                        }
+                        Err(e) => {
+                            self.failed.insert(id);
+                            eprintln!("Leaving an output to WirePlumber after a filter error: {e}");
+                        }
+                    }
                 }
                 std::collections::btree_map::Entry::Occupied(entry) => {
-                    entry.get().set_route(route);
+                    entry.into_mut().set_route(route, source);
                 }
             }
         }
-        Ok(())
     }
 
     fn snapshot(&self) -> Value {
@@ -253,36 +385,17 @@ impl Graph {
                 continue;
             };
             let eligible = output.eligible();
-            let input = self
-                .nodes
-                .iter()
-                .find_map(|(n, endpoint)| match endpoint.kind {
-                    Kind::Input {
-                        target: t,
-                        mode,
-                        multirate,
-                    } if t == target => Some((*n, mode, multirate)),
-                    _ => None,
-                });
-            let send = self
-                .nodes
-                .iter()
-                .find_map(|(n, endpoint)| (endpoint.kind == Kind::Send { target }).then_some(*n));
-            let mut feeding = BTreeSet::new();
-            let mut direct = BTreeSet::new();
-            let mut channels = 0;
-            for &(from, to, active) in self.links.values() {
-                if !active {
-                    continue;
-                }
-                if Some(from) == send && to == *id {
-                    channels += 1;
-                } else if Some(to) == input.map(|p| p.0) {
-                    feeding.insert(from);
-                } else if to == *id {
-                    direct.insert(from);
-                }
-            }
+            let path = self.path(*id, target);
+            let route = self.route(*id, &path, wireless);
+            let linked = eligible && output.running && path.linked();
+            let Path {
+                input,
+                send,
+                feeding,
+                direct,
+                channels,
+                ..
+            } = path;
             let stream_rates: BTreeSet<_> = feeding
                 .iter()
                 .chain(&direct)
@@ -311,20 +424,23 @@ impl Graph {
             let applied = input.and_then(|(id, ..)| self.nodes.get(&id)?.auto);
             let name = inlet.and_then(|n| n.meter.as_deref());
             let live = name
-                .filter(|_| output.running && channels > 0 && !feeding.is_empty())
+                .filter(|_| linked)
                 .and_then(|name| meter::Meter::snapshot(&meter::runtime().ok()?, name).ok())
+                .filter(|(observed, _)| *observed == route)
                 .and_then(|(route, report)| {
                     let r = report?;
                     Some(json!({
                         "state":r.state.name(),"edge_hz":r.edge_hz,
                         "ceiling_hz":r.ceiling_hz,"activity_percent":r.activity_percent,
-                        "mixed":route.streams>1,"tracked_streams":route.streams,
+                        "mixed":route.streams>1 || route.guard == Guard::Concurrent,"tracked_streams":route.streams,
                         "source_hz":route.source_hz,"device_hz":route.device_hz,
                         "wireless":route.wireless
                     }))
                 });
             outputs.push(json!({
                 "adaptive":name.is_some(),
+                "filter_linked":linked,
+                "air_hold":name.and_then(|_| route.hold().map(|s| s.name())),
                 "air_status":live,
                 "autoeq":applied.map(|m|m.name),
                 "autoeq_weights":applied.map(|m|m.weights),
@@ -368,17 +484,9 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
     let _term = stop(Signal::TERM);
     let _int = stop(Signal::INT);
     let _child = {
-        let loop_ = main.clone();
         let graph = graph.clone();
-        let problem = problem.clone();
-        main.loop_().add_signal_local(Signal::CHILD, move || {
-            if graph.borrow_mut().workers.values_mut().any(Worker::exited) {
-                problem.replace(Some(
-                    "filter client exited. Returning playback to WirePlumber".into(),
-                ));
-                loop_.quit();
-            }
-        })
+        main.loop_()
+            .add_signal_local(Signal::CHILD, move || graph.borrow_mut().reap())
     };
     let context = pw::context::ContextRc::new(&main, None)?;
     let core = context.connect_rc(None)?;
@@ -386,6 +494,8 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
     let inspect = host.is_none();
     let follow = host.as_ref().is_some_and(|h| h.adaptive);
     let pending = Rc::new(Cell::new(core.sync(0)?));
+    let stopping = Rc::new(Cell::new(false));
+    let policy = Rc::new(RefCell::new(None::<(u32, Metadata)>));
     let _timeout = {
         let loop_ = main.clone();
         let problem = problem.clone();
@@ -401,19 +511,16 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
         let loop_ = main.clone();
         let fail = main.clone();
         let graph = graph.clone();
-        let err = problem.clone();
         let lost = problem.clone();
         let pending = pending.clone();
+        let stopping = stopping.clone();
         core.add_listener_local()
             .done(move |id, seq| {
-                if id != pw::core::PW_ID_CORE || seq != pending.get() {
+                if stopping.get() || id != pw::core::PW_ID_CORE || seq != pending.get() {
                     return;
                 }
                 if let Some(host) = &host {
-                    if let Err(e) = graph.borrow_mut().reconcile(host) {
-                        err.replace(Some(e.to_string()));
-                        loop_.quit();
-                    }
+                    graph.borrow_mut().reconcile(host);
                 } else {
                     loop_.quit();
                 }
@@ -441,6 +548,8 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
         let removal_query = query.clone();
         let remove = proxies.clone();
         let graph_add = graph.clone();
+        let metadata = policy.clone();
+        let remove_policy = policy.clone();
         let graph_remove = graph.clone();
         registry
             .add_listener_local()
@@ -450,6 +559,14 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 };
                 let id = obj.id;
                 let graph = graph_add.clone();
+                if !inspect
+                    && obj.type_ == ObjectType::Metadata
+                    && obj.props.and_then(|p| p.get("metadata.name")) == Some("filters")
+                    && let Ok(proxy) = reg.bind::<Metadata, _>(obj)
+                {
+                    metadata.replace(Some((id, proxy)));
+                    return;
+                }
                 if (inspect || follow) && obj.type_ == ObjectType::Link {
                     let Ok(link) = reg.bind::<Link, _>(obj) else {
                         return;
@@ -463,8 +580,11 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                                 info.input_node_id(),
                                 matches!(info.state(), LinkState::Active),
                             );
-                            let old = graph.borrow_mut().links.insert(id, endpoints);
-                            if follow && old != Some(endpoints) {
+                            let ports = (info.output_port_id(), info.input_port_id());
+                            let mut state = graph.borrow_mut();
+                            let old = state.links.insert(id, endpoints);
+                            let prior_ports = state.ports.insert(id, ports);
+                            if follow && (old != Some(endpoints) || prior_ports != Some(ports)) {
                                 link_query();
                             }
                         })
@@ -494,6 +614,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                     .info(move |info| {
                         let mut state = graph.borrow_mut();
                         let entry = state.nodes.entry(id).or_insert_with(|| Endpoint {
+                            instance: None,
                             meter: None,
                             auto: None,
                             call: false,
@@ -501,17 +622,25 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                             running: false,
                             formats: Vec::new(),
                             current_rate: None,
+                            incompatible: false,
                             driver: None,
                             process_frames: None,
                         });
                         if info.change_mask().contains(NodeChangeMask::STATE) {
-                            entry.running = matches!(info.state(), NodeState::Running);
+                            let running = matches!(info.state(), NodeState::Running);
+                            if follow && entry.running != running {
+                                info_query();
+                            }
+                            entry.running = running;
                         }
                         if info.change_mask().contains(NodeChangeMask::PROPS)
                             && let Some(p) = info.props()
                         {
                             entry.driver = p.get("node.driver-id").and_then(|v| v.parse().ok());
                             let kind = classify(p);
+                            if !inspect && matches!(kind, Kind::Input { .. }) {
+                                entry.instance = p.get("hifi-curve.instance").map(str::to_owned);
+                            }
                             entry.meter = if inspect && matches!(kind, Kind::Input { .. }) {
                                 p.get("hifi-curve.meter").map(str::to_owned)
                             } else {
@@ -554,11 +683,17 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                                 }
                             }
                             ParamType::Format => {
-                                let rate = pod.and_then(Format::negotiated);
-                                if follow && node.current_rate != rate {
+                                let format = pod.and_then(Format::negotiated);
+                                let rate = format.as_ref().and_then(Format::current);
+                                let incompatible = pod.is_some()
+                                    && format.as_ref().is_none_or(Format::incompatible);
+                                if (follow && node.current_rate != rate)
+                                    || node.incompatible != incompatible
+                                {
                                     param_query();
                                 }
                                 node.current_rate = rate;
+                                node.incompatible = incompatible;
                             }
                             ParamType::ProcessLatency => {
                                 node.process_frames = pod.and_then(crate::format::process_frames)
@@ -567,7 +702,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                         }
                     })
                     .register();
-                if follow && media == Some("Audio/Sink") {
+                if !inspect && media == Some("Audio/Sink") {
                     node.subscribe_params(&[ParamType::Format, ParamType::EnumFormat]);
                 } else if follow {
                     node.subscribe_params(&[ParamType::Format]);
@@ -589,11 +724,20 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 query();
             })
             .global_remove(move |id| {
+                if remove_policy
+                    .borrow()
+                    .as_ref()
+                    .is_some_and(|(n, _)| *n == id)
+                {
+                    remove_policy.take();
+                }
                 remove.borrow_mut().remove(&id);
                 let mut state = graph_remove.borrow_mut();
                 let removed_node = state.nodes.remove(&id).is_some();
+                state.ports.remove(&id);
                 let removed_link = state.links.remove(&id).is_some();
                 state.workers.remove(&id);
+                state.failed.remove(&id);
                 if follow && (removed_node || removed_link) {
                     removal_query();
                 }
@@ -601,6 +745,20 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
             .register()
     };
     main.run();
+    stopping.set(true);
+    let drain = problem.borrow().is_none()
+        && policy
+            .borrow()
+            .as_ref()
+            .is_some_and(|(_, m)| graph.borrow().detach(m));
+    if drain {
+        // Bound shutdown even on a nonresponsive policy manager. Keep the
+        // connection alive for linking policy and client notifications.
+        let loop_ = main.clone();
+        let timer = main.loop_().add_timer(move |_| loop_.quit());
+        let _ = timer.update_timer(Some(Duration::from_millis(120)), None);
+        main.run();
+    }
     graph.borrow_mut().workers.clear();
     if let Some(e) = problem.take() {
         return Err(e.into());
@@ -647,6 +805,7 @@ mod tests {
             graph.nodes.insert(
                 id,
                 Endpoint {
+                    instance: None,
                     meter: None,
                     auto: None,
                     call: false,
@@ -654,6 +813,7 @@ mod tests {
                     running: true,
                     formats: vec![],
                     current_rate: Some(rate),
+                    incompatible: false,
                     driver: None,
                     process_frames: None,
                 },
@@ -678,21 +838,42 @@ mod tests {
         assert_eq!(out["direct_streams"], 1);
         assert_eq!(out["active_filter_channels"], 2);
         assert_eq!(out["stream_rates_hz"], json!([44100, 48000]));
-        let solo = graph.route(1, 200, false);
+        let solo = graph.route(1, &graph.path(1, 200), false);
         assert_eq!(solo.streams, 1);
         assert_eq!(solo.source_hz, Some(44100));
         assert_eq!(solo.device_hz, Some(48000));
         graph.links.insert(15, (5, 2, true));
         assert_eq!(
-            graph.route(1, 200, true),
+            graph.route(1, &graph.path(1, 200), true),
             Route {
                 wireless: true,
                 device_hz: Some(48000),
                 source_hz: None,
-                streams: 2
+                streams: 2,
+                guard: Guard::Concurrent,
             }
         );
         graph.links.remove(&15);
+        graph.links.remove(&14);
+        let held = |g: &Graph| g.route(1, &g.path(1, 200), false).hold();
+        use hifi_curve::live::State;
+        assert_eq!(held(&graph), None);
+        graph.links.get_mut(&11).unwrap().2 = false;
+        assert_eq!(held(&graph), Some(State::NoRoute));
+        graph.links.get_mut(&11).unwrap().2 = true;
+        graph.ports.extend([(10, (78, 98)), (11, (78, 99))]);
+        assert_eq!(held(&graph), Some(State::NoRoute));
+        graph.ports.insert(11, (79, 99));
+        graph.nodes.get_mut(&4).unwrap().kind = Kind::Speech;
+        assert_eq!(held(&graph), Some(State::Speech));
+        graph.nodes.get_mut(&4).unwrap().kind = Kind::Player;
+        graph.nodes.get_mut(&4).unwrap().current_rate = None;
+        assert_eq!(held(&graph), Some(State::NoRoute));
+        graph.nodes.get_mut(&4).unwrap().current_rate = Some(50000);
+        assert_eq!(held(&graph), None);
+        graph.nodes.get_mut(&1).unwrap().incompatible = true;
+        assert_eq!(held(&graph), Some(State::NoRoute));
+        graph.nodes.get_mut(&1).unwrap().incompatible = false;
         for n in [2, 3] {
             let ep = graph.nodes.get_mut(&n).unwrap();
             ep.current_rate = None;
@@ -740,6 +921,7 @@ mod tests {
         graph.nodes.insert(
             64,
             Endpoint {
+                instance: None,
                 meter: None,
                 auto: None,
                 call: false,
@@ -751,6 +933,7 @@ mod tests {
                 running: false,
                 formats: vec![],
                 current_rate: None,
+                incompatible: false,
                 driver: None,
                 process_frames: None,
             },

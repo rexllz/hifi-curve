@@ -35,15 +35,24 @@ impl Format {
     // The protocol permits a choice around a channel-position array, which
     // the general Value deserializer cannot always represent. For a negotiated
     // raw format let SPA read the fixed fields directly.
-    pub fn negotiated(pod: &Pod) -> Option<u32> {
+    pub fn negotiated(pod: &Pod) -> Option<Self> {
         use pipewire::spa::param::{audio::AudioInfoRaw, format::MediaType, format_utils};
         if let Ok((MediaType::Audio, MediaSubtype::Raw)) = format_utils::parse_format(pod) {
             let mut raw = AudioInfoRaw::new();
-            if raw.parse(pod).is_ok() && raw.rate() > 0 {
-                return Some(raw.rate());
+            if raw.parse(pod).is_ok() {
+                let positions = raw.position();
+                let pos = positions.get(..raw.channels() as usize)?;
+                return Some(Self {
+                    rate: i32::try_from(raw.rate()).ok().map(Value::Int),
+                    channels: (raw.channels() > 0).then_some(Value::Int(raw.channels() as i32)),
+                    position: pos.iter().any(|&v| v != 0).then(|| pos.to_vec()),
+                });
             }
         }
-        Self::parse(pod)?.current()
+        Self::parse(pod)
+    }
+    pub fn incompatible(&self) -> bool {
+        (self.channels.is_some() && !self.is_stereo()) || !self.front_pair()
     }
     pub fn parse(pod: &Pod) -> Option<Self> {
         let (_, Value::Object(object)) =
@@ -84,6 +93,9 @@ impl Format {
         if !two {
             return false;
         }
+        self.front_pair()
+    }
+    fn front_pair(&self) -> bool {
         match self.position.as_deref() {
             Some([a, b]) => {
                 (*a == SPA_AUDIO_CHANNEL_FL && *b == SPA_AUDIO_CHANNEL_FR)
@@ -94,7 +106,8 @@ impl Format {
         }
     }
     pub fn supports(&self, rate: u32) -> bool {
-        self.rate.as_ref().is_some_and(|r| permits(r, rate as i32))
+        self.front_pair()
+            && self.rate.as_ref().is_some_and(|r| permits(r, rate as i32))
             && self.channels.as_ref().is_none_or(|v| permits(v, 2))
     }
     #[cfg(test)]
@@ -165,6 +178,7 @@ mod tests {
         assert!(fmt.is_stereo());
         fmt.position = Some(vec![0x1000, 0x1001]);
         assert!(!fmt.is_stereo());
+        assert!(!fmt.supports(44100));
         fmt.position = None;
         fmt.rate = rate(ChoiceEnum::None(44100));
         assert_eq!(fmt.current(), Some(44100));

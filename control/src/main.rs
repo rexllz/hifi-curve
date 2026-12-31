@@ -251,6 +251,7 @@ fn preview(profile: &str, high: bool, curve: Option<&str>, adaptive: bool) -> Re
         "--quiet",
         "--collect",
         "--service-type=exec",
+        "--property=KillMode=mixed",
         &unit,
         file.to_str().ok_or("Invalid installation path")?,
         "run",

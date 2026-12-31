@@ -13,6 +13,7 @@ use tympan_ladspa::{
 struct Curve(
     Engine,
     #[cfg(feature = "neural")] Option<crate::meter::Meter>,
+    #[cfg(feature = "neural")] Option<crate::meter::Ticket>,
 );
 const LATENCY: usize = 5;
 
@@ -67,6 +68,8 @@ impl Plugin for Curve {
             },
             #[cfg(feature = "neural")]
             meter,
+            #[cfg(feature = "neural")]
+            None,
         ))
     }
     fn activate(&mut self) {
@@ -83,7 +86,11 @@ impl Plugin for Curve {
         *ports.control_output(LATENCY) = self.0.latency() as f32;
         #[cfg(feature = "neural")]
         if let Some(meter) = &self.1 {
-            self.0.set_route(meter.route());
+            let ticket = meter.ticket();
+            if self.2 != Some(ticket) {
+                self.0.change_route(ticket.route());
+                self.2 = Some(ticket);
+            }
         }
         for i in 0..frames {
             let x = [ports.audio_input(0)[i], ports.audio_input(1)[i]];
@@ -92,9 +99,9 @@ impl Plugin for Curve {
             ports.audio_output(3)[i] = r;
         }
         #[cfg(feature = "neural")]
-        if let Some(meter) = &self.1 {
+        if let (Some(meter), Some(ticket)) = (&self.1, self.2) {
             // Clear a prior clock's reading while inactive or warming up.
-            meter.publish(self.0.report());
+            meter.publish(ticket, self.0.report());
         }
     }
 }

@@ -178,6 +178,12 @@ impl Bridge {
         self.preroll = (self.synthesis.phases[0].len() - 1) / 2;
     }
 
+    pub(crate) fn clear_residual(&mut self) {
+        // Preserve the dry delay and both clock positions on graph changes.
+        self.synthesis.reset();
+        self.tail = 0;
+    }
+
     #[inline]
     pub(crate) fn push(&mut self, x: Stereo, mut residual: impl FnMut(Stereo) -> Stereo) -> Stereo {
         self.analysis.push(x);

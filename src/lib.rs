@@ -187,8 +187,18 @@ impl Engine {
 
     #[cfg(feature = "neural")]
     pub fn set_route(&mut self, route: live::Route) {
+        if self.air.as_ref().and_then(neural::Stream::route) != Some(route) {
+            self.change_route(route);
+        }
+    }
+
+    #[cfg(feature = "neural")]
+    pub(crate) fn change_route(&mut self, route: live::Route) {
         if let Some(air) = &mut self.air {
-            air.set_route(route);
+            air.change_route(route);
+        }
+        if let Some(bridge) = &mut self.bridge {
+            bridge.clear_residual();
         }
     }
 

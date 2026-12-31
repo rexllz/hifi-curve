@@ -244,6 +244,10 @@ impl Rig {
     }
 
     pub fn web(&self) -> Result<Task> {
+        self.web_page(include_str!("../../tests/browser.html"))
+    }
+
+    pub fn web_page(&self, html: &str) -> Result<Task> {
         let profile = self.home.path().join("browser");
         fs::create_dir(&profile)?;
         fs::write(
@@ -251,7 +255,7 @@ impl Rig {
             include_str!("../../tests/browser-prefs.js"),
         )?;
         let file = self.home.path().join("probe.html");
-        fs::write(&file, include_str!("../../tests/browser.html"))?;
+        fs::write(&file, html)?;
         Ok(Task(
             self.cmd("firefox")
                 .env("MOZ_HEADLESS", "1")
