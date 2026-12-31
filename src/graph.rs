@@ -2,7 +2,7 @@
 //! identifiers, microphone streams or samples are retained by the controller.
 use crate::{
     Result,
-    format::Format,
+    format::{Format, Pcm},
     host::{Host, Worker},
 };
 use hifi_curve::{
@@ -51,6 +51,7 @@ enum Kind {
         target: u64,
     },
     Player,
+    Relay,
     Speech,
     Ignore,
 }
@@ -73,12 +74,21 @@ fn stereo(position: Option<&str>, channels: Option<&str>) -> bool {
     }
 }
 
+fn bluetooth(p: &DictRef) -> bool {
+    p.get("device.api").is_some_and(|v| v.starts_with("bluez"))
+        || p.get("api.bluez5.profile").is_some()
+        || p.get("api.bluez5.codec").is_some()
+}
 fn call_route(p: &DictRef) -> bool {
-    p.get("api.bluez5.profile").is_some_and(|v| {
-        ["headset", "handsfree", "hsp", "hfp"]
-            .iter()
-            .any(|prefix| v.starts_with(prefix))
-    })
+    bluetooth(p)
+        && p.get("api.bluez5.profile")
+            .or_else(|| p.get("device.profile.name"))
+            .is_some_and(|v| {
+                let role = v.split(['-', '_']).next().unwrap_or_default();
+                ["headset", "handsfree", "hsp", "hfp"]
+                    .iter()
+                    .any(|name| role.eq_ignore_ascii_case(name))
+            })
 }
 
 // PipeWire media.role values and the corresponding PulseAudio names.
@@ -135,7 +145,18 @@ fn classify(p: &DictRef) -> Kind {
     }
     if p.get("media.class") == Some("Stream/Output/Audio") {
         // These are playback roles, never microphone/capture nodes.
-        return player_kind(p.get("media.role"));
+        let role = player_kind(p.get("media.role"));
+        // A filter or loopback can hide several players behind a single
+        // stereo connection. Do not follow its internal links upstream.
+        let relay = p
+            .get("node.link-group")
+            .is_some_and(|s| !s.trim().is_empty())
+            || matches!(p.get("node.virtual"), Some("true" | "1"));
+        return if role == Kind::Player && relay {
+            Kind::Relay
+        } else {
+            role
+        };
     }
     if p.get("media.class") != Some("Audio/Sink")
         || p.get("node.link-group").is_some()
@@ -147,8 +168,7 @@ fn classify(p: &DictRef) -> Kind {
     let Some(target) = p.get("object.serial").and_then(|s| s.parse().ok()) else {
         return Kind::Ignore;
     };
-    let wireless = p.get("device.api").is_some_and(|v| v.starts_with("bluez"))
-        || p.get("api.bluez5.profile").is_some();
+    let wireless = bluetooth(p);
     let call = call_route(p);
     let position = p.get("audio.position");
     let channels = p.get("audio.channels");
@@ -174,17 +194,28 @@ struct Endpoint {
     instance: Option<String>,
     meter: Option<String>,
     auto: Option<crate::autoeq::Match>,
+    codec: Option<String>,
     call: bool,
+    game: bool,
     kind: Kind,
     running: bool,
     formats: Vec<Format>,
     current_rate: Option<u32>,
+    pcm: Pcm,
     incompatible: bool,
     negotiated_stereo: bool,
     driver: Option<u32>,
     process_frames: Option<u32>,
 }
 impl Endpoint {
+    // Announced channel layout and supported formats are enough to
+    // attach an EQ. Wait for the actual signal before generating audio.
+    fn confirmed_pcm(&self) -> bool {
+        self.negotiated_stereo
+            && self.pcm.channels == Some(2)
+            && self.pcm.sample.is_some()
+            && !self.incompatible
+    }
     fn owned_by(&self, worker: &Worker) -> bool {
         matches!(self.kind, Kind::Input { target, .. } if target == worker.target)
             && self.instance.as_deref() == Some(worker.instance.as_str())
@@ -220,6 +251,10 @@ struct Graph {
     monitors: BTreeSet<u32>,
     links: BTreeMap<u32, (u32, u32, bool)>,
     ports: BTreeMap<u32, (u32, u32)>,
+    // Node info arrives asynchronously after its registry entry. Only
+    // remember the left/right tags belonging to playback nodes.
+    playback_nodes: BTreeSet<u32>,
+    sides: BTreeMap<u32, (u32, Side)>,
     workers: BTreeMap<u32, Worker>,
     failed: BTreeSet<u32>,
     armed: BTreeSet<u32>,
@@ -237,6 +272,49 @@ const SETTLE: Duration = Duration::from_millis(400);
 const POLICY_GRACE: Duration = Duration::from_millis(25);
 const RELINK: Duration = Duration::from_millis(120);
 
+// Port order and local port numbers are not channel positions. Registry
+// channel tags let us distinguish a crossed pair from two valid stereo links.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum Side {
+    Left,
+    Right,
+}
+
+#[derive(Default)]
+struct StereoPair {
+    count: usize,
+    previous: Option<(u32, u32)>,
+    sides: [bool; 2],
+    invalid: bool,
+}
+
+impl StereoPair {
+    fn add(&mut self, graph: &Graph, link: u32, from: u32, to: u32, mono: bool) {
+        self.count += 1;
+        let Some(&(a, b)) = graph.ports.get(&link) else {
+            return;
+        };
+        if let Some((x, y)) = self.previous.replace((a, b)) {
+            // One mono port may feed both sides. Each destination still needs its own link.
+            self.invalid |= (!mono && x == a) || y == b;
+        }
+        let position = |port, node| {
+            graph
+                .sides
+                .get(&port)
+                .and_then(|&(parent, side)| (parent == node).then_some(side))
+        };
+        if let (Some(source), Some(sink)) = (position(a, from), position(b, to)) {
+            self.invalid |= source != sink || self.sides[source as usize];
+            self.sides[source as usize] = true;
+        }
+    }
+
+    fn verified(&self) -> bool {
+        self.count == 2 && !self.invalid && self.sides == [true, true]
+    }
+}
+
 /// One view of the graph for both route policy and the public snapshot.
 /// Keep both legs of each filter distinct from direct playback.
 #[derive(Default)]
@@ -247,18 +325,33 @@ struct Path {
     direct: BTreeSet<u32>,
     incoming: usize,
     channels: usize,
-    duplicate_return: bool,
+    wrong_return: bool,
     broken_input: bool,
     incomplete_ports: bool,
     conflict: bool,
+    feedback: bool,
 }
 impl Path {
     fn linked(&self) -> bool {
         !self.feeding.is_empty() && !self.broken_path()
     }
+    // A second copy of the same player is different from two players
+    // sharing an output. A delayed dry copy can also cause an echo.
+    fn fault(&self) -> Option<&'static str> {
+        if self.feedback {
+            Some("feedback")
+        } else if !self.feeding.is_disjoint(&self.direct) {
+            Some("duplicate")
+        } else if !self.feeding.is_empty()
+            && (self.channels != 2 || self.wrong_return || self.broken_input || self.conflict)
+        {
+            Some("stereo")
+        } else {
+            None
+        }
+    }
     fn broken_path(&self) -> bool {
-        !self.feeding.is_empty()
-            && (self.channels != 2 || self.duplicate_return || self.broken_input || self.conflict)
+        self.fault().is_some()
     }
     fn source(&self) -> Option<u32> {
         (self.feeding.len() == 1).then(|| *self.feeding.first().unwrap())
@@ -283,43 +376,48 @@ impl Graph {
                 _ => {}
             }
         }
-        let mut returned = BTreeSet::new();
-        let mut filled = BTreeSet::new();
-        let mut stereo = BTreeMap::<u32, (usize, BTreeSet<u32>, BTreeSet<u32>)>::new();
+        let mut returned = StereoPair::default();
+        let mut stereo = BTreeMap::<u32, StereoPair>::new();
         for (&link, &(from, to, active)) in &self.links {
             if !active {
                 continue;
             }
+            // Reject direct cycles through the return, the inlet's own
+            // monitor or the destination monitor. Ordinary capture taps
+            // only receive samples and cannot satisfy this condition.
+            path.feedback |= Some(to) == path.input.map(|p| p.0)
+                && (from == id || from == to || Some(from) == path.send);
             if Some(from) == path.send {
                 if to == id {
-                    path.channels += 1;
-                    if let Some(&(source, sink)) = self.ports.get(&link) {
-                        path.duplicate_return |= !returned.insert(source) || !filled.insert(sink);
-                    } else {
-                        path.incomplete_ports = true;
-                    }
+                    returned.add(self, link, from, to, false);
                 } else if !self.monitors.contains(&to) {
                     path.conflict = true;
                 }
             } else if Some(to) == path.input.map(|p| p.0) {
                 path.feeding.insert(from);
                 path.incoming += 1;
-                let ports = self.ports.get(&link);
-                path.incomplete_ports |= ports.is_none();
-                if self.nodes.get(&from).is_some_and(|p| p.negotiated_stereo) {
-                    let (count, origins, inputs) = stereo.entry(from).or_default();
-                    *count += 1;
-                    if let Some(&(origin, input)) = ports {
-                        path.broken_input |= !origins.insert(origin) || !inputs.insert(input);
+                if let Some(player) = self.nodes.get(&from) {
+                    let mono = player.pcm.channels == Some(1);
+                    if mono || player.negotiated_stereo {
+                        stereo
+                            .entry(from)
+                            .or_default()
+                            .add(self, link, from, to, mono);
                     }
                 }
             } else if to == id {
                 path.direct.insert(from);
             }
         }
-        // A valid mono stream can fan out to both inputs. Only withdraw a
-        // filter for a broken input pair when the source is confirmed stereo.
-        path.broken_input |= stereo.values().any(|(count, ..)| *count != 2);
+        // Check both input legs for a mono or stereo PCM player. A
+        // multichannel downmix may legitimately expose more connections.
+        path.channels = returned.count;
+        path.wrong_return = returned.invalid;
+        path.broken_input = stereo.values().any(|pair| pair.count != 2 || pair.invalid);
+        // A missing label can keep EQ playing. Only a positive conflict
+        // or a physically broken pair can trigger filter withdrawal.
+        path.incomplete_ports =
+            !returned.verified() || stereo.values().any(|pair| !pair.verified());
         path
     }
     fn route(&self, id: u32, path: &Path, wireless: bool) -> Route {
@@ -330,16 +428,17 @@ impl Graph {
             Guard::Speech
         } else if !path.direct.is_empty() && !path.feeding.is_empty() {
             Guard::Concurrent
+        } else if player.is_some_and(|p| p.kind == Kind::Relay) {
+            Guard::Indirect
         } else if !path.linked()
             || path.incomplete_ports
             || path.incoming != 2
             || !output.running
             || !output.eligible()
+            || !output.confirmed_pcm()
             || !path.send.is_some_and(running)
             || !path.input.is_some_and(|(n, ..)| running(n))
-            || !player.is_some_and(|n| {
-                n.running && n.negotiated_stereo && !n.incompatible && n.kind == Kind::Player
-            })
+            || !player.is_some_and(|n| n.running && n.confirmed_pcm() && n.kind == Kind::Player)
         {
             Guard::Incomplete
         } else {
@@ -471,13 +570,15 @@ impl Graph {
                 continue;
             }
             let path = self.path(id, target);
-            if self.workers.contains_key(&id) && self.failed_return(id, path.broken_path(), now) {
-                eprintln!("Incomplete stereo link. Returning this output to WirePlumber.");
+            if self.workers.contains_key(&id)
+                && (path.feedback || self.failed_return(id, path.broken_path(), now))
+            {
+                eprintln!("Invalid playback path. Returning this output to WirePlumber.");
                 self.failed.insert(id);
                 self.retire(id);
                 continue;
             }
-            let (route, source) = if host.adaptive {
+            let (route, source) = if host.profile.uses_air() || host.profile == Profile::Eq {
                 let wireless = matches!(self.nodes[&id].kind, Kind::Output { wireless: true, .. });
                 (self.route(id, &path, wireless), path.source())
             } else {
@@ -526,6 +627,12 @@ impl Graph {
             let path = self.path(*id, target);
             let route = self.route(*id, &path, wireless);
             let linked = eligible && output.running && path.linked();
+            let fault = path.fault();
+            let filtered_game = linked
+                && path
+                    .feeding
+                    .iter()
+                    .any(|n| self.nodes.get(n).is_some_and(|p| p.game && p.running));
             let Path {
                 input,
                 send,
@@ -539,6 +646,17 @@ impl Graph {
                 .chain(&direct)
                 .filter_map(|n| self.nodes.get(n)?.current_rate)
                 .collect();
+            // Keep each clock paired with its sample type and channel count.
+            // Multiple different players may share a rate. Never expose
+            // their names or use an advertised device capability as PCM.
+            let stream_pcm: Vec<_> = feeding.iter().map(|n|(n,true))
+                .chain(direct.iter().map(|n|(n,false)))
+                .map(|(n,filtered)| {
+                    let player = self.nodes.get(n);
+                    let pcm = player.map(|n| n.pcm).unwrap_or_default();
+                    json!({"rate_hz":player.and_then(|n| n.current_rate),
+                           "sample_format":pcm.sample, "channels":pcm.channels, "filtered":filtered})
+                }).collect();
             // A device can resample between its own PCM format and the graph.
             // Prefer the return stream's negotiated rate for DSP reporting.
             let inlet = input.and_then(|(n, ..)| self.nodes.get(&n));
@@ -556,38 +674,66 @@ impl Graph {
                 .and_then(|n| n.process_frames)
                 .or_else(|| outlet.and_then(|n| n.process_frames));
             let rate = filter_rate.or(output.current_rate);
+            let name = inlet.and_then(|n| n.meter.as_deref());
+            let film = name.is_some_and(meter::is_film);
+            let classic_meter = name.is_some_and(meter::is_classic);
+            let air_meter = name.filter(|n| !meter::is_eq(n));
             let plan = input
                 .zip(rate)
-                .map(|((_, mode, multi), rate)| mode.plan(rate, multi));
-            let applied = input.and_then(|(id, ..)| self.nodes.get(&id)?.auto);
-            let name = inlet.and_then(|n| n.meter.as_deref());
-            let live = name
+                .map(|((_, mode, multi), rate)| mode.plan_for(rate, multi, film));
+            // One immutable snapshot for all five bands. A manual choice
+            // masks this output's AutoEq match until automatic mode returns.
+            let session = name.and_then(meter::session);
+            let selected = session.and_then(|id| id.read(&meter::runtime().ok()?).ok());
+            let manual = if session.is_some() {
+                selected.and_then(|curve| curve.text())
+            } else {
+                inlet.and_then(|n| n.manual.clone())
+            };
+            let eq_known = session.is_none() || selected.is_some();
+            let applied = inlet
+                .filter(|_| eq_known && manual.is_none())
+                .and_then(|n| n.auto);
+            let reading = name
                 .filter(|_| linked)
-                .and_then(|name| meter::Meter::snapshot(&meter::runtime().ok()?, name).ok())
-                .filter(|(observed, _)| *observed == route)
-                .and_then(|(route, report)| {
-                    let r = report?;
-                    Some(json!({
-                        "state":r.state.name(),"edge_hz":r.edge_hz,
-                        "ceiling_hz":r.ceiling_hz,"activity_percent":r.activity_percent,
-                        "mixed":route.streams>1 || route.guard == Guard::Concurrent,"tracked_streams":route.streams,
-                        "source_hz":route.source_hz,"device_hz":route.device_hz,
-                        "wireless":route.wireless
-                    }))
-                });
+                .and_then(|name| meter::Meter::reading(&meter::runtime().ok()?, name).ok())
+                .filter(|r| r.route == route);
+            let peak = reading.and_then(|r| r.peak_guard_recent);
+            let report = reading.filter(|_| air_meter.is_some()).and_then(|r| r.air);
+            let live = report.map(|r| {
+                let addition = reading
+                    .filter(|v| v.route.hold().is_none())
+                    .and_then(|v| v.addition_tenths_db)
+                    .map(|n| f64::from(n) / 10.);
+                json!({
+                    "state":r.state.name(),"edge_hz":r.edge_hz,
+                    "addition_db":addition,
+                    "ceiling_hz":r.ceiling_hz,"activity_percent":r.activity_percent,
+                    "mixed":route.streams>1 || route.guard == Guard::Concurrent,"tracked_streams":route.streams,
+                    "source_hz":route.source_hz,"device_hz":route.device_hz,
+                    "wireless":route.wireless
+                })
+            });
             outputs.push(json!({
-                "adaptive":name.is_some(),
+                "adaptive":air_meter.is_some() && !classic_meter,
+                "peak_guard_recent":peak,
+                "classic_meter":classic_meter,
+                "film":film,
                 "filter_linked":linked,
-                "air_hold":name.and_then(|_| route.hold().map(|s| s.name())),
+                "link_fault":fault,
+                "air_hold":air_meter.and_then(|_| route.hold().map(|s| s.name())),
                 "air_status":live,
                 "autoeq":applied.map(|m|m.name),
                 "autoeq_weights":applied.map(|m|m.weights),
-                "manual_eq":inlet.and_then(|n|n.manual.as_deref()),
+                "manual_eq":manual,
+                "eq_readable":eq_known,
+                "live_eq":session.is_some(),
                 "high_preference":inlet.and_then(|n|n.high),
                 "id": id,
                 "object_serial": target,
                 "eligible": eligible,
                 "wireless": wireless,
+                "bluetooth_codec":output.codec,
                 "call":output.call,
                 "running": output.running,
                 "rate_hz": output.current_rate,
@@ -600,6 +746,10 @@ impl Graph {
                 "effective_profile":plan.map(|(p, _)| p.name()),
                 "air_model_rate_hz":plan.filter(|(p, _)| p.uses_air() && p.available()).map(|_| 48000),
                 "stream_rates_hz":stream_rates,
+                "stream_pcm":stream_pcm,
+                "filtered_game":filtered_game,
+                "sample_format":output.pcm.sample,
+                "channels":output.pcm.channels,
                 "streams_into_filter": feeding.len(),
                 "direct_streams": direct.len(),
                 "active_filter_channels": channels,
@@ -737,6 +887,23 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                     query();
                     return;
                 }
+                if obj.type_ == ObjectType::Port {
+                    if let Some(p) = obj.props
+                        && let Some(node) = p.get("node.id").and_then(|s| s.parse().ok())
+                        && graph.borrow().playback_nodes.contains(&node)
+                    {
+                        let side = match p.get("audio.channel") {
+                            Some("FL") => Side::Left,
+                            Some("FR") => Side::Right,
+                            _ => return,
+                        };
+                        graph.borrow_mut().sides.insert(id, (node, side));
+                        if follow {
+                            query();
+                        }
+                    }
+                    return;
+                }
                 if obj.type_ == ObjectType::Link {
                     let Ok(link) = reg.bind::<Link, _>(obj) else {
                         return;
@@ -779,6 +946,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 let Ok(node) = reg.bind::<Node, _>(obj) else {
                     return;
                 };
+                graph.borrow_mut().playback_nodes.insert(id);
                 let info_query = query.clone();
                 let param_query = query.clone();
                 let params = graph.clone();
@@ -792,11 +960,14 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                             instance: None,
                             meter: None,
                             auto: None,
+                            codec: None,
                             call: false,
+                            game: false,
                             kind: Kind::Ignore,
                             running: false,
                             formats: Vec::new(),
                             current_rate: None,
+                            pcm: Pcm::default(),
                             incompatible: false,
                             negotiated_stereo: false,
                             driver: None,
@@ -823,6 +994,16 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                                 None
                             };
                             entry.call = call_route(p);
+                            if inspect && matches!(kind, Kind::Output { .. }) {
+                                entry.codec =
+                                    p.get("api.bluez5.codec").and_then(crate::bluetooth::codec);
+                            }
+                            // A hint for the controls only. Do not infer app identity
+                            // or change a live clock when a game starts.
+                            entry.game = inspect
+                                && p.get("media.class") == Some("Stream/Output/Audio")
+                                && p.get("media.role")
+                                    .is_some_and(|s| s.eq_ignore_ascii_case("Game"));
                             let auto = match kind {
                                 Kind::Output { .. } if !inspect => {
                                     p.get("node.description").and_then(crate::autoeq::lookup)
@@ -867,18 +1048,21 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                             ParamType::Format => {
                                 let format = pod.and_then(Format::negotiated);
                                 let rate = format.as_ref().and_then(Format::current);
+                                let pcm = format.as_ref().map(Format::pcm).unwrap_or_default();
                                 let negotiated_stereo =
                                     format.as_ref().is_some_and(Format::is_stereo);
                                 let incompatible = pod.is_some()
                                     && format.as_ref().is_none_or(Format::incompatible);
                                 if (follow
                                     && (node.current_rate != rate
+                                        || node.pcm != pcm
                                         || node.negotiated_stereo != negotiated_stereo))
                                     || node.incompatible != incompatible
                                 {
                                     param_query();
                                 }
                                 node.current_rate = rate;
+                                node.pcm = pcm;
                                 node.negotiated_stereo = negotiated_stereo;
                                 node.incompatible = incompatible;
                             }
@@ -923,6 +1107,10 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 let mut state = graph_remove.borrow_mut();
                 let removed_node = state.nodes.remove(&id).is_some();
                 let removed_monitor = state.monitors.remove(&id);
+                let removed_side = state.sides.remove(&id).is_some();
+                if state.playback_nodes.remove(&id) {
+                    state.sides.retain(|_, (node, _)| *node != id);
+                }
                 if removed_node {
                     for worker in state.workers.values_mut() {
                         worker.forget_source(id);
@@ -933,7 +1121,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 state.retire(id);
                 state.failed.remove(&id);
                 state.armed.remove(&id);
-                if follow && (removed_node || removed_link || removed_monitor) {
+                if follow && (removed_node || removed_link || removed_monitor || removed_side) {
                     removal_query();
                 }
             })
@@ -997,7 +1185,7 @@ mod tests {
         assert!(path.broken_path());
         path.channels = 2;
         assert!(!path.broken_path());
-        path.duplicate_return = true;
+        path.wrong_return = true;
         assert!(path.broken_path());
 
         let mut graph = Graph::default();
@@ -1075,11 +1263,17 @@ mod tests {
                     instance: None,
                     meter: None,
                     auto: None,
+                    codec: None,
                     call: false,
+                    game: false,
                     kind,
                     running: true,
                     formats: vec![],
                     current_rate: Some(rate),
+                    pcm: Pcm {
+                        channels: Some(2),
+                        sample: Some("F32P"),
+                    },
                     incompatible: false,
                     negotiated_stereo: true,
                     driver: None,
@@ -1100,6 +1294,19 @@ mod tests {
             (11, (79, 99)),
             (12, (57, 44)),
             (13, (61, 45)),
+        ]);
+        use Side::{Left, Right};
+        graph.sides.extend([
+            (78, (3, Left)),
+            (79, (3, Right)),
+            (98, (1, Left)),
+            (99, (1, Right)),
+            (57, (4, Left)),
+            (61, (4, Right)),
+            (44, (2, Left)),
+            (45, (2, Right)),
+            (70, (5, Left)),
+            (71, (5, Right)),
         ]);
         let status = graph.snapshot();
         let out = &status["outputs"][0];
@@ -1132,6 +1339,53 @@ mod tests {
         let held = |g: &Graph| g.route(1, &g.path(1, 200), false).hold();
         use hifi_curve::live::State;
         assert_eq!(held(&graph), None);
+        // Another direct stream on this output is legitimate. A copy of
+        // an input stream invalidates the route even with distinct ports.
+        graph.links.insert(31, (5, 1, true));
+        assert_eq!(graph.path(1, 200).fault(), None);
+        graph.links.insert(32, (4, 1, true));
+        let out = &graph.snapshot()["outputs"][0];
+        assert_eq!(out["filter_linked"], false);
+        assert_eq!(out["link_fault"], "duplicate");
+        graph.links.remove(&32);
+        graph.links.remove(&31);
+        for from in [1, 2, 3] {
+            graph.links.insert(33, (from, 2, true));
+            assert_eq!(graph.path(1, 200).fault(), Some("feedback"));
+            graph.links.remove(&33);
+        }
+        assert_eq!(held(&graph), None);
+        // An announced stereo layout and a clock can survive a missing
+        // negotiated sample type. Neither endpoint alone is sufficient.
+        for id in [1, 4] {
+            graph.nodes.get_mut(&id).unwrap().pcm.sample = None;
+            assert_eq!(held(&graph), Some(State::NoRoute));
+            assert!(graph.path(1, 200).linked());
+            assert!(graph.nodes[&1].eligible());
+            graph.nodes.get_mut(&id).unwrap().pcm.sample = Some("S24_32BE");
+            assert_eq!(held(&graph), None);
+            graph.nodes.get_mut(&id).unwrap().pcm.channels = None;
+            assert_eq!(held(&graph), Some(State::NoRoute));
+            graph.nodes.get_mut(&id).unwrap().pcm.channels = Some(2);
+            assert_eq!(held(&graph), None);
+        }
+        // Unique port IDs can still map the left side to the right. Check
+        // both legs, including a transiently missing or reused port.
+        for (a, b, parent) in [(98, 99, 1), (57, 61, 4)] {
+            graph.sides.insert(a, (parent, Right));
+            graph.sides.insert(b, (parent, Left));
+            assert_eq!(held(&graph), Some(State::NoRoute));
+            assert!(graph.path(1, 200).broken_path());
+            graph.sides.insert(b, (parent, Right));
+            graph.sides.remove(&a);
+            assert_eq!(held(&graph), Some(State::NoRoute));
+            assert!(!graph.path(1, 200).broken_path());
+            graph.sides.insert(a, (739, Right));
+            assert_eq!(held(&graph), Some(State::NoRoute));
+            assert!(!graph.path(1, 200).broken_path());
+            graph.sides.insert(a, (parent, Left));
+            assert_eq!(held(&graph), None);
+        }
         // A monitor of the return may be connected in parallel. Unknown
         // destinations or a second playback sink still invalidate the path.
         graph.links.insert(40, (3, 127, true));
@@ -1174,12 +1428,27 @@ mod tests {
         assert!(graph.path(1, 200).broken_path());
         graph.nodes.get_mut(&4).unwrap().negotiated_stereo = false;
         assert!(!graph.path(1, 200).broken_path());
+        graph.nodes.get_mut(&4).unwrap().pcm.channels = Some(1);
+        assert!(graph.path(1, 200).broken_path());
         graph.links.get_mut(&13).unwrap().2 = true;
+        assert!(!graph.path(1, 200).broken_path());
+        // A real mono port has no independent left/right designation.
+        graph.ports.extend([(12, (87, 44)), (13, (87, 45))]);
+        assert!(!graph.path(1, 200).broken_path());
+        assert_eq!(held(&graph), Some(State::NoRoute));
+        graph.ports.insert(13, (87, 44));
+        assert!(graph.path(1, 200).broken_path());
+        graph.ports.extend([(12, (57, 44)), (13, (61, 45))]);
+        graph.nodes.get_mut(&4).unwrap().pcm.channels = None;
         assert_eq!(held(&graph), Some(State::NoRoute));
         graph.nodes.get_mut(&4).unwrap().negotiated_stereo = true;
+        assert_eq!(held(&graph), Some(State::NoRoute));
+        graph.nodes.get_mut(&4).unwrap().pcm.channels = Some(2);
         assert_eq!(held(&graph), None);
         graph.nodes.get_mut(&4).unwrap().kind = Kind::Speech;
         assert_eq!(held(&graph), Some(State::Speech));
+        graph.nodes.get_mut(&4).unwrap().kind = Kind::Relay;
+        assert_eq!(held(&graph), Some(State::Indirect));
         graph.nodes.get_mut(&4).unwrap().kind = Kind::Player;
         graph.nodes.get_mut(&4).unwrap().current_rate = None;
         assert_eq!(held(&graph), Some(State::NoRoute));
@@ -1222,6 +1491,21 @@ mod tests {
             assert_eq!(out["effective_profile"], "eq-air");
             assert_eq!(out["air_model_rate_hz"], 48000);
             assert_eq!(out["algorithmic_delay_frames"], 1280);
+            assert_eq!(out["film"], false);
+            graph.nodes.get_mut(&2).unwrap().meter = Some("air1-aaaaaaaaaaaaaa".into());
+            let status = graph.snapshot();
+            let classic = &status["outputs"][0];
+            assert_eq!(classic["classic_meter"], true);
+            assert_eq!(classic["adaptive"], false);
+            assert_eq!(classic["film"], false);
+            assert_eq!(classic["algorithmic_delay_frames"], 1280);
+            graph.nodes.get_mut(&2).unwrap().meter = Some("film-aaaaaaaaaaaaaa".into());
+            let status = graph.snapshot();
+            let film = &status["outputs"][0];
+            assert_eq!(film["classic_meter"], false);
+            assert_eq!(film["film"], true);
+            assert_eq!(film["algorithmic_delay_frames"], 17664);
+            assert_eq!(film["air_status"], Value::Null);
         } else {
             assert_eq!(out["effective_profile"], "eq");
             assert_eq!(out["air_model_rate_hz"], Value::Null);
@@ -1240,7 +1524,9 @@ mod tests {
                 instance: None,
                 meter: None,
                 auto: None,
+                codec: Some("SBC_XQ".into()),
                 call: false,
+                game: false,
                 kind: Kind::Output {
                     target: 789,
                     layout: Layout::InspectFormat,
@@ -1249,6 +1535,7 @@ mod tests {
                 running: false,
                 formats: vec![],
                 current_rate: None,
+                pcm: Pcm::default(),
                 incompatible: false,
                 negotiated_stereo: false,
                 driver: None,
@@ -1266,6 +1553,7 @@ mod tests {
         let out = &graph.snapshot()["outputs"][0];
         assert_eq!(out["eligible"], true);
         assert_eq!(out["wireless"], true);
+        assert_eq!(out["bluetooth_codec"], "SBC_XQ");
         assert_eq!(out["best_high_rate_hz"], Value::Null);
     }
 }

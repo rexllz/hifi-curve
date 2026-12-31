@@ -27,7 +27,8 @@ h2{font-size:17px;font-weight:560;margin:0 0 14px}
 #device{flex:1}
 #chart{display:block;width:100%;height:auto;overflow:visible;margin:18px 0 8px}
 #chart text{fill:var(--dim);font:13px ui-monospace,monospace}
-#path{stroke:var(--mint);stroke-width:3;fill:none;stroke-linecap:round}
+#path,#preview{stroke:var(--mint);stroke-width:3;fill:none;stroke-linecap:round}
+#preview{stroke:#ffd096;stroke-width:2.6;stroke-dasharray:7 6}
 .metrics,.profiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 .metrics{margin-top:12px;padding-top:16px;border-top:1px solid var(--edge)}
 .metrics b{font-size:19px;font-weight:500;font-variant-numeric:tabular-nums}
@@ -49,10 +50,14 @@ footer{justify-content:space-between}
 #airMode,.audition{margin:16px 0 0;flex-wrap:wrap;gap:9px}
 #airMode{background:#10201b;padding:13px;border-radius:14px}
 #airReadout{flex:1;min-width:185px;line-height:1.6}
+#airReadout:has(#activity:not([hidden])){min-height:56px}
+#addition{color:var(--mint);font-variant-numeric:tabular-nums}
 #activity{margin-top:6px;width:100%;height:5px;background:#2c433c;border-radius:6px;overflow:hidden}
 #activity span{display:block;height:100%;width:0;background:var(--mint)}
 #airMode button,.audition button{padding:8px 12px;font-size:14px}
 #airMode button[aria-pressed=true]{background:var(--mint);color:#102b22}
+#filmNote{flex-basis:100%;line-height:1.5}
+#filmNote.active{color:var(--mint)}
 .audition small{flex:1;min-width:160px}
 [hidden]{display:none!important}
 @media(max-width:700px){main{padding:18px 0}.metrics,.profiles{grid-template-columns:repeat(2,1fr)}section{padding:17px}.row,header{gap:9px}#chart text{font-size:20px}footer{display:block}.profiles{grid-template-columns:1fr}.profiles label{padding:10px}header small{font-size:12px}}
@@ -66,7 +71,13 @@ footer{justify-content:space-between}
 #eqNote{flex:1;min-width:165px}
 #eqPanel h2{margin:0}#eqPanel p{margin-top:6px}
 #hint{margin:14px 0 0;line-height:1.45;color:var(--ink);min-height:0}
-#others{margin-top:5px;line-height:1.45}
+#latencyNote{margin:7px 0 0;color:var(--mint);line-height:1.45}
+#guard{margin:9px 0 0;padding:8px 12px;border-radius:9px;font-size:14px;color:#ffdfab;background:#453421;border-left:3px solid #ebba77}
+#others{margin-top:5px;line-height:1.55;white-space:pre-line;overflow-wrap:anywhere}
+#pcm{color:var(--dim);font-size:13px;overflow-wrap:anywhere;margin-top:8px}
+#pcm summary{cursor:pointer;width:fit-content;max-width:100%}
+#pcm summary:hover,#pcm[open] summary{color:var(--mint)}
+#pcm p{max-width:78ch;margin:5px 0 0}
 #airReadout{min-width:min(200px,100%)}
 .metrics>*{min-width:0;overflow-wrap:anywhere}
 .metrics small{margin-bottom:5px}
@@ -85,10 +96,11 @@ footer{justify-content:space-between}
 <defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#82efbd" stop-opacity=".27"/><stop offset="1" stop-color="#82efbd" stop-opacity="0"/></linearGradient></defs>
 <path d="M52 22H848 M52 71H848 M52 120H848" stroke="#39544b" stroke-dasharray="4 5"/>
 <text id="topDb" y="26">+1</text><text y="75">0 dB</text><text id="bottomDb" y="124">−1</text>
-<path id="area" fill="url(#shade)"/><path id="path"/><g id="ticks"/></svg>
+<path id="area" fill="url(#shade)"/><path id="path"/><path id="preview"/><g id="ticks"/></svg>
 <small id="caption">EQ response</small>
 <div class="metrics"><div><small>Input PCM</small><b id="input">—</b></div><div><small>Current path</small><b id="effective">—</b></div><div><small>Output PCM</small><b id="output">—</b></div><div><small>DSP delay</small><b id="delay">—</b></div></div>
-<p id="hint" aria-live="polite"></p><small id="others" hidden></small>
+<details id="pcm" hidden><summary id="pcmText"></summary><p>These formats describe decoded samples in PipeWire. F32 means 32-bit floating point, S16 means signed 16-bit, P means planar and ch counts channels. A player or audio driver can convert samples. These numbers cannot tell you the original bitrate, whether the source was lossless or the resolution at the headphone jack.</p></details>
+<p id="hint" aria-live="polite"></p><p id="latencyNote" role="status" hidden></p><p id="guard" role="status" hidden></p><small id="others" hidden></small>
 <button id="retry" hidden disabled>Filter unavailable · Retry session</button>
 </section>
 <section>
@@ -101,8 +113,11 @@ footer{justify-content:space-between}
 <button id="auto" disabled>Auto setup</button>
 <button id="classic" aria-pressed="false" hidden disabled>Classic</button>
 <button id="adaptive" aria-pressed="false" hidden disabled>Air 2</button>
+<button id="film" aria-pressed="false" aria-describedby="filmNote" hidden disabled>Film</button>
 <div id="airReadout"><small id="analysis">EQ + Air 2 + wired high rates</small>
-<div id="activity" hidden aria-hidden="true"><span></span></div></div>
+<div id="activity" hidden aria-hidden="true"><span></span></div>
+<small id="addition" hidden title="Air's added signal compared with the original over the last 200 ms, before EQ. The original keeps its level."></small></div>
+<small id="filmNote" hidden>Film trial · 90–94 ms of buffering in all filtered apps. Use Air 2 for games or if sound lags behind video.</small>
 </div>
 <div class="row audition">
 <small>Minifunk · ADnova · 48 kHz stereo<br><span id="listening">Each play starts at 0:00</span> · 4 passes</small>
@@ -113,7 +128,7 @@ footer{justify-content:space-between}
 </section>
 <section id="eqPanel">
 <div class="row"><h2>Equalizer</h2><small class="push" id="eqStatus"></small></div>
-<p>Pick a preset or move the sliders, then press Apply. <b>Use auto</b> selects a matching device curve or the gentle default.</p>
+<p>Pick a preset or move the sliders, then press Apply. <b>Use auto</b> selects a matching device curve or the gentle default. <span id="tuning" hidden></span></p>
 <div id="presets"></div><div id="bands"></div>
 <div class="row" id="eqActions"><small id="eqNote"></small>
 <button id="reset" disabled>Use auto</button><button id="apply" disabled>Apply EQ</button></div>

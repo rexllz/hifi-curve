@@ -83,12 +83,12 @@ impl Processor {
     fn finish(&mut self, state: State, edge_hz: Option<u32>) -> bool {
         let extended = state == State::Extending;
         // 200 ms duty cycle, independent of synthesis gain and desktop volume.
-        self.activity += (u8::from(extended) as f32 - self.activity) * 0.012_422_2;
+        let activity_percent = crate::neural::activity_percent(&mut self.activity, extended);
         self.report = Report {
             state,
             edge_hz,
             ceiling_hz: self.route.ceiling_hz(),
-            activity_percent: (self.activity * 100.).round() as u8,
+            activity_percent,
         };
         extended
     }

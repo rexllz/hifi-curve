@@ -4,7 +4,7 @@ use std::{
     env,
     ffi::OsStr,
     fs,
-    os::unix::process::CommandExt,
+    os::unix::{fs::PermissionsExt, process::CommandExt},
     path::PathBuf,
     process::{Child, Command, Stdio},
     time::Duration,
@@ -39,6 +39,7 @@ impl Drop for Task {
 
 pub struct Rig {
     pub adaptive: bool,
+    pub film: bool,
     children: Vec<Task>,
     policy: Option<Task>,
     pub home: tempfile::TempDir,
@@ -47,7 +48,10 @@ pub struct Rig {
 
 impl Rig {
     pub fn new() -> Result<Self> {
-        let home = tempfile::Builder::new().prefix("hifi-test-").tempdir()?;
+        let home = tempfile::Builder::new()
+            .prefix("hifi-test-")
+            .permissions(fs::Permissions::from_mode(0o700))
+            .tempdir()?;
         let bin = env::current_exe()?
             .parent()
             .ok_or("missing example path")?
@@ -58,7 +62,8 @@ impl Rig {
             return Err("build the application and library before the session test".into());
         }
         let mut rig = Self {
-            adaptive: env::args().any(|s| s == "--adaptive"),
+            adaptive: env::args().any(|s| matches!(s.as_str(), "--adaptive" | "--film")),
+            film: env::args().any(|s| s == "--film"),
             home,
             bin,
             children: vec![],
@@ -150,6 +155,22 @@ impl Rig {
             .env("HIFI_CURVE_PRIVATE_TEST", "1")
             .process_group(0)
             .stdin(Stdio::null());
+        // Each test helper is a new group leader. Task handles normal exit.
+        // If the test process is interrupted, its private audio server and
+        // clients must not outlive it. Check for an exit during fork too.
+        let parent = std::process::id() as libc::pid_t;
+        // SAFETY: only Linux system calls and raw errors between fork and exec.
+        unsafe {
+            cmd.pre_exec(move || {
+                if libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL, 0, 0, 0) < 0 {
+                    return Err(std::io::Error::last_os_error());
+                }
+                if libc::getppid() != parent {
+                    return Err(std::io::Error::from_raw_os_error(libc::ESRCH));
+                }
+                Ok(())
+            });
+        }
         cmd
     }
 
@@ -201,10 +222,15 @@ impl Rig {
     pub fn run_with_eq(&self, profile: &str, high: bool, curve: Option<&str>) -> Result<Task> {
         let mut cmd = self.cmd(&self.bin);
         let adaptive = self.adaptive && matches!(profile, "air-only" | "eq-air");
-        let auto = adaptive && high && profile == "eq-air";
+        let live = env::args().any(|s| s == "--retune");
+        let auto = adaptive && !self.film && high && profile == "eq-air" && !live;
         cmd.args(["run", if auto { "auto" } else { profile }]);
         if adaptive && !auto {
-            cmd.arg("--adaptive");
+            cmd.arg(if self.film { "--film" } else { "--adaptive" });
+        }
+        if live {
+            use hifi_curve::live_eq::{ARG, Session};
+            cmd.arg(format!("{ARG}{}", Session::fresh().name()));
         }
         if let Some(eq) = curve {
             cmd.arg(format!("--eq={eq}"));
@@ -217,10 +243,11 @@ impl Rig {
             if let Some(code) = task.0.try_wait()? {
                 return Err(format!("controller exited: {code}").into());
             }
-            Ok(self
-                .status()?
-                .iter()
-                .any(|v| v["profile"] == profile && v["adaptive"] == adaptive))
+            Ok(self.status()?.iter().any(|v| {
+                v["profile"] == profile
+                    && v["adaptive"] == adaptive
+                    && v["film"] == (adaptive && self.film)
+            }))
         })?;
         Ok(task)
     }

@@ -10,10 +10,15 @@ mod probe;
 fn exercise(rate: u32, block: usize, mode: Profile) {
     let multi = mode == Profile::EqAir;
     let mut fx = Engine::for_graph(rate, mode, multi);
-    let adaptive = std::env::args().any(|s| s == "--adaptive");
+    let film = std::env::args().any(|s| s == "--film");
+    let adaptive = film || std::env::args().any(|s| s == "--adaptive");
     #[cfg(feature = "neural")]
     if adaptive {
-        fx = fx.with_adaptive(hifi_curve::adaptive::Network::bundled());
+        fx = if film {
+            fx.with_film()
+        } else {
+            fx.with_adaptive(hifi_curve::adaptive::Network::bundled())
+        };
         fx.set_route(hifi_curve::live::Route {
             source_hz: Some(rate),
             device_hz: Some(rate),
@@ -72,9 +77,36 @@ fn exercise(rate: u32, block: usize, mode: Profile) {
     let count = rate as usize * 60 / block;
     let deadline = 1e9 * block as f64 / rate as f64;
     let mut times = Vec::with_capacity(count);
+    // Stress the heaviest EQ control path on every callback. Write from
+    // the controller side outside the clock. Time the worker's atomic read,
+    // five gain conversions and interrupted ramp along with normal DSP.
+    let retune = multi && std::env::args().any(|s| s == "--retune");
+    let tuning = retune.then(|| {
+        use hifi_curve::live_eq::{Curve, Session};
+        let directory = tempfile::tempdir().unwrap();
+        let id = Session::fresh();
+        let a = Curve::parse(None).unwrap();
+        let b = Curve::parse(Some("1.5,-2,2.75,0.25,-1")).unwrap();
+        let file = id.create(directory.path(), a).unwrap();
+        let writer = id.connect(directory.path()).unwrap();
+        let reader = id.connect(directory.path()).unwrap();
+        (file, directory, writer, reader, a, b)
+    });
     let mut source = 0;
-    for _ in 0..count {
+    for j in 0..count {
+        if let Some((_, _, writer, _, a, b)) = &tuning {
+            let (before, next) = if j % 2 == 0 { (*a, *b) } else { (*b, *a) };
+            writer.update(before, next).unwrap();
+        }
         let start = Instant::now();
+        if let Some((_, _, _, reader, _, _)) = &tuning {
+            let gains = reader
+                .current()
+                .unwrap()
+                .manual()
+                .unwrap_or(hifi_curve::eq::BASE_DB);
+            assert!(fx.retune(gains));
+        }
         for _ in 0..block {
             let x = black_box(signal[source]);
             black_box(fx.process(x));
@@ -92,7 +124,15 @@ fn exercise(rate: u32, block: usize, mode: Profile) {
     let missed = times.iter().filter(|t| **t as f64 >= deadline).count();
     println!(
         "{},{rate},{block},{count},{:.3},{:.3},{:.3},{:.3},{:.3},{:.4},{missed},{dbtp:.3}",
-        if adaptive {
+        if film && retune {
+            "film-retune"
+        } else if adaptive && retune {
+            "adaptive-retune"
+        } else if retune {
+            "classic-retune"
+        } else if film {
+            "film-eq-air"
+        } else if adaptive {
             "adaptive-eq-air"
         } else {
             mode.name()
@@ -110,7 +150,7 @@ fn main() {
     println!(
         "profile,rate_hz,block,blocks,budget_us,mean_us,p99_us,p999_us,max_us,mean_budget_pct,late,estimated_output_dbtp"
     );
-    if std::env::args().any(|s| matches!(s.as_str(), "--multirate" | "--adaptive")) {
+    if std::env::args().any(|s| matches!(s.as_str(), "--multirate" | "--adaptive" | "--film")) {
         assert!(Profile::EqAir.available(), "Build with --features neural");
         for (rate, block) in [
             (44100, 128),

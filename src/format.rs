@@ -6,8 +6,64 @@ use pipewire::spa::{
     utils::{Choice, ChoiceEnum},
 };
 
+// Canonical SPA layout names for the negotiated format. Do not
+// interpret sample storage as the precision of the encoded original.
+fn pcm_name(code: u32) -> Option<&'static str> {
+    use pipewire::spa::sys::*;
+    Some(match code {
+        SPA_AUDIO_FORMAT_S8 => "S8",
+        SPA_AUDIO_FORMAT_U8 => "U8",
+        SPA_AUDIO_FORMAT_S16_LE => "S16LE",
+        SPA_AUDIO_FORMAT_S16_BE => "S16BE",
+        SPA_AUDIO_FORMAT_U16_LE => "U16LE",
+        SPA_AUDIO_FORMAT_U16_BE => "U16BE",
+        SPA_AUDIO_FORMAT_S24_32_LE => "S24_32LE",
+        SPA_AUDIO_FORMAT_S24_32_BE => "S24_32BE",
+        SPA_AUDIO_FORMAT_U24_32_LE => "U24_32LE",
+        SPA_AUDIO_FORMAT_U24_32_BE => "U24_32BE",
+        SPA_AUDIO_FORMAT_S32_LE => "S32LE",
+        SPA_AUDIO_FORMAT_S32_BE => "S32BE",
+        SPA_AUDIO_FORMAT_U32_LE => "U32LE",
+        SPA_AUDIO_FORMAT_U32_BE => "U32BE",
+        SPA_AUDIO_FORMAT_S24_LE => "S24LE",
+        SPA_AUDIO_FORMAT_S24_BE => "S24BE",
+        SPA_AUDIO_FORMAT_U24_LE => "U24LE",
+        SPA_AUDIO_FORMAT_U24_BE => "U24BE",
+        SPA_AUDIO_FORMAT_S20_LE => "S20LE",
+        SPA_AUDIO_FORMAT_S20_BE => "S20BE",
+        SPA_AUDIO_FORMAT_U20_LE => "U20LE",
+        SPA_AUDIO_FORMAT_U20_BE => "U20BE",
+        SPA_AUDIO_FORMAT_S18_LE => "S18LE",
+        SPA_AUDIO_FORMAT_S18_BE => "S18BE",
+        SPA_AUDIO_FORMAT_U18_LE => "U18LE",
+        SPA_AUDIO_FORMAT_U18_BE => "U18BE",
+        SPA_AUDIO_FORMAT_F32_LE => "F32LE",
+        SPA_AUDIO_FORMAT_F32_BE => "F32BE",
+        SPA_AUDIO_FORMAT_F64_LE => "F64LE",
+        SPA_AUDIO_FORMAT_F64_BE => "F64BE",
+        SPA_AUDIO_FORMAT_ULAW => "ULAW",
+        SPA_AUDIO_FORMAT_ALAW => "ALAW",
+        SPA_AUDIO_FORMAT_U8P => "U8P",
+        SPA_AUDIO_FORMAT_S16P => "S16P",
+        SPA_AUDIO_FORMAT_S24_32P => "S24_32P",
+        SPA_AUDIO_FORMAT_S32P => "S32P",
+        SPA_AUDIO_FORMAT_S24P => "S24P",
+        SPA_AUDIO_FORMAT_F32P => "F32P",
+        SPA_AUDIO_FORMAT_F64P => "F64P",
+        SPA_AUDIO_FORMAT_S8P => "S8P",
+        _ => return None,
+    })
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct Pcm {
+    pub sample: Option<&'static str>,
+    pub channels: Option<u32>,
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct Format {
+    sample: Option<&'static str>,
     rate: Option<Value>,
     channels: Option<Value>,
     position: Option<Vec<u32>>,
@@ -43,6 +99,7 @@ impl Format {
                 let positions = raw.position();
                 let pos = positions.get(..raw.channels() as usize)?;
                 return Some(Self {
+                    sample: pcm_name(raw.format().as_raw()),
                     rate: i32::try_from(raw.rate()).ok().map(Value::Int),
                     channels: (raw.channels() > 0).then_some(Value::Int(raw.channels() as i32)),
                     position: pos.iter().any(|&v| v != 0).then(|| pos.to_vec()),
@@ -68,6 +125,12 @@ impl Format {
                 raw = matches!(prop.value,
                   Value::Id(id) | Value::Choice(ChoiceValue::Id(Choice(_,ChoiceEnum::None(id))))
                   if id.0 == MediaSubtype::Raw.as_raw());
+            } else if prop.key == Key::AudioFormat.0 {
+                if let Value::Id(id)
+                | Value::Choice(ChoiceValue::Id(Choice(_, ChoiceEnum::None(id)))) = prop.value
+                {
+                    format.sample = pcm_name(id.0);
+                }
             } else if prop.key == Key::AudioRate.0 {
                 format.rate = Some(prop.value);
             } else if prop.key == Key::AudioChannels.0 {
@@ -79,6 +142,18 @@ impl Format {
             }
         }
         raw.then_some(format)
+    }
+    pub fn pcm(&self) -> Pcm {
+        let channels = match self.channels.as_ref() {
+            Some(
+                Value::Int(n) | Value::Choice(ChoiceValue::Int(Choice(_, ChoiceEnum::None(n)))),
+            ) if *n > 0 => Some(*n as u32),
+            _ => None,
+        };
+        Pcm {
+            sample: self.sample,
+            channels,
+        }
     }
     pub fn current(&self) -> Option<u32> {
         match &self.rate {
@@ -113,6 +188,7 @@ impl Format {
     #[cfg(test)]
     pub fn stereo_for_test() -> Self {
         Self {
+            sample: Some("F32LE"),
             rate: Some(Value::Int(48000)),
             channels: Some(Value::Int(2)),
             position: Some(vec![SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR]),
@@ -153,6 +229,25 @@ mod tests {
     use super::*;
     use pipewire::spa::utils::{Choice, ChoiceFlags};
     #[test]
+    fn sample_storage_and_current_channels_ignore_unknown_or_offered_choices() {
+        use pipewire::spa::sys::{SPA_AUDIO_FORMAT_F32P, SPA_AUDIO_FORMAT_S24_32_BE};
+        assert_eq!(pcm_name(SPA_AUDIO_FORMAT_F32P), Some("F32P"));
+        assert_eq!(pcm_name(SPA_AUDIO_FORMAT_S24_32_BE), Some("S24_32BE"));
+        assert_eq!(pcm_name(0xf0000011), None);
+        let mut f = Format::default();
+        assert_eq!(f.pcm(), Pcm::default());
+        f.channels = Some(Value::Choice(ChoiceValue::Int(Choice(
+            ChoiceFlags::empty(),
+            ChoiceEnum::Enum {
+                default: 2,
+                alternatives: vec![1, 2, 6],
+            },
+        ))));
+        assert!(f.pcm().channels.is_none());
+        f.channels = Some(Value::Int(1));
+        assert_eq!(f.pcm().channels, Some(1));
+    }
+    #[test]
     fn rates_handle_ranges_holes_and_channel_counts() {
         let rate = |value| {
             Some(Value::Choice(ChoiceValue::Int(Choice(
@@ -161,6 +256,7 @@ mod tests {
             ))))
         };
         let mut fmt = Format {
+            sample: None,
             rate: rate(ChoiceEnum::Range {
                 default: 48000,
                 min: 44100,

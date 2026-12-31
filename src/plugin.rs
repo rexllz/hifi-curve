@@ -1,5 +1,5 @@
 //! LADSPA host adapter. No system calls, logging, locks or heap allocation in run().
-use crate::{Engine, Profile, START_PROFILE};
+use crate::{Engine, Profile, START_PROFILE, live_eq};
 use std::{ffi::c_ulong, ptr, sync::OnceLock};
 use tympan_ladspa::{
     InstantiateError, Plugin,
@@ -10,15 +10,65 @@ use tympan_ladspa::{
     realtime::RealtimeContext,
 };
 
-struct Curve(
-    Engine,
-    #[cfg(feature = "neural")] Option<crate::meter::Meter>,
-    #[cfg(feature = "neural")] Option<crate::meter::Ticket>,
-);
+struct Curve {
+    engine: Engine,
+    meter: Option<crate::meter::Meter>,
+    ticket: Option<crate::meter::Ticket>,
+    guard: GuardNotice,
+    tuning: Option<Tuning>,
+}
+
+struct Tuning {
+    control: live_eq::Control,
+    last: live_eq::Curve,
+    automatic: [f64; 5],
+}
+impl Tuning {
+    fn refresh(&mut self, engine: &mut Engine) {
+        if let Some(new) = self.control.current()
+            && new != self.last
+            && engine.retune(new.manual().unwrap_or(self.automatic))
+        {
+            self.last = new;
+        }
+    }
+}
+
+// Keep the most recent event visible across a normal two-second UI
+// refresh. This counter never changes a gain or stores audio.
+#[derive(Default)]
+struct GuardNotice(usize);
+impl GuardNotice {
+    fn update(&mut self, engine: &mut Engine, frames: usize) -> Option<bool> {
+        if !matches!(
+            engine.profile,
+            Profile::Eq | Profile::EqAir | Profile::AirOnly
+        ) {
+            self.0 = 0;
+            engine.guard_hit = false;
+            return None;
+        }
+        self.0 = if std::mem::take(&mut engine.guard_hit) {
+            (engine.rate as usize).saturating_mul(4)
+        } else {
+            self.0.saturating_sub(frames)
+        };
+        Some(self.0 != 0)
+    }
+}
 const LATENCY: usize = 5;
 
 fn multirate() -> bool {
     std::env::var(crate::AIR_BRIDGE_ENV).as_deref() == Ok("1")
+}
+
+fn film() -> bool {
+    cfg!(feature = "neural")
+        && std::env::var(crate::meter::ENV).is_ok_and(|name| crate::meter::is_film(&name))
+        && matches!(
+            std::env::var(START_PROFILE).as_deref(),
+            Ok("eq-air" | "air-only")
+        )
 }
 
 impl Plugin for Curve {
@@ -40,71 +90,143 @@ impl Plugin for Curve {
                 .with_bounds(0., (Profile::ALL.len() - 1) as f32),
             PortDescriptor::control_output("latency")
                 .integer()
-                .with_bounds(0., 2048.),
+                // The longest supported plan uses 17,664 frames at 192 kHz.
+                .with_bounds(0., 17664.),
         ];
         PORTS
     }
     fn instantiate(rate: u32) -> Result<Self, InstantiateError> {
         let engine = Engine::for_graph(rate, Profile::Balanced, multirate());
-        #[cfg(feature = "neural")]
+        let mut tuning = None;
+        let mut weights = std::env::var(crate::EQ_ENV)
+            .ok()
+            .and_then(|s| crate::eq::parse(&s).ok());
         let (engine, meter) = match std::env::var(crate::meter::ENV) {
             Ok(name) => {
                 let meter = crate::meter::Meter::connect(&name)
-                    .map_err(|_| InstantiateError::Other("adaptive route unavailable"))?;
-                (
-                    engine.with_adaptive(crate::adaptive::Network::bundled()),
-                    Some(meter),
-                )
+                    .map_err(|_| InstantiateError::Other("playback route unavailable"))?;
+                if let Some(id) = crate::meter::session(&name) {
+                    let control = crate::meter::runtime()
+                        .and_then(|dir| id.connect(&dir))
+                        .map_err(|_| InstantiateError::Other("EQ session unavailable"))?;
+                    let last = control
+                        .current()
+                        .ok_or(InstantiateError::Other("Invalid session curve"))?;
+                    let automatic = weights.unwrap_or(crate::eq::BASE_DB);
+                    weights = Some(last.manual().unwrap_or(automatic));
+                    tuning = Some(Tuning {
+                        control,
+                        last,
+                        automatic,
+                    });
+                }
+                let engine = if crate::meter::is_eq(&name) {
+                    engine
+                } else {
+                    #[cfg(feature = "neural")]
+                    if crate::meter::is_classic(&name) {
+                        engine.with_routed_classic()
+                    } else if film() {
+                        engine.with_film()
+                    } else {
+                        engine.with_adaptive(crate::adaptive::Network::bundled())
+                    }
+                    #[cfg(not(feature = "neural"))]
+                    return Err(InstantiateError::Other("Air unavailable in this build"));
+                };
+                (engine, Some(meter))
             }
             Err(_) => (engine, None),
         };
-        Ok(Self(
-            match std::env::var(crate::EQ_ENV)
-                .ok()
-                .and_then(|s| crate::eq::parse(&s).ok())
-            {
+        Ok(Self {
+            tuning,
+            engine: match weights {
                 Some(weights) => engine.with_eq(weights),
                 None => engine,
             },
-            #[cfg(feature = "neural")]
             meter,
-            #[cfg(feature = "neural")]
-            None,
-        ))
+            ticket: None,
+            guard: GuardNotice::default(),
+        })
     }
     fn activate(&mut self) {
-        self.0.reset();
+        if let Some(tuning) = &mut self.tuning
+            && let Some(new) = tuning.control.current()
+        {
+            tuning.last = new;
+            self.engine
+                .tone
+                .set_fixed(new.manual().unwrap_or(tuning.automatic));
+        }
+        self.engine.reset();
+        self.ticket = None;
+        self.guard = GuardNotice::default();
     }
     fn run(&mut self, _rt: &RealtimeContext, frames: usize, ports: &mut Ports<'_>) {
         let index = ports.control_input(4).round() as usize;
-        self.0.set_profile(
+        let before = self.engine.profile;
+        self.engine.set_profile(
             Profile::ALL
                 .get(index)
                 .copied()
                 .unwrap_or(Profile::Balanced),
         );
-        *ports.control_output(LATENCY) = self.0.latency() as f32;
-        #[cfg(feature = "neural")]
-        if let Some(meter) = &self.1 {
+        *ports.control_output(LATENCY) = self.engine.latency() as f32;
+        if let Some(meter) = &self.meter {
             let ticket = meter.ticket();
-            if self.2 != Some(ticket) {
-                self.0.change_route(ticket.route());
-                self.2 = Some(ticket);
+            if self.ticket != Some(ticket) || self.engine.profile != before {
+                #[cfg(feature = "neural")]
+                if self.engine.profile.uses_air() {
+                    self.engine.change_route(ticket.route());
+                }
+                self.engine.guard_hit = false;
+                self.guard = GuardNotice::default();
+                self.ticket = Some(ticket);
             }
+        }
+        if let Some(tuning) = &mut self.tuning {
+            tuning.refresh(&mut self.engine);
         }
         for i in 0..frames {
             let x = [ports.audio_input(0)[i], ports.audio_input(1)[i]];
-            let [l, r] = self.0.process(x);
+            let [l, r] = self.engine.process(x);
             ports.audio_output(2)[i] = l;
             ports.audio_output(3)[i] = r;
         }
-        #[cfg(feature = "neural")]
-        if let (Some(meter), Some(ticket)) = (&self.1, self.2) {
-            // Clear a prior clock's reading while inactive or warming up.
-            meter.publish(ticket, self.0.report());
+        if let (Some(meter), Some(ticket)) = (&self.meter, self.ticket) {
+            #[cfg(feature = "neural")]
+            let air = self.engine.report();
+            #[cfg(not(feature = "neural"))]
+            let air = None;
+            let peak = self.guard.update(&mut self.engine, frames);
+            #[cfg(feature = "neural")]
+            let ratio = self.engine.addition.as_ref().and_then(|m| m.ratio);
+            #[cfg(not(feature = "neural"))]
+            let ratio = None;
+            meter.publish_reading(ticket, air, peak, ratio);
         }
     }
 }
+#[test]
+fn guard_notice_never_changes_playback_and_clears_after_four_seconds() {
+    for rate in [44100u32, 48000, 192000] {
+        let mut fx = Engine::new(rate, Profile::Eq).with_eq([0.; 5]);
+        let mut notice = GuardNotice::default();
+        assert_eq!(fx.process([-1., 0.75]), [-1., 0.75]);
+        assert_eq!(notice.update(&mut fx, 1), Some(false));
+        assert_eq!(fx.process([2., -1.5]), [1., -0.75]);
+        assert_eq!(notice.update(&mut fx, 1), Some(true));
+        assert_eq!(fx.process([0.125, -0.5]), [0.125, -0.5]);
+        assert_eq!(notice.update(&mut fx, rate as usize * 4 - 1), Some(true));
+        assert_eq!(notice.update(&mut fx, 1), Some(false));
+        fx.process([3.; 2]);
+        fx.reset();
+        assert_eq!(notice.update(&mut fx, 16), Some(false));
+        fx.set_profile(Profile::Bypass);
+        assert_eq!(notice.update(&mut fx, 16), None);
+    }
+}
+
 // PipeWire samples the latency control immediately after LADSPA activation.
 // The safe Plugin::activate hook has no ports. Retain only the output slot
 // around the normal framework shims. Other hosts may activate before binding
@@ -125,7 +247,7 @@ unsafe extern "C" fn create(desc: *const Descriptor, rate: c_ulong) -> Handle {
         Profile::ALL
             .into_iter()
             .find(|p| p.name() == mode)
-            .map(|p| p.plan(rate as u32, multirate()).1 as f32)
+            .map(|p| p.plan_for(rate as u32, multirate(), film()).1 as f32)
     });
     Box::into_raw(Box::new(Binding {
         inner,

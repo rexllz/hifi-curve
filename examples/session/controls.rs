@@ -3,10 +3,76 @@
 use super::{Result, Rig, Task, ensure, wait_for};
 use serde_json::Value;
 use std::fs::File;
+use std::io::{Seek, Write};
+
+// Classic checks edges above 12 kHz. Use the 14 kHz test signal instead
+// of the 10 kHz Air 2 demo, and route it through a normal player.
+fn stimulus(rig: &Rig) -> Result<Task> {
+    if rig.adaptive {
+        return Ok(Task(
+            rig.cmd(rig.bin.with_file_name("hifi-control"))
+                .arg("demo-limited-worker")
+                .spawn()?,
+        ));
+    }
+    let period: Vec<_> = (0..480)
+        .flat_map(|i| {
+            let level = 0.03 * super::transfer::probe::carriers(i, 48000);
+            [level, -level].into_iter().flat_map(f32::to_le_bytes)
+        })
+        .collect();
+    let mut file = tempfile::tempfile_in(rig.home.path())?;
+    for _ in 0..2000 {
+        file.write_all(&period)?;
+    }
+    file.rewind()?;
+    Ok(Task(
+        rig.cmd("pw-play")
+            .args([
+                "--raw",
+                "--rate=48000",
+                "--channels=2",
+                "--format=f32",
+                "--media-role=Music",
+                "-",
+            ])
+            .stdin(file)
+            .spawn()?,
+    ))
+}
+
+// Keep two live, distinct ports on each side, but connect each to
+// the other channel. Count-only checks would incorrectly approve this.
+fn cross_pair(rig: &Rig, inlet: bool) -> Result<()> {
+    let outputs = rig.output("pw-link", &["-o"])?;
+    let inputs = rig.output("pw-link", &["-i"])?;
+    let source = outputs
+        .lines()
+        .map(str::trim)
+        .find(|p| p.ends_with(":output_FL") && p.starts_with("hifi-curve.out.") != inlet)
+        .ok_or("missing left source")?;
+    let sink = inputs
+        .lines()
+        .map(str::trim)
+        .find(|p| p.ends_with(":playback_FL") && p.starts_with("hifi-curve.in.") == inlet)
+        .ok_or("missing left destination")?;
+    let right = source.replace(":output_FL", ":output_FR");
+    let destination = sink.replace(":playback_FL", ":playback_FR");
+    rig.output("pw-link", &["-d", source, sink])?;
+    rig.output("pw-link", &["-d", &right, &destination])?;
+    rig.link(source, &destination)?;
+    rig.link(&right, sink)
+}
 
 pub fn run(rig: &Rig) -> Result<()> {
-    ensure(rig.adaptive, "use --adaptive --controls")?;
     let control = rig.bin.with_file_name("hifi-control");
+    let (active_badge, selected) = if rig.film {
+        ("EQ+Film", "EQ + Air 2 Film")
+    } else if rig.adaptive {
+        ("EQ+A2", "EQ + Air 2")
+    } else {
+        ("EQ+A1", "EQ + Classic")
+    };
     let read = |command: &str| -> Result<Value> {
         let output = rig.cmd(&control).arg(command).output()?;
         ensure(
@@ -19,10 +85,23 @@ pub fn run(rig: &Rig) -> Result<()> {
         Ok(serde_json::from_slice(&output.stdout)?)
     };
     let expect = |state: &str, text: &str| -> Result<()> {
+        let mut last = None;
         wait_for(state, || {
             let view = read("status")?;
             let bar = read("bar")?;
-            Ok(view["playback"]["state"] == state && bar["class"] == state && bar["text"] == text)
+            let matched =
+                view["playback"]["state"] == state && bar["class"] == state && bar["text"] == text;
+            if !matched {
+                last = Some((
+                    view["playback"].clone(),
+                    bar["text"].clone(),
+                    view["sink"]["air_hold"].clone(),
+                ));
+            }
+            Ok(matched)
+        })
+        .inspect_err(|_| {
+            eprintln!("expected {state} / {text}, last playback, badge and hold {last:?}")
         })
     };
     let mut filter = rig.run("eq-air", false)?;
@@ -39,15 +118,65 @@ pub fn run(rig: &Rig) -> Result<()> {
         Ok(bar["text"] == "Idle"
             && bar["tooltip"]
                 .as_str()
-                .is_some_and(|s| s.contains("EQ + Air 2") && !s.contains("% active")))
+                .is_some_and(|s| s.contains(selected) && !s.contains("% active")))
     })?;
-    let mut demo = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
-    expect("extending", "EQ+A2")?;
-    wait_for("verified activity on the top bar", || {
+    let mut demo = stimulus(rig)?;
+    expect("extending", active_badge)?;
+    wait_for("renderer and confirmed delay", || {
+        let view = read("status")?;
+        let expected = if rig.film { 4336 } else { 240 };
+        Ok(view["film"] == rig.film
+            && view["sink"]["classic_meter"] == !rig.adaptive
+            && view["playback"]["classic_meter"] == !rig.adaptive
+            && view["playback"]["film"] == rig.film
+            && view["sink"]["reported_delay_frames"] == expected
+            && view["playback"]["delay_confirmed"] == true)
+    })?;
+    wait_for("measured addition on the top bar", || {
         Ok(read("bar")?["tooltip"]
             .as_str()
-            .is_some_and(|s| s.contains("% active")))
+            .is_some_and(|s| s.contains("% active") && s.contains("dB below input RMS")))
     })?;
+    wait_for("measured addition in the dashboard", || {
+        let view = read("status")?;
+        Ok(view["playback"]["addition"]
+            .as_str()
+            .is_some_and(|s| s.contains("dB below input RMS"))
+            && view["sink"]["air_status"]["addition_db"]
+                .as_f64()
+                .is_some_and(|p| (-120.0..0.0).contains(&p)))
+    })?;
+    let pcm = |sample: &str, channels: u32| -> Result<()> {
+        let view = read("status")?;
+        let sink = &view["sink"];
+        let input = &sink["stream_pcm"][0];
+        let line = view["playback"]["pcm"]
+            .as_str()
+            .ok_or("missing playback PCM")?;
+        ensure(
+            input["sample_format"] == sample
+                && input["channels"] == channels
+                && input["filtered"] == true
+                && sink["channels"] == 2
+                && sink["sample_format"].is_string()
+                && line.contains(sample)
+                && read("bar")?["tooltip"]
+                    .as_str()
+                    .is_some_and(|s| s.contains(line)),
+            "the bar and dashboard must agree on negotiated PCM",
+        )
+    };
+    let float = if cfg!(target_endian = "little") {
+        "F32LE"
+    } else {
+        "F32BE"
+    };
+    let int = if cfg!(target_endian = "little") {
+        "S16LE"
+    } else {
+        "S16BE"
+    };
+    pcm(if rig.adaptive { int } else { float }, 2)?;
     let talk = Task(
         rig.cmd("pw-play")
             .args([
@@ -63,6 +192,16 @@ pub fn run(rig: &Rig) -> Result<()> {
     );
     expect("mixed", "EQ")?;
     ensure(
+        read("status")?["playback"]["addition"].is_null(),
+        "stale added signal on a mixed route",
+    )?;
+    ensure(
+        read("status")?["sink"]["stream_pcm"]
+            .as_array()
+            .is_some_and(|s| s.len() == 2),
+        "same-clock formats were merged",
+    )?;
+    ensure(
         !read("bar")?["tooltip"]
             .as_str()
             .unwrap_or_default()
@@ -71,8 +210,67 @@ pub fn run(rig: &Rig) -> Result<()> {
     )?;
     demo.stop()?;
     expect("communication", "EQ")?;
+    pcm(int, 2)?;
     drop(talk);
     expect("idle", "Idle")?;
+    ensure(
+        read("status")?["playback"]["pcm"].is_null(),
+        "PCM outlived the last player",
+    )?;
+    // Only a tagged game that enters this filter pays the Film delay.
+    // Use a stereo client with no name known to the controller.
+    let game = Task(
+        rig.cmd("pw-play")
+            .args([
+                "--raw",
+                "--rate=48000",
+                "--channels=2",
+                "--format=s16",
+                "--media-role=gAmE",
+                "-",
+            ])
+            .stdin(File::open("/dev/zero")?)
+            .spawn()?,
+    );
+    wait_for("filtered game and actual buffering", || {
+        let view = read("status")?;
+        let note = view["playback"]["latency_note"].is_string();
+        let tip = read("bar")?["tooltip"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Game audio");
+        Ok(view["sink"]["filtered_game"] == true
+            && view["playback"]["linked"] == true
+            && view["playback"]["delay_confirmed"] == true
+            && note == rig.film
+            && tip == rig.film)
+    })?;
+    drop(game);
+    expect("idle", "Idle")?;
+    ensure(
+        read("status")?["playback"]["latency_note"].is_null(),
+        "a closed game left a latency warning",
+    )?;
+    if !rig.adaptive {
+        // The independent Classic switch without a rate bridge deliberately
+        // falls back to EQ at 44.1 kHz. Verify this separately from a hold.
+        rig.metadata("clock.force-rate", 44_100)?;
+        let player = Task(
+            rig.cmd("pw-play")
+                .args(["--raw", "--rate=44100", "--channels=2", "--format=s16", "-"])
+                .stdin(File::open("/dev/zero")?)
+                .spawn()?,
+        );
+        expect("unsupported", "EQ")?;
+        let view = read("status")?;
+        ensure(
+            view["playback"]["delay_ms"] == 0.0 && view["playback"]["analysis"].is_null(),
+            "Classic clock fallback retained latency or activity",
+        )?;
+        drop(player);
+        expect("idle", "Idle")?;
+        rig.metadata("clock.force-rate", 48_000)?;
+    }
     for (channels, role) in [("1", "Music"), ("2", "Production")] {
         let ambiguous = Task(
             rig.cmd("pw-play")
@@ -90,11 +288,49 @@ pub fn run(rig: &Rig) -> Result<()> {
                 .spawn()?,
         );
         expect("route-unknown", "EQ")?;
+        pcm(int, channels.parse()?)?;
+        if channels == "1" {
+            ensure(
+                read("status")?["playback"]["reason"]
+                    .as_str()
+                    .is_some_and(|s| s.contains("Mono")),
+                "mono routing lacks a reason",
+            )?;
+        }
         drop(ambiguous);
         expect("idle", "Idle")?;
     }
-    let _demo = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
-    expect("extending", "EQ+A2")?;
+    // One visible stereo client can itself be a processor with an
+    // unknown number of upstream sources. Never inspect those sources.
+    for props in [
+        "{ node.link-group = \"new-emulated-processor\" }",
+        "{ node.virtual = true }",
+    ] {
+        let relay = Task(
+            rig.cmd("pw-play")
+                .args([
+                    "--raw",
+                    "--rate=48000",
+                    "--channels=2",
+                    "--format=s16",
+                    "--media-role=Music",
+                    "--properties",
+                    props,
+                    "-",
+                ])
+                .stdin(File::open("/dev/zero")?)
+                .spawn()?,
+        );
+        expect("indirect", "EQ")?;
+        ensure(
+            read("status")?["playback"]["analysis"].is_null(),
+            "a processing node was treated as an individual player",
+        )?;
+        drop(relay);
+        expect("idle", "Idle")?;
+    }
+    let mut replay = stimulus(rig)?;
+    expect("extending", active_badge)?;
     // Interrupt one side of the return on the isolated server.
     let ports = rig.output("pw-link", &["-o"])?;
     let port = ports
@@ -114,7 +350,7 @@ pub fn run(rig: &Rig) -> Result<()> {
     filter.stop()?;
     expect("direct", "Direct")?;
     let mut second = rig.run("eq-air", false)?;
-    expect("extending", "EQ+A2")?;
+    expect("extending", active_badge)?;
     // This time remove one input link from a confirmed stereo player.
     let sources = rig.output("pw-link", &["-o"])?;
     let source = sources
@@ -139,6 +375,98 @@ pub fn run(rig: &Rig) -> Result<()> {
     )?;
     second.stop()?;
     expect("direct", "Direct")?;
+    for inlet in [false, true] {
+        let mut crossed = rig.run("eq-air", false)?;
+        expect("extending", active_badge)?;
+        cross_pair(rig, inlet)?;
+        let route = read("status")?;
+        ensure(
+            route["playback"]["linked"] == false && route["playback"]["adding"] != true,
+            "a crossed stereo pair was reported as healthy",
+        )?;
+        expect("direct", "Direct")?;
+        ensure(
+            crossed.0.try_wait()?.is_none(),
+            "crossed links stopped the controller",
+        )?;
+        crossed.stop()?;
+        expect("direct", "Direct")?;
+    }
+    // A patch bay can leave the same player on both paths. A dry copy
+    // delayed by Film would create an echo even with synthesis held.
+    let mut duplicate = rig.run("eq-air", false)?;
+    expect("extending", active_badge)?;
+    for side in ["FL", "FR"] {
+        rig.link(
+            &source.replace(":output_FL", &format!(":output_{side}")),
+            &format!("fixture.main:playback_{side}"),
+        )?;
+    }
+    let duplicate_view = read("status")?;
+    ensure(
+        duplicate_view["playback"]["linked"] == false
+            && duplicate_view["playback"]["adding"] != true,
+        "duplicate direct and filtered playback passed verification",
+    )?;
+    expect("direct", "Direct")?;
+    ensure(
+        duplicate.0.try_wait()?.is_none(),
+        "duplicate playback stopped the controller",
+    )?;
+    wait_for(
+        "one direct link to each side after duplicate withdrawal",
+        || {
+            let links = rig.output("pw-link", &["-l"])?;
+            Ok(["FL", "FR"].into_iter().all(|side| {
+                let from = source.replace(":output_FL", &format!(":output_{side}"));
+                let to = format!("|-> fixture.main:playback_{side}");
+                let lines = links.lines().map(str::trim).collect::<Vec<_>>();
+                lines.iter().filter(|&&s| s == to).count() == 1
+                    && lines.windows(2).any(|p| p[0] == from && p[1] == to)
+            }))
+        },
+    )?;
+    duplicate.stop()?;
+    replay.stop()?;
+    expect("idle", "Idle")?;
+    let mut mono_filter = rig.run("eq-air", false)?;
+    let mono = Task(
+        rig.cmd("pw-play")
+            .args(["--raw", "--rate=44100", "--channels=1", "--format=s16", "-"])
+            .stdin(File::open("/dev/zero")?)
+            .spawn()?,
+    );
+    expect("route-unknown", "EQ")?;
+    let inputs = rig.output("pw-link", &["-i"])?;
+    let dest = inputs
+        .lines()
+        .map(str::trim)
+        .find(|p| p.starts_with("hifi-curve.in.") && p.ends_with(":playback_FR"))
+        .ok_or("missing right input for mono playback")?;
+    let links = rig.output("pw-link", &["-l"])?;
+    let port = links
+        .lines()
+        .map(str::trim)
+        .skip_while(|p| *p != dest)
+        .nth(1)
+        .and_then(|s| s.strip_prefix("|<- "))
+        .ok_or("unlinked mono playback")?;
+    rig.output("pw-link", &["-d", port, dest])?;
+    wait_for("restore both mono legs or fall back to direct", || {
+        let p = read("status")?;
+        Ok(p["playback"]["state"] == "direct"
+            || (p["playback"]["state"] == "route-unknown"
+                && rig
+                    .output("pw-link", &["-l"])?
+                    .lines()
+                    .map(str::trim)
+                    .any(|l| l == format!("|-> {dest}"))))
+    })?;
+    drop(mono);
+    mono_filter.stop()?;
+    expect("idle", "Idle")?;
+    let mut replay = stimulus(rig)?;
+    expect("direct", "Direct")?;
     let mut eq = rig.run_with_eq("eq", true, Some("1.5,0.75,0,-0.5,-0.5"))?;
     expect("eq", "EQ")?;
     let current = read("status")?;
@@ -157,7 +485,7 @@ pub fn run(rig: &Rig) -> Result<()> {
         "fixture.voice",
         90,
         "FL FR",
-        "device.api=bluez5 api.bluez5.profile=headset-head-unit",
+        "device.api=bluez5 device.profile.name=HFP_HF api.bluez5.codec=msbc",
     )?;
     wait_for("voice output", || {
         Ok(rig.status()?.iter().any(|v| v["call"] == true))
@@ -202,6 +530,16 @@ pub fn run(rig: &Rig) -> Result<()> {
     rig.output("wpctl", &["set-default", &id])?;
     expect("call", "Direct")?;
     let voice = read("status")?;
+    ensure(
+        voice["codec"] == "MSBC"
+            && voice["playback"]["transport"] == "Bluetooth · MSBC"
+            && voice["sink"]["bluetooth_codec"] == "MSBC"
+            && voice["sink"]["profile"].is_null()
+            && read("bar")?["tooltip"]
+                .as_str()
+                .is_some_and(|v| v.contains("Bluetooth · MSBC")),
+        "Bluetooth call transport is missing from the bypassed path",
+    )?;
     for action in [format!("volume/43/{seen}"), format!("mute/{seen}")] {
         let stale = rig.cmd(&control).arg(action).output()?;
         ensure(
@@ -223,15 +561,67 @@ pub fn run(rig: &Rig) -> Result<()> {
         view["volume"] == voice["volume"] && view["muted"] == voice["muted"],
         "stale change reached different output",
     )?;
+    // Pin a client to the hardware that is no longer the default. A live
+    // secondary path needs its own details in the tooltip and both panels.
+    let mut pinned = Task(
+        rig.cmd("pw-play")
+            .args([
+                "--raw",
+                "--rate=44100",
+                "--channels=2",
+                "--format=s16",
+                "--target",
+                "fixture.main",
+                "-",
+            ])
+            .stdin(File::open("/dev/zero")?)
+            .spawn()?,
+    );
+    let secondary = |badge: &str| -> Result<bool> {
+        let view = read("status")?;
+        let bar = read("bar")?;
+        let other = &view["other_outputs"][0];
+        let p = &other["playback"];
+        let title = format!("Output {main}");
+        let detail = p["detail"].as_str().unwrap_or_default();
+        let summary = other["summary"].as_str().unwrap_or_default();
+        let tooltip = bar["tooltip"].as_str().unwrap_or_default();
+        Ok(bar["text"] == badge
+            && view["playback"]["eq"] == false
+            && other["title"] == title
+            && p["live"] == true
+            && p["source_rates"] == "44.1 kHz"
+            && !detail.is_empty()
+            && summary.starts_with(detail)
+            && summary.contains(&format!("In 44.1 kHz {int} · 2 ch"))
+            && other["line"] == format!("{title} · {summary}")
+            && tooltip.contains(&format!("{title}  {summary}")))
+    };
+    wait_for("simultaneous playback on two devices", || {
+        secondary("Direct⁺")
+    })?;
+    replay.stop()?;
+    wait_for("an idle default with a playing second device", || {
+        secondary("Idle⁺")
+    })?;
+    pinned.stop()?;
+    expect("call", "Idle")?;
+    ensure(
+        read("status")?["other_outputs"] == serde_json::json!([]),
+        "the secondary device kept a stale line after playback",
+    )?;
+    println!("PASS  pinned output details follow concurrent playback and an idle default");
     eq.stop()?;
     println!(
-        "PASS  bar and dashboard agree on idle, synthesis, mixed, speech, mono, production, broken input and return links, direct, EQ and voice routes across 36 switches"
+        "PASS  bar and dashboard agree on idle, synthesis, mixed, speech, mono, production, duplicate paths, broken and crossed input and return links, direct, EQ and voice routes across 36 switches"
     );
     Ok(())
 }
 
 pub fn policy_restart(rig: &mut Rig) -> Result<()> {
-    ensure(rig.adaptive, "use --adaptive --policy-restart")?;
+    if !rig.adaptive {
+        rig.metadata("clock.force-rate", 48_000)?;
+    }
     let mut filter = rig.run("eq-air", false)?;
     let _player = Task(
         rig.cmd("pw-play")
@@ -275,5 +665,91 @@ pub fn policy_restart(rig: &mut Rig) -> Result<()> {
             .any(|n| n["profile"].is_null() && n["direct_streams"] == 1))
     })?;
     println!("PASS  three policy restarts with the same 32 kHz client and controller");
+    Ok(())
+}
+
+// A deliberately hot, boosted tone goes only to this fixture's null sink.
+// Each low segment outlasts the four-second warning and both UI refreshes.
+pub fn headroom(rig: &Rig, eq_only: bool) -> Result<()> {
+    let profile = if eq_only { "eq" } else { "eq-air" };
+    let mut worker = rig.run_with_eq(profile, false, Some("0,0,4,0,0"))?;
+    let ctl = rig.bin.with_file_name("hifi-control");
+    let read = |cmd: &str| -> Result<Value> {
+        let r = rig.cmd(&ctl).arg(cmd).output()?;
+        ensure(r.status.success(), "control snapshot failed")?;
+        Ok(serde_json::from_slice(&r.stdout)?)
+    };
+    let expect = |peak: bool| -> Result<bool> {
+        let view = read("status")?;
+        let p = &view["playback"];
+        let sink = &view["sink"];
+        let bar = read("bar")?;
+        Ok(p["eq"] == true
+            && p["linked"] == true
+            && sink["peak_guard_recent"] == peak
+            && p["peak_warning"].is_string() == peak
+            && bar["text"]
+                .as_str()
+                .is_some_and(|s| s.ends_with('!') == peak)
+            && bar["tooltip"]
+                .as_str()
+                .is_some_and(|s| s.contains("Peak guard") == peak)
+            && (!eq_only
+                || (sink["adaptive"] == false
+                    && sink["classic_meter"] == false
+                    && sink["air_status"].is_null())))
+    };
+    let client = |hot: bool| -> Result<Task> {
+        let mut file = tempfile::tempfile_in(rig.home.path())?;
+        for i in 0..12 {
+            let amplitude: f32 = if hot && (i == 0 || i >= 7) {
+                0.92
+            } else {
+                0.05
+            };
+            let audio: Vec<_> = (0..48000)
+                .flat_map(|t| {
+                    let v = amplitude
+                        * (std::f32::consts::TAU * hifi_curve::eq::CENTERS[2] as f32 * t as f32
+                            / 48000.)
+                            .sin();
+                    [v, -v * 0.5].into_iter().flat_map(f32::to_le_bytes)
+                })
+                .collect();
+            file.write_all(&audio)?;
+        }
+        file.rewind()?;
+        Ok(Task(
+            rig.cmd("pw-play")
+                .args(["--raw", "--format=f32", "--rate=48000", "--channels=2", "-"])
+                .stdin(file)
+                .spawn()?,
+        ))
+    };
+    let mut peaks = client(true)?;
+    wait_for("boosted frame reaches both surfaces", || expect(true))?;
+    wait_for("quiet segment clears the notice", || expect(false))?;
+    wait_for("second boosted segment", || expect(true))?;
+    peaks.stop()?;
+    wait_for("idle has no peak reading", || {
+        let v = read("status")?;
+        Ok(v["playback"]["live"] == false
+            && v["sink"]["peak_guard_recent"].is_null()
+            && v["playback"]["peak_warning"].is_null())
+    })?;
+    let mut quiet = client(false)?;
+    wait_for(
+        "new player on the same clock clears the old warning",
+        || expect(false),
+    )?;
+    worker.stop()?;
+    wait_for("direct has no previous EQ warning", || {
+        let v = read("status")?;
+        Ok(v["playback"]["state"] == "direct"
+            && v["sink"]["peak_guard_recent"].is_null()
+            && v["playback"]["peak_warning"].is_null())
+    })?;
+    quiet.stop()?;
+    println!("PASS  {profile} guard warning, expiry and replacement");
     Ok(())
 }

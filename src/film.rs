@@ -1,0 +1,443 @@
+//! Optional second stage for a long-buffer listening trial. This is the
+//! streaming implementation described in model/adaptive/README.md.
+//! The original signal has its own delay line. Only the first model's
+//! addition ever enters the synthesis transform.
+use crate::{
+    Stereo,
+    adaptive::{Features, Network, TARGETS, mix, probability},
+    live::{Report, Route, State},
+    neural,
+};
+use realfft::{ComplexToReal, RealFftPlanner, RealToComplex, num_complex::Complex32 as C};
+use std::{
+    f32::consts::TAU,
+    sync::{Arc, OnceLock},
+};
+
+const RATE: usize = 48_000;
+const N: usize = 2048;
+const H: usize = N / 4;
+const K: usize = N / 2 + 1;
+const B: usize = 20;
+const START: usize = B - TARGETS;
+type Power = [f32; B];
+type Gains = [f32; TARGETS];
+type Frame = [Vec<C>; 2];
+fn band(i: usize) -> usize {
+    i * RATE / (N * 1000)
+}
+fn log_power(s: f32) -> f32 {
+    (s.max(1e-10).log10() * 10.).clamp(-100., 3.)
+}
+fn level(s: f32) -> f32 {
+    ((log_power(s) + 44.) / 30.).clamp(-1.7, 1.5)
+}
+fn alpha(ms: f32) -> f32 {
+    1. - (-1000. * H as f32 / (RATE as f32 * ms)).exp()
+}
+
+#[derive(Default)]
+struct History {
+    fast: Power,
+    slow: Power,
+    generated: Power,
+    level: f32,
+    quiet: u32,
+    motion: f32,
+}
+impl History {
+    fn observe(&mut self, x: &Frame, r: &Frame) -> Option<Features> {
+        let mut dry = [0.; B];
+        let mut added = [0.; B];
+        let mut peak = [0f32; B];
+        let mut sum = [0.; B];
+        let mut side = [0.; B];
+        let mut count = [0.; B];
+        let mut hi = [0.; B];
+        for i in 1..K {
+            let b = band(i);
+            if b >= B {
+                break;
+            }
+            let p = x[0][i].norm_sqr() + x[1][i].norm_sqr();
+            let q = r[0][i].norm_sqr() + r[1][i].norm_sqr();
+            dry[b] += p;
+            added[b] += q;
+            peak[b] = peak[b].max(p);
+            sum[b] += p.sqrt();
+            side[b] += (x[0][i] - x[1][i]).norm_sqr();
+            count[b] += 1.;
+            if i * RATE % (N * 1000) >= N * 500 {
+                hi[b] += p
+            }
+        }
+        let total = dry.iter().sum::<f32>().max(1e-19);
+        if total < 1e-7 {
+            self.quiet += 1;
+            if self.quiet > 8 {
+                *self = Self::default()
+            };
+            return None;
+        }
+        self.quiet = 0;
+        let initial = self.level == 0.;
+        let mut f = [0.; 256];
+        let quick = if initial { 1. } else { alpha(65.) };
+        let slow = if initial { 1. } else { alpha(490.) };
+        self.level += quick * (total - self.level);
+        for b in 0..B {
+            self.fast[b] += quick * (dry[b] - self.fast[b]);
+            self.slow[b] += slow * (dry[b] - self.slow[b]);
+            self.generated[b] += quick * (added[b] - self.generated[b]);
+        }
+        let history = self.fast.iter().sum::<f32>().max(1e-19);
+        let background = self.slow.iter().sum::<f32>().max(1e-19);
+        for b in 0..B {
+            let p = dry[b].max(total * 1e-10);
+            f[b] = level(dry[b] / total);
+            f[B + b] = level(self.fast[b] / history);
+            f[2 * B + b] = level(self.slow[b] / background);
+            f[3 * B + b] = 2. * peak[b] / p - 1.;
+            f[4 * B + b] = 2. * sum[b] * sum[b] / (count[b] * p) - 1.;
+            f[5 * B + b] = (side[b] / p - 1.).clamp(-1., 1.);
+            f[6 * B + b] = 2. * hi[b] / p - 1.;
+            f[7 * B + b] = level(added[b] / total);
+            f[8 * B + b] = level(self.generated[b] / history);
+            f[9 * B + b] = ((log_power(dry[b] / total) - log_power(self.fast[b] / history)) / 16.)
+                .clamp(-2., 2.);
+        }
+        for (i, s) in [0..4, 4..8, 8..12, 12..16, 16..20].into_iter().enumerate() {
+            f[240 + i] = level(dry[s.clone()].iter().sum::<f32>() / total);
+            f[245 + i] = level(self.fast[s.clone()].iter().sum::<f32>() / history);
+            f[250 + i] = level(added[s].iter().sum::<f32>() / total);
+        }
+        f[255] = ((total / self.level).log10()).clamp(-2., 2.);
+        self.motion += alpha(220.) * (f[255].abs().min(0.6) - self.motion);
+        if added[START..].iter().sum::<f32>() > total * 1e-10 {
+            Some(f)
+        } else {
+            None
+        }
+    }
+}
+
+// A prediction inspects four more overlapping frames. Once those frames
+// arrive, the oldest hop of the centered window is ready for playback.
+const SIDE: usize = 4;
+pub(crate) const EXTRA: usize = N + SIDE * H;
+const QUEUED: usize = SIDE + 1;
+const CAP: f32 = 1.5;
+const MAX_POWER_FRACTION: f32 = 0.001;
+#[derive(Clone)]
+struct Evidence {
+    local: Features,
+    motion: f32,
+}
+
+fn supported_features(signal: &[Option<Evidence>]) -> Features {
+    let mut features = signal[0].as_ref().unwrap().local;
+    // Reuse the last two history fields. The separate smoothed histories
+    // remain available. Pad a missing future edit with the current input and
+    // the power floor, including at the very end of a recording.
+    for b in 0..B {
+        let mut future = 0.;
+        let mut addition = 0.;
+        let mut total = 0.;
+        for offset in 1..=SIDE {
+            let w = (SIDE + 1 - offset) as f32;
+            if let Some(Some(row)) = signal.get(offset) {
+                future += w * row.local[b];
+                addition += w * row.local[7 * B + b];
+            } else {
+                future += w * features[b];
+                addition += w * level(0.);
+            }
+            total += w;
+        }
+        features[10 * B + b] = (2. * (future / total - features[b])).clamp(-1.5, 1.5);
+        features[11 * B + b] = addition / total;
+    }
+    features
+}
+
+struct Window {
+    edit: Frame,
+    power: f32,
+}
+
+impl Window {
+    fn shape(&mut self, network: &Network, features: &Features, motion: f32) {
+        let predictions = network.predict(features);
+        // The frozen study permits amplification only for changing, diffuse
+        // donor bands. The model can also remove the whole proposed edit.
+        let flat = features[4 * B + 4..4 * B + 8].iter().sum::<f32>() * 0.125 + 0.5;
+        let support =
+            ((flat - 0.32) / 0.36).clamp(0., 1.) * ((motion - 0.095) / 0.21).clamp(0., 1.);
+        let allowed = 1. + (CAP - 1.) * support;
+        let mut gains: Gains = std::array::from_fn(|i| {
+            let gain = (1. + predictions[i]).clamp(0., allowed);
+            let p = probability(predictions[i + TARGETS]);
+            // Preserve the confidence penalty's rounding in the offline tool.
+            gain * (1. - (1. - p)).max(0.)
+        });
+        let mut energy = 0.;
+        for k in 1..K {
+            let b = band(k);
+            if b >= B {
+                break;
+            }
+            if b >= START {
+                energy += (self.edit[0][k].norm_sqr() + self.edit[1][k].norm_sqr())
+                    * gains[b - START].powi(2);
+            }
+        }
+        let room = self.power * MAX_POWER_FRACTION;
+        if energy > room {
+            let scale = (room / energy).sqrt();
+            for gain in &mut gains {
+                *gain *= scale;
+            }
+        }
+        for spectrum in &mut self.edit {
+            for (k, sample) in spectrum.iter_mut().enumerate() {
+                let b = band(k);
+                if (START..B).contains(&b) {
+                    *sample *= gains[b - START];
+                }
+            }
+        }
+    }
+}
+
+fn checkpoint() -> Arc<Network> {
+    static WEIGHTS: OnceLock<Arc<Network>> = OnceLock::new();
+    WEIGHTS
+        .get_or_init(|| {
+            let bytes = include_bytes!("../model/adaptive/film.f32le");
+            Arc::new(Network::decode(bytes).expect("embedded film correction model"))
+        })
+        .clone()
+}
+
+// All spectrum buffers, plans and scratch space are allocated at creation.
+// The two rings retain aligned dry samples and the proposed correction.
+// A held route skips the transforms and keeps the same dry delay.
+pub(crate) struct Film {
+    model: Arc<Network>,
+    dry: Vec<Stereo>,
+    proposal: Vec<Stereo>,
+    synthesis: Vec<Stereo>,
+    reports: Vec<Report>,
+    clock: usize,
+    valid: usize,
+    skip: usize,
+    hold: Option<State>,
+    history: History,
+    evidence: Vec<Option<Evidence>>,
+    frames: Vec<Window>,
+    input: Frame,
+    forward: Arc<dyn RealToComplex<f32>>,
+    inverse: Arc<dyn ComplexToReal<f32>>,
+    window: Vec<f32>,
+    scratch: Vec<C>,
+    tmp: Vec<f32>,
+    pub(crate) report: Report,
+    activity: f32,
+    active: bool,
+    samples: usize,
+    // At the known end of a file, pad both analysis inputs with zeros.
+    // An unbounded desktop stream has no end marker.
+    length: Option<usize>,
+    remaining: Option<usize>,
+}
+
+impl Film {
+    pub(crate) fn new(frames: Option<usize>) -> Self {
+        let mut planner = RealFftPlanner::new();
+        let forward = planner.plan_fft_forward(N);
+        let inverse = planner.plan_fft_inverse(N);
+        let size = forward.get_scratch_len().max(inverse.get_scratch_len());
+        let buffer = || std::array::from_fn(|_| forward.make_output_vec());
+        Self {
+            model: checkpoint(),
+            dry: vec![[0.; 2]; EXTRA],
+            proposal: vec![[0.; 2]; EXTRA],
+            synthesis: vec![[0.; 2]; EXTRA],
+            reports: vec![Report::default(); EXTRA],
+            clock: 0,
+            valid: 0,
+            skip: 0,
+            hold: Some(State::NoRoute),
+            history: History::default(),
+            evidence: vec![None; QUEUED],
+            frames: (0..QUEUED)
+                .map(|_| Window {
+                    edit: buffer(),
+                    power: 0.,
+                })
+                .collect(),
+            input: buffer(),
+            forward,
+            inverse,
+            window: (0..N)
+                .map(|j| 0.5 - 0.5 * (TAU * j as f32 / N as f32).cos())
+                .collect(),
+            scratch: vec![C::default(); size],
+            tmp: vec![0.; N],
+            report: Report::default(),
+            activity: 0.,
+            active: false,
+            samples: 0,
+            length: frames,
+            remaining: frames,
+        }
+    }
+
+    pub(crate) fn reset(&mut self, route: Route) {
+        self.remaining = self.length;
+        self.clock = 0;
+        self.dry.fill([0.; 2]);
+        self.change_route(route, false);
+    }
+
+    pub(crate) fn change_route(&mut self, route: Route, started: bool) {
+        self.synthesis.fill([0.; 2]);
+        self.history = History::default();
+        self.evidence.fill(None);
+        self.valid = 0;
+        self.hold = route.hold();
+        self.activity = 0.;
+        self.active = false;
+        self.samples = 0;
+        self.report = Report {
+            state: self.hold.unwrap_or(State::Uncertain),
+            edge_hz: None,
+            ceiling_hz: route.ceiling_hz(),
+            activity_percent: 0,
+        };
+        self.reports.fill(self.report);
+        // Clear only the edit. Preserve the dry queue, but keep earlier
+        // audio in the first stage out of the next prediction.
+        self.skip = if started { neural::N } else { 0 };
+    }
+
+    fn analyze(&mut self) {
+        self.frames.rotate_left(1);
+        self.evidence.rotate_left(1);
+        let newest = &mut self.frames[SIDE];
+        for (audio, frame) in [
+            (&self.dry, &mut self.input),
+            (&self.proposal, &mut newest.edit),
+        ] {
+            for (ch, out) in frame.iter_mut().enumerate() {
+                let left = N.saturating_sub(self.valid);
+                self.tmp[..left].fill(0.);
+                for j in left..N {
+                    let i = (self.clock + EXTRA - N + j) % EXTRA;
+                    self.tmp[j] = audio[i][ch] * self.window[j];
+                }
+                self.forward
+                    .process_with_scratch(&mut self.tmp, out, &mut self.scratch)
+                    .expect("preallocated film analysis");
+            }
+        }
+        self.evidence[SIDE] = self
+            .history
+            .observe(&self.input, &newest.edit)
+            .map(|local| {
+                newest.power = 0.;
+                for k in 1..K {
+                    if band(k) >= B {
+                        break;
+                    }
+                    newest.power += self.input[0][k].norm_sqr() + self.input[1][k].norm_sqr();
+                }
+                Evidence {
+                    local,
+                    motion: self.history.motion,
+                }
+            });
+        let Some(center) = &self.evidence[0] else {
+            return;
+        };
+        let features = supported_features(&self.evidence);
+        let oldest = &mut self.frames[0];
+        oldest.shape(&self.model, &features, center.motion);
+        // The first valid position can be part way through a window
+        // following a start or graph change. Never add pre-roll to it.
+        let left = EXTRA - self.valid;
+        for (c, spec) in oldest.edit.iter_mut().enumerate() {
+            self.inverse
+                .process_with_scratch(spec, &mut self.tmp, &mut self.scratch)
+                .expect("preallocated film synthesis");
+            for j in left..N {
+                self.synthesis[(self.clock + j) % EXTRA][c] +=
+                    self.tmp[j] * self.window[j] / (1.5 * N as f32);
+            }
+        }
+    }
+
+    // Report what arrived at the output after the extra delay. A prediction
+    // from the first stage alone is never evidence that the edit survived.
+    fn observe_output(&mut self, mut delayed: Report, changed: bool) {
+        self.active |= changed;
+        self.samples += 1;
+        if self.samples == neural::HOP {
+            self.samples = 0;
+            if self.active {
+                delayed.state = State::Extending;
+            } else if delayed.state == State::Extending {
+                delayed.state = State::Uncertain;
+            }
+            delayed.activity_percent = neural::activity_percent(&mut self.activity, self.active);
+            self.report = delayed;
+            self.active = false;
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn next_dry(&self) -> Stereo {
+        self.dry[self.clock]
+    }
+
+    #[inline]
+    pub(crate) fn push(
+        &mut self,
+        mut dry: Stereo,
+        mut edit: Stereo,
+        input_report: Report,
+        residual_only: bool,
+    ) -> Stereo {
+        if let Some(left) = &mut self.remaining {
+            if *left == 0 {
+                dry = [0.; 2];
+                edit = [0.; 2];
+            } else {
+                *left -= 1;
+            }
+        }
+        let i = self.clock;
+        let delayed = std::mem::replace(&mut self.dry[i], dry);
+        let delta = std::mem::take(&mut self.synthesis[i]);
+        self.clock = (i + 1) % EXTRA;
+        if self.hold.is_some() || self.skip > 0 {
+            self.skip = self.skip.saturating_sub(1);
+            return if residual_only { [0.; 2] } else { delayed };
+        }
+        let report = std::mem::replace(&mut self.reports[i], input_report);
+        let y = mix(delayed, delta);
+        if self.valid == EXTRA {
+            self.observe_output(report, y != delayed);
+        }
+        self.proposal[i] = edit;
+        self.valid = (self.valid + 1).min(EXTRA);
+        if self.clock.is_multiple_of(H) {
+            self.analyze();
+        }
+        if residual_only {
+            [y[0] - delayed[0], y[1] - delayed[1]]
+        } else {
+            y
+        }
+    }
+}

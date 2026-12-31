@@ -5,7 +5,7 @@ use hifi_curve::{Engine, Profile, Stereo};
 use std::fs;
 
 #[path = "../../tests/fixtures/air.rs"]
-mod probe;
+pub(super) mod probe;
 
 // The impulse/noise transfer test exercises a closed gate. Follow it with
 // a separate sustained probe so a silent or missing neural branch fails too.
@@ -77,20 +77,15 @@ fn stimulus(rate: usize) -> Vec<Stereo> {
     x
 }
 
-fn measure(
+pub(super) fn capture(
     rig: &Rig,
     profile: Profile,
     rate: u32,
     quantum: u32,
-    eq: Option<&str>,
     multi: bool,
-) -> Result<i64> {
-    let frames = rate as usize;
-    let mut src = stimulus(frames);
-    let probe = multi && profile == Profile::AirOnly && rate == 192000;
-    if probe {
-        append_probe(&mut src, frames);
-    }
+    src: &[Stereo],
+    during: impl FnOnce() -> Result<()>,
+) -> Result<Vec<[f32; 4]>> {
     let wave = rig.home.path().join("stimulus.pcm");
     let output = rig.home.path().join("stereo-taps.pcm");
     fs::write(
@@ -145,7 +140,7 @@ fn measure(
         )?;
     }
     if profile != Profile::Bypass {
-        let expected = profile.plan(rate, multi).1;
+        let expected = profile.plan_for(rate, multi, rig.film).1;
         wait_for("reported delay and graph sampling rate", || {
             let outputs = rig.status()?;
             if play.0.try_wait()?.is_some() {
@@ -157,7 +152,7 @@ fn measure(
                 n["running"] == true
                     && n["profile"] == profile.name()
                     && n["filter_rate_hz"] == rate
-                    && (!rig.adaptive || n["air_status"]["tracked_streams"] == 1)
+                    && (n["air_model_rate_hz"] != 48000 || n["air_status"]["tracked_streams"] == 1)
                     && (!multi
                         || (n["air_model_rate_hz"] == 48000
                             && n["effective_profile"] == profile.name()))
@@ -166,8 +161,8 @@ fn measure(
             }))
         })?;
     }
-    if probe && rig.adaptive {
-        wait_for("adaptive meter on the limited probe", || {
+    if profile == Profile::AirOnly && multi && rate == 192000 {
+        wait_for("live meter on the limited probe", || {
             let outputs = rig.status()?;
             if play.0.try_wait()?.is_some() {
                 return Err(format!("no correction observed {outputs:?}").into());
@@ -176,12 +171,17 @@ fn measure(
                 n["air_status"]["activity_percent"]
                     .as_u64()
                     .is_some_and(|p| p > 10)
-                    && n["air_status"]["edge_hz"]
-                        .as_u64()
-                        .is_some_and(|edge| (12000..=16000).contains(&edge))
+                    && (if rig.adaptive {
+                        n["air_status"]["edge_hz"]
+                            .as_u64()
+                            .is_some_and(|edge| (12000..=16000).contains(&edge))
+                    } else {
+                        n["classic_meter"] == true && n["air_status"]["edge_hz"].is_null()
+                    })
             }))
         })?;
     }
+    during()?;
     wait_for("timing stimulus", || Ok(play.0.try_wait()?.is_some()))?;
     ensure(play.0.wait()?.success(), "test source failed")?;
     fs::write(done, [])?;
@@ -199,13 +199,35 @@ fn measure(
             })
         })
         .collect();
+    Ok(data)
+}
+
+fn measure(
+    rig: &Rig,
+    profile: Profile,
+    rate: u32,
+    quantum: u32,
+    eq: Option<&str>,
+    multi: bool,
+) -> Result<i64> {
+    let frames = rate as usize;
+    let mut src = stimulus(frames);
+    let probe = multi && profile == Profile::AirOnly && rate == 192000;
+    if probe {
+        append_probe(&mut src, frames);
+    }
+    let data = capture(rig, profile, rate, quantum, multi, &src, || Ok(()))?;
     let first = |ch: usize| data.iter().position(|f| f[ch].abs() > 0.05);
     let dry = first(2).ok_or("missing dry tap")?;
     let wet = first(0).ok_or("missing output tap")?;
     let mut fx = Engine::for_graph(rate, profile, multi);
     #[cfg(feature = "neural")]
     if rig.adaptive {
-        fx = fx.with_adaptive(hifi_curve::adaptive::Network::bundled());
+        fx = if rig.film {
+            fx.with_film()
+        } else {
+            fx.with_adaptive(hifi_curve::adaptive::Network::bundled())
+        };
         fx.set_route(hifi_curve::live::Route {
             source_hz: Some(rate),
             device_hz: Some(rate),
@@ -296,7 +318,7 @@ pub fn tests(rig: &Rig, full: bool, multi: bool) -> Result<()> {
             wait_for("filter teardown", || {
                 Ok(rig.status()?.iter().all(|n| n["profile"].is_null()))
             })?;
-            let dsp = profile.plan(rate, multi).1 as i64;
+            let dsp = profile.plan_for(rate, multi, rig.film).1 as i64;
             let extra = lag - direct - dsp;
             ensure(
                 (0..=i64::from(q)).contains(&extra),
@@ -319,4 +341,103 @@ pub fn tests(rig: &Rig, full: bool, multi: bool) -> Result<()> {
         }
     }
     Ok(())
+}
+
+// Unlike the transfer probe, each source exits immediately after its last
+// sample. The monitor is on the virtual output only. Never connect a capture
+// port to a microphone. A final 77 ms sound is shorter than Film's delay.
+pub fn tails(rig: &Rig) -> Result<()> {
+    use std::{io::Write, process::Stdio, thread::sleep, time::Duration};
+
+    rig.metadata("clock.force-rate", 48_000)?;
+    rig.metadata("clock.force-quantum", 256)?;
+    let _filter = rig
+        .adaptive
+        .then(|| rig.run("air-only", false))
+        .transpose()?;
+    let path = rig.home.path().join("tails.f32");
+    let mut tap = Task(
+        rig.cmd("pw-cat")
+            .args([
+                "-a",
+                "-r",
+                "--target",
+                "0",
+                "--rate",
+                "48000",
+                "--channels",
+                "2",
+                "--format",
+                "f32",
+                "-P",
+                "{node.name=test.boundary adapter.auto-port-config={mode=dsp position=preserve}}",
+                "-n",
+                "192000",
+                "-",
+            ])
+            .stdout(fs::File::create(&path)?)
+            .spawn()?,
+    );
+    rig.ports("test.boundary:input_FR")?;
+    for ch in ["FL", "FR"] {
+        rig.link(
+            &format!("fixture.main:monitor_{ch}"),
+            &format!("test.boundary:input_{ch}"),
+        )?;
+    }
+    let lengths = [24_000_usize, 27_381, 3_690];
+    for (index, len) in lengths.into_iter().enumerate() {
+        sleep(Duration::from_millis(350));
+        let samples: Vec<_> = (0..len)
+            .flat_map(|t| {
+                let mut sample = [0f32; 2];
+                sample[index % 2] = if t % 48 < 24 { 0.04 } else { -0.04 };
+                sample.into_iter().flat_map(f32::to_le_bytes)
+            })
+            .collect();
+        let mut player = Task(
+            rig.cmd("pw-play")
+                .args(["--raw", "--rate=48000", "--channels=2", "--format=f32", "-"])
+                .stdin(Stdio::piped())
+                .spawn()?,
+        );
+        player
+            .0
+            .stdin
+            .take()
+            .ok_or("missing input")?
+            .write_all(&samples)?;
+        wait_for("client drain", || Ok(player.0.try_wait()?.is_some()))?;
+        ensure(player.0.wait()?.success(), "client failed to drain")?;
+    }
+    wait_for("tail capture", || Ok(tap.0.try_wait()?.is_some()))?;
+    let status = tap.0.wait()?;
+    let samples = fs::read(path)?;
+    // pw-cat can exit 1 on reaching its own -n limit. Require a normal
+    // exit, every requested frame and the exact sequence on both channels.
+    ensure(matches!(status.code(), Some(0 | 1)), "tail capture aborted")?;
+    ensure(samples.len() == 192_000 * 8, "truncated recording")?;
+    let mut observed = Vec::new();
+    let mut last = None;
+    for sample in samples.as_chunks::<4>().0.as_chunks::<2>().0 {
+        let pair = [0, 1].map(|i| f32::from_le_bytes(sample[i]).abs() > 0.02);
+        let channel = match pair {
+            [false, false] => None,
+            [true, false] => Some(0),
+            [false, true] => Some(1),
+            _ => return Err("overlapping streams on isolated output".into()),
+        };
+        if let Some(c) = channel {
+            if last != channel {
+                observed.push((c, 0usize));
+            }
+            observed.last_mut().unwrap().1 += 1;
+        }
+        last = channel;
+    }
+    println!("Separated channel runs {observed:?}");
+    ensure(
+        observed == [(0, lengths[0]), (1, lengths[1]), (0, lengths[2])],
+        "an old tail, missing frames or a channel swap crossed a stream boundary",
+    )
 }
