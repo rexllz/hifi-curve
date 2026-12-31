@@ -214,11 +214,20 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
         .filter(|o| o["id"].as_u64() != id && o["running"] == true)
         .filter_map(|o| {
             let view = playback::describe(o);
-            (view["live"] == true).then(|| json!({"id":o["id"],"playback":view}))
+            (view["live"] == true).then(|| {
+                // A secondary device's live path must never be attributed
+                // to the default, even if the default is currently idle.
+                let title = format!("Output {}", o["id"]);
+                let line = format!(
+                    "{title} · {}",
+                    view["detail"].as_str().unwrap_or("Checking")
+                );
+                json!({"id":o["id"],"title":title,"line":line,"playback":view})
+            })
         })
         .collect();
     if bar {
-        return Ok(playback::bar(&current, others.len()));
+        return Ok(playback::bar(&current, &others));
     }
     let volume = output
         .and_then(|n| run("wpctl", &["get-volume", &n.id.to_string()]).ok())
@@ -370,6 +379,31 @@ fn effects_selection<'a>(
     }
 }
 
+// The engine attaches one worker per eligible device. A fast second device
+// cannot acknowledge a start or retry while the default is still missing.
+// A call, virtual default or unplugged device can leave only secondary paths.
+fn preview_ready(
+    outputs: &[Value],
+    default: Option<Output>,
+    profile: &str,
+    renderer: Renderer,
+) -> bool {
+    let matches = |o: &Value| {
+        o["eligible"] == true && o["profile"] == profile && Renderer::from_status(o) == renderer
+    };
+    if let Some(device) = default
+        && let Some(current) = outputs.iter().find(|o| o["id"] == device.id)
+    {
+        if !device.matches(current) {
+            return false;
+        }
+        if current["eligible"] == true {
+            return matches(current);
+        }
+    }
+    !outputs.iter().any(|o| o["eligible"] == true) || outputs.iter().any(matches)
+}
+
 fn preview(profile: &str, high: bool, curve: Option<&str>, renderer: Renderer) -> Result<()> {
     let file = binary()?;
     let unit = format!("--unit={PREVIEW}");
@@ -403,14 +437,13 @@ fn preview(profile: &str, high: bool, curve: Option<&str>, renderer: Renderer) -
             break;
         }
         let state = route()?;
-        if state["outputs"].as_array().is_some_and(|a| {
-            !a.iter().any(|o| o["eligible"] == true)
-                || a.iter().any(|o| {
-                    o["eligible"] == true
-                        && o["profile"] == profile
-                        && Renderer::from_status(o) == renderer
-                })
-        }) {
+        let default = run("wpctl", &["inspect", SINK])
+            .ok()
+            .and_then(|s| Output::parse(&s));
+        if state["outputs"]
+            .as_array()
+            .is_some_and(|a| preview_ready(a, default, profile, renderer))
+        {
             return Ok(());
         }
     }
@@ -629,7 +662,8 @@ fn main() -> Result<()> {
         "serve" => web::serve()?,
         "bar" => println!(
             "{}",
-            snapshot(true).unwrap_or_else(|_| playback::bar(&playback::describe(&Value::Null), 0))
+            snapshot(true)
+                .unwrap_or_else(|_| playback::bar(&playback::describe(&Value::Null), &[]))
         ),
         "demo-worker" => demo::worker(false)?,
         "demo-limited-worker" => demo::worker(true)?,
@@ -656,6 +690,51 @@ mod tests {
         assert!(Output::parse("id 564, no current serial").is_none());
         assert!(Output::parse("id 564,\nother.object.serial = 145").is_none());
         assert!(Output::parse("id 13,\n  object.serial = 84602").is_some());
+    }
+
+    #[test]
+    fn another_sink_cannot_confirm_a_retry_for_the_default() {
+        let mut outputs = [
+            json!({"id":1007,"object_serial":8811,"eligible":true}),
+            json!({"id":22,"object_serial":621,"eligible":true,"profile":"eq-air","adaptive":true,"film":true}),
+        ];
+        let selected = Output {
+            id: 1007,
+            serial: 8811,
+        };
+        let ready =
+            |nodes: &[Value], device| preview_ready(nodes, device, "eq-air", Renderer::Film);
+        assert!(!ready(&outputs, Some(selected)));
+        outputs[0]["profile"] = json!("eq-air");
+        outputs[0]["adaptive"] = json!(true);
+        assert!(!ready(&outputs, Some(selected)));
+        outputs[0]["film"] = json!(true);
+        assert!(ready(&outputs, Some(selected)));
+        outputs[0]["object_serial"] = json!(10001);
+        assert!(!ready(&outputs, Some(selected)));
+        outputs[0] = json!({"id":1007,"object_serial":8811,"eligible":false,"call":true});
+        assert!(ready(&outputs, Some(selected)));
+        assert!(ready(&outputs[1..], Some(selected)));
+        assert!(ready(&[], None));
+        outputs[1]["profile"] = Value::Null;
+        assert!(!ready(&outputs, Some(selected)));
+        assert!(!ready(&outputs, None));
+    }
+
+    #[test]
+    fn an_idle_default_keeps_the_other_live_path_separate_on_every_display() {
+        let graph = json!({"outputs":[
+            {"id":5,"object_serial":41,"eligible":true,"running":false},
+            {"id":305,"object_serial":999,"running":true,"eligible":false,"call":true,"direct_streams":1,"rate_hz":16000},
+            {"id":421,"object_serial":1061,"running":true,"eligible":false,"direct_streams":0,"rate_hz":96000}
+        ]});
+        let inspect = "id 5, type PipeWire:Interface:Node/3\n  * object.serial = \"41\"\n";
+        let bar = snapshot_from(&graph, inspect, true).unwrap();
+        assert_eq!(bar["class"], "idle");
+        assert_eq!(bar["text"], "Idle⁺");
+        let tooltip = bar["tooltip"].as_str().unwrap();
+        assert!(tooltip.contains("Output 305") && tooltip.contains("Direct · Out 16 kHz"));
+        assert!(!tooltip.contains("421"));
     }
 
     #[test]

@@ -289,7 +289,7 @@ pub fn describe(node: &Value) -> Value {
       "direct_streams":direct,"output_rate":output,"filter_rate":hz})
 }
 
-pub fn bar(play: &Value, other: usize) -> Value {
+pub fn bar(play: &Value, others: &[Value]) -> Value {
     let mut tips = vec![
         json!(["Hi-Fi Curve", play["detail"]]),
         json!(["Playback", play["reason"]]),
@@ -313,11 +313,11 @@ pub fn bar(play: &Value, other: usize) -> Value {
             summary
         ]));
     }
-    if other > 0 {
-        tips.push(json!(["Other active outputs", other.to_string()]));
+    for output in others {
+        tips.push(json!([output["title"], output["playback"]["detail"]]));
     }
     let mut text = play["badge"].as_str().unwrap_or("?").to_owned();
-    if other > 0 || (play["linked"] == true && play["direct_streams"] != 0) {
+    if !others.is_empty() || (play["linked"] == true && play["direct_streams"] != 0) {
         text.push('⁺');
     }
     let tooltip = tips
@@ -351,20 +351,20 @@ mod tests {
         n["reported_delay_frames"] = json!(4336);
         let active = describe(&n);
         assert_eq!(active["chain"], "EQ + Film");
-        assert_eq!(bar(&active, 0)["text"], "EQ+Film");
+        assert_eq!(bar(&active, &[])["text"], "EQ+Film");
         assert!(active["detail"].as_str().unwrap().ends_with("90.33 ms"));
         n["air_hold"] = json!("communication");
         let held = describe(&n);
         assert_eq!(held["chain"], "EQ");
         assert!(held["analysis"].is_null());
         assert_eq!(held["delay_ms"], active["delay_ms"]);
-        assert_eq!(bar(&held, 0)["text"], "EQ");
+        assert_eq!(bar(&held, &[])["text"], "EQ");
         n["profile"] = json!("air-only");
         n["effective_profile"] = json!("air-only");
         n["air_hold"] = Value::Null;
-        assert_eq!(bar(&describe(&n), 0)["text"], "Film");
+        assert_eq!(bar(&describe(&n), &[])["text"], "Film");
         n["streams_into_filter"] = json!(3);
-        assert_eq!(bar(&describe(&n), 0)["text"], "Dry");
+        assert_eq!(bar(&describe(&n), &[])["text"], "Dry");
     }
 
     #[test]
@@ -380,9 +380,9 @@ mod tests {
         assert_eq!(selected(&outputs, None, None, Renderer::Classic).1, "off");
         assert_eq!(describe(&Value::Null)["badge"], "?");
         let mut node = fixture();
-        assert_eq!(bar(&describe(&node), 0)["text"], "EQ+A2");
+        assert_eq!(bar(&describe(&node), &[])["text"], "EQ+A2");
         assert_eq!(describe(&node)["delay_ms"], 5.);
-        assert_eq!(bar(&describe(&node), 0)["tips"][2][1], "44.1 kHz");
+        assert_eq!(bar(&describe(&node), &[])["tips"][2][1], "44.1 kHz");
         node["stream_rates_hz"] = json!([48000]);
         assert_eq!(describe(&node)["verified"], false);
         node["stream_rates_hz"] = json!([44100]);
@@ -404,14 +404,19 @@ mod tests {
             active["analysis"],
             "Cutoff ≈ 11.6 kHz · Up to 20 kHz · 65% active over ~200 ms"
         );
-        assert!(bar(&active, 0)["tooltip"].as_str().unwrap().contains("65%"));
+        assert!(
+            bar(&active, &[])["tooltip"]
+                .as_str()
+                .unwrap()
+                .contains("65%")
+        );
         n["air_hold"] = json!("communication");
         assert!(describe(&n)["analysis"].is_null());
         n["running"] = json!(false);
         let idle = describe(&n);
         assert_eq!(idle["selection"], "EQ + Air 2 · prefer high wired rates");
         assert!(idle["eq_detail"].is_null() && idle["analysis"].is_null());
-        let badge = bar(&idle, 0);
+        let badge = bar(&idle, &[]);
         assert_eq!(badge["text"], "Idle");
         assert!(badge["tooltip"].as_str().unwrap().contains("Flat"));
         assert!(!badge["tooltip"].as_str().unwrap().contains("65%"));
@@ -445,6 +450,12 @@ mod tests {
         node["effective_profile"] = json!("air-only");
         node["air_status"]["state"] = json!("no-gap");
         assert_eq!(describe(&node)["chain"], "Dry");
-        assert_eq!(bar(&describe(&node), 1)["text"], "Dry⁺");
+        assert_eq!(
+            bar(
+                &describe(&node),
+                &[json!({"title":"Output 2","playback":{"detail":"EQ"}})]
+            )["text"],
+            "Dry⁺"
+        );
     }
 }

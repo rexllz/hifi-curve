@@ -62,12 +62,18 @@ render = function()
     local detail = route.detail
     if route.live and route.source_rates and route.source_rates ~= "" then detail ..= " · In " .. route.source_rates end
     if data.codec then detail ..= " · " .. data.codec end
-    if #data.other_outputs > 0 then detail ..= " · +" .. tostring(#data.other_outputs) .. " outputs" end
     table.insert(rows, ui.column({ gap = 4, padding = 12, radius = 10, fill = "primary/0.08" }, {
       ui.label({ text = data.name, fontWeight = "semibold", maxLines = 1 }),
       ui.label({ text = detail, color = route.adding and "primary" or "on_surface_variant", maxLines = 2 }),
       ui.label({ text = route.reason, fontSize = 12, color = "on_surface_variant", maxLines = 2 }),
     }))
+    if #data.other_outputs > 0 then
+      local extra = {}
+      for _, other in ipairs(data.other_outputs) do
+        table.insert(extra, other.line or ("Output " .. tostring(other.id) .. " · " .. other.playback.detail))
+      end
+      table.insert(rows, ui.label({ text = table.concat(extra, "  /  "), fontSize = 12, maxLines = 3, color = "on_surface_variant" }))
+    end
     local editable = not data.foreground and not busy
     if data.foreground then
       table.insert(rows, ui.label({ text = "Foreground session · Stop it in the terminal to edit effects.", fontSize = 12, maxLines = 2 }))

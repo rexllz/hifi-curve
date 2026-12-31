@@ -111,7 +111,7 @@ binds {
 
 ## Read the top bar at a glance
 
-All three displays use one Rust implementation. The two switches say what you selected for the session. The label says what the default output is doing now. Other active outputs appear separately in the dashboard. A superscript ⁺ on the bar means another output or a direct stream is active too.
+All three displays use one Rust implementation. The two switches say what you selected for the session. The label says what the default output is doing now. Other active outputs appear separately by their temporary PipeWire ID in the tooltip, panel and dashboard. A pinned player can keep playing on a second device while the default is idle. A superscript ⁺ on the bar means another output or a direct stream is active too.
 
 | Bar text | Meaning |
 | --- | --- |
@@ -146,7 +146,7 @@ The Web UI and panel refresh independently. A brief difference is possible betwe
 
 The desktop controls compare both the PipeWire node number and its per-session object serial. A stale volume or mute command is rejected if the default changed. Wait for the current device and try again. The dashboard clears an unfinished EQ draft when the output changes.
 
-If either stereo pair is missing or has the left and right channels crossed, the controls show a link problem. A persistent fault withdraws the filter on that output. Unknown channel positions alone hold Air 2 and still allow EQ. If a service is running and an eligible default output has no filter, **Retry session** starts a new preview with the same effects, curve and rate preference. This manual restart can briefly interrupt other outputs. It leaves login settings untouched. A call, an unknown source format or an unsupported layout does not require a retry.
+If either stereo pair is missing or has the left and right channels crossed, the controls show a link problem. A persistent fault withdraws the filter on that output. Unknown channel positions alone hold Air 2 and still allow EQ. If a service is running and an eligible default output has no filter, **Retry session** starts a new preview with the same effects, curve and rate preference. When the default is an eligible output, the controller checks its node, serial, profile and selected Air renderer. A second device attaching first cannot confirm a successful retry. This manual restart can briefly interrupt other outputs. It leaves login settings untouched. A call, an unknown source format or an unsupported layout does not require a retry.
 
 ## Command reference
 

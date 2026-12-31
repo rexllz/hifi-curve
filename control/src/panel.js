@@ -108,7 +108,9 @@ function drawAir(s) {
     !choose ? "Auto setup selects EQ, Air 2 and a wired high-rate preference." :
     !s.adaptive ? "Classic uses the original high-band model." :
     s.can_retry ? model+" is waiting for the filter. Use Retry session." :
-    p.linked ? model+" · Waiting for a verified reading." :
+    ["incomplete","timing","unavailable","checking"].includes(p.state) ? model+" selected. Check the playback path." :
+    p.linked && p.delay_ms>0 ? model+" on hold. The alignment delay remains." :
+    p.linked ? model+" selected. Synthesis unavailable." :
     p.live ? model+" selected. Current output is direct." : model+" selected. Waiting for stereo playback.");
 }
 function draw(s) {
@@ -138,7 +140,7 @@ function draw(s) {
     notes.push([p.filter_rate && "Filter "+p.filter_rate,
       p.input_streams+" filtered",p.direct_streams+" direct"].filter(Boolean).join(" · "));
   }
-  for (const other of s.other_outputs) notes.push("Output "+other.id+" · "+other.playback.detail);
+  for (const other of s.other_outputs) notes.push(other.line);
   $("others").textContent=notes.join("  /  ");
   $("others").hidden=!notes.length;
   $("listening").textContent=s.demo?"Playing · click to restart":"Each play starts at 0:00";

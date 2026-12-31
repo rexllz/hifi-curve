@@ -130,7 +130,7 @@ pub fn run(rig: &Rig) -> Result<()> {
         drop(ambiguous);
         expect("idle", "Idle")?;
     }
-    let _demo = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
+    let mut replay = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
     expect("extending", active_badge)?;
     // Interrupt one side of the return on the isolated server.
     let ports = rig.output("pw-link", &["-o"])?;
@@ -277,6 +277,53 @@ pub fn run(rig: &Rig) -> Result<()> {
         view["volume"] == voice["volume"] && view["muted"] == voice["muted"],
         "stale change reached different output",
     )?;
+    // Pin a client to the hardware that is no longer the default. A live
+    // secondary path needs its own details in the tooltip and both panels.
+    let mut pinned = Task(
+        rig.cmd("pw-play")
+            .args([
+                "--raw",
+                "--rate=44100",
+                "--channels=2",
+                "--format=s16",
+                "--target",
+                "fixture.main",
+                "-",
+            ])
+            .stdin(File::open("/dev/zero")?)
+            .spawn()?,
+    );
+    let secondary = |badge: &str| -> Result<bool> {
+        let view = read("status")?;
+        let bar = read("bar")?;
+        let other = &view["other_outputs"][0];
+        let p = &other["playback"];
+        let title = format!("Output {main}");
+        let detail = p["detail"].as_str().unwrap_or_default();
+        let tooltip = bar["tooltip"].as_str().unwrap_or_default();
+        Ok(bar["text"] == badge
+            && view["playback"]["eq"] == false
+            && other["title"] == title
+            && p["live"] == true
+            && p["source_rates"] == "44.1 kHz"
+            && !detail.is_empty()
+            && other["line"] == format!("{title} · {detail}")
+            && tooltip.contains(&format!("{title}  {detail}")))
+    };
+    wait_for("simultaneous playback on two devices", || {
+        secondary("Direct⁺")
+    })?;
+    replay.stop()?;
+    wait_for("an idle default with a playing second device", || {
+        secondary("Idle⁺")
+    })?;
+    pinned.stop()?;
+    expect("call", "Idle")?;
+    ensure(
+        read("status")?["other_outputs"] == serde_json::json!([]),
+        "the secondary device kept a stale line after playback",
+    )?;
+    println!("PASS  pinned output details follow concurrent playback and an idle default");
     eq.stop()?;
     println!(
         "PASS  bar and dashboard agree on idle, synthesis, mixed, speech, mono, production, broken and crossed input and return links, direct, EQ and voice routes across 36 switches"

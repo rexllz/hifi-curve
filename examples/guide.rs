@@ -307,7 +307,7 @@ fn example(scene: &str, switches: u8) -> Value {
     let list = [node];
     let sink = playback::selected(&list, Some(1), None, playback::Renderer::Classic).0;
     let view = playback::describe(sink);
-    let badge = playback::bar(&view, 0);
+    let badge = playback::bar(&view, &[]);
     json!({"badge":badge["text"],"state":view["state"],"chain":view["chain"],"delay":view["delay_ms"],
         "input":if view["live"]==true {view["source_rates"].as_str()} else {None},
         "out":if view["live"]==true {view["output_rate"].as_str()} else {None},
