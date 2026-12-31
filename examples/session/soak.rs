@@ -59,6 +59,7 @@ pub fn live(rig: &Rig, seconds: u32, high: bool) -> Result<()> {
     let mut pipe = player.0.stdin.take().ok_or("no input pipe")?;
     let writer = std::thread::spawn(move || while pipe.write_all(&pcm).is_ok() {});
     let rate = if high { 192000 } else { 48000 };
+    let expected = hifi_curve::Profile::EqAir.plan_for(rate, true, rig.film).1;
     let activity = || -> Result<Option<bool>> {
         let outputs = rig.status()?;
         Ok(outputs
@@ -66,6 +67,9 @@ pub fn live(rig: &Rig, seconds: u32, high: bool) -> Result<()> {
             .find(|o| {
                 o["filter_linked"] == true
                     && o["adaptive"] == true
+                    && o["film"] == rig.film
+                    && o["reported_delay_frames"] == expected
+                    && o["algorithmic_delay_frames"] == expected
                     && o["active_filter_channels"] == 2
                     && o["streams_into_filter"] == 1
                     && o["direct_streams"] == 0

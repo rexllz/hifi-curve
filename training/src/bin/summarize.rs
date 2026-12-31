@@ -1,6 +1,8 @@
 //! Paired errors from evaluate. The unit of replication is the recording.
 //! Reject incomplete panels, inconsistent dry data and repeated track/case keys.
 use air_training::{CASES, CSV_HEADER, tracks};
+#[path = "summarize/pcm.rs"]
+mod pcm;
 use std::{
     collections::{BTreeMap, BTreeSet},
     env, fs,
@@ -31,16 +33,49 @@ fn number(s: &str) -> f64 {
 }
 
 fn read<'a>(data: &'a str, split: &str, tracks: &BTreeSet<String>) -> Vec<Case<'a>> {
+    parse(data, split, tracks, CASES)
+}
+
+fn parse<'a>(
+    data: &'a str,
+    split: &str,
+    tracks: &BTreeSet<String>,
+    conditions: &[&str],
+) -> Vec<Case<'a>> {
     let mut lines = data.lines();
-    assert_eq!(lines.next(), Some(CSV_HEADER));
+    let header = lines.next().expect("missing report header");
+    let shapes = header == CSV_HEADER.replace("edge_hz,active_pct", "gate,qualified_pct");
+    assert!(header == CSV_HEADER || shapes, "unknown report");
+    let mut gate = None;
     let mut keys = BTreeSet::new();
     let rows: Vec<_> = lines
         .map(|line| {
             let cols: Vec<_> = line.split(',').collect();
             assert_eq!(cols.len(), 18);
             assert_eq!(cols[0], split);
+            if shapes {
+                assert!(matches!(
+                    cols[6],
+                    "open"
+                        | "soft"
+                        | "strong"
+                        | "strict"
+                        | "local"
+                        | "light"
+                        | "medium"
+                        | "firm"
+                        | "medium-plus"
+                        | "firm-plus"
+                        | "strict-plus"
+                ));
+                assert_eq!(
+                    *gate.get_or_insert(cols[6]),
+                    cols[6],
+                    "mixed confidence gates"
+                );
+            }
             let (id, condition) = (cols[1], cols[2]);
-            assert!(tracks.contains(id) && CASES.contains(&condition));
+            assert!(tracks.contains(id) && conditions.contains(&condition));
             assert!(keys.insert((id, condition)), "duplicate {id} {condition}");
             Case {
                 id,
@@ -56,7 +91,11 @@ fn read<'a>(data: &'a str, split: &str, tracks: &BTreeSet<String>) -> Vec<Case<'
         })
         .collect();
     assert!(!tracks.is_empty());
-    assert_eq!(rows.len(), tracks.len() * CASES.len(), "incomplete panel");
+    assert_eq!(
+        rows.len(),
+        tracks.len() * conditions.len(),
+        "incomplete panel"
+    );
     rows
 }
 
@@ -65,7 +104,7 @@ fn median(mut x: Vec<f64>) -> f64 {
     (x[x.len() / 2] + x[(x.len() - 1) / 2]) * 0.5
 }
 
-fn report(rows: &[Case], condition: &str, band: usize) {
+fn report(rows: &[Case], condition: &str, band: usize, detailed: bool) {
     // Use the same reference screen for both bands so the populations match.
     let selected = rows.iter().filter(|r| {
         r.ref12 >= TREBLE_DB
@@ -105,7 +144,7 @@ fn report(rows: &[Case], condition: &str, band: usize) {
         n - better - worse,
         worse
     );
-    if matches!(condition, "all" | "encoded") && by_id.len() > 1 {
+    if (detailed || matches!(condition, "all" | "encoded")) && by_id.len() > 1 {
         let mut range = (f64::INFINITY, f64::NEG_INFINITY);
         for &(sum, count) in by_id.values() {
             let other = (mean * n as f64 - sum) / (n - count) as f64;
@@ -195,11 +234,111 @@ fn compare(rows: &[Case], first: &Scores) {
     }
 }
 
+// A second, deliberately harder panel is evaluated separately from the
+// original sixteen rows per track. Never pool the six extra tests into
+// headline results or let a reordered file unpair the two models.
+const CUTS: &[&str] = &[
+    "test81", "test975", "test112", "test126", "test140", "test158",
+];
+
+fn paired_cuts(ids: &BTreeSet<String>, first: &str, second: &str) {
+    let conditions = [CASES, CUTS].concat();
+    let before = parse(first, "audit", ids, &conditions);
+    let after = parse(second, "audit", ids, &conditions);
+    assert_eq!(
+        dry_scores(&before),
+        dry_scores(&after),
+        "dry data differs between files"
+    );
+    let index = before
+        .iter()
+        .map(|r| ((r.id, r.condition), r))
+        .collect::<BTreeMap<_, _>>();
+    println!(
+        "recordings,group,band_khz,eligible,examples,old_gain_pp,new_gain_pp,paired_mean_pp,lo_pp,hi_pp,paired_median_pp,better,small,worse,old_losses,new_losses,old_worst_pp,new_worst_pp,old_overs,new_overs,old_clean_over_60,new_clean_over_60,old_clean_db,new_clean_db,old_weak_db,new_weak_db"
+    );
+    let clean = |rows: &[Case]| {
+        let edits = rows
+            .iter()
+            .filter(|r| r.condition == "clean")
+            .map(|r| r.delta_db);
+        (
+            edits.clone().filter(|&x| x > -60.).count(),
+            edits.reduce(f64::max).unwrap(),
+        )
+    };
+    let (oc, od) = clean(&before);
+    let (nc, nd) = clean(&after);
+    for group in ["ordinary", "cuts"] {
+        let member = |r: &&Case| CUTS.contains(&r.condition) == (group == "cuts");
+        let controls = |rows: &[Case]| {
+            let here = rows.iter().filter(member);
+            let overs = here.clone().map(|r| r.overflows).sum::<usize>();
+            let weak = here
+                .filter(|r| r.condition != "clean" && r.ref12 < TREBLE_DB)
+                .map(|r| r.delta_db)
+                .reduce(f64::max)
+                .map_or_else(String::new, |x| format!("{x:.4}"));
+            (overs, weak)
+        };
+        let (oo, ow) = controls(&before);
+        let (no, nw) = controls(&after);
+        for b in [1, 0] {
+            let mut scores = Vec::new();
+            let mut by_id = BTreeMap::<&str, Vec<f64>>::new();
+            for r in after
+                .iter()
+                .filter(member)
+                .filter(|r| r.condition != "clean" && r.ref12 >= TREBLE_DB)
+            {
+                let a = index[&(r.id, r.condition)];
+                let (old, new) = (r.dry[b] - a.wet[b], r.dry[b] - r.wet[b]);
+                scores.push((old, new));
+                by_id.entry(r.id).or_default().push(new - old);
+            }
+            let n = scores.len();
+            assert_ne!(n, 0, "no qualifying cases");
+            let mean = |x: &Vec<f64>| x.iter().sum::<f64>() / x.len() as f64;
+            let means: Vec<_> = by_id.values().map(mean).collect();
+            let (lo, hi) = interval(&means);
+            let gains = by_id.into_values().flatten().collect::<Vec<_>>();
+            let win = gains.iter().filter(|&&x| x >= 1.).count();
+            let loss = gains.iter().filter(|&&x| x <= -1.).count();
+            let stats = |side: fn(&(f64, f64)) -> f64| {
+                let v = scores.iter().map(side);
+                (
+                    v.clone().sum::<f64>() / n as f64,
+                    v.clone().filter(|&x| x <= -1.).count(),
+                    v.reduce(f64::min).unwrap(),
+                )
+            };
+            let (a, al, aw) = stats(|x| x.0);
+            let (z, zl, zw) = stats(|x| x.1);
+            let k = 8 + 4 * b;
+            let (tracks, eligible, paired, mid, small) = (
+                ids.len(),
+                means.len(),
+                mean(&means),
+                median(gains),
+                n - win - loss,
+            );
+            println!(
+                "{tracks},{group},{k},{eligible},{n},{a:.6},{z:.6},{paired:.6},{lo:.6},{hi:.6},{mid:.6},{win},{small},{loss},{al},{zl},{aw:.5},{zw:.5},{oo},{no},{oc},{nc},{od:.4},{nd:.4},{ow},{nw}"
+            );
+        }
+    }
+}
+
 fn main() {
     let args: Vec<_> = env::args().collect();
+    if args.get(1).is_some_and(|arg| arg == "--pcm") {
+        assert_eq!(args.len(), 4, "summarize --pcm MANIFEST_DIR REPORT_DIR");
+        print!("{}", pcm::summary(Path::new(&args[2]), Path::new(&args[3])));
+        return;
+    }
     assert!(
         args.len() >= 4,
-        "summarize MANIFEST SPLIT SCORES.csv [MORE.csv ...]"
+        "summarize MANIFEST SPLIT [--cases] SCORES.csv [MORE.csv ...]"
     );
     let split = &args[2];
     let ids = tracks(Path::new(&args[1]))
@@ -207,9 +346,23 @@ fn main() {
         .filter(|t| t.split == *split)
         .map(|t| t.id)
         .collect::<BTreeSet<_>>();
+    if args[3] == "--paired-cuts" {
+        assert!(
+            split == "audit" && args.len() == 6,
+            "summarize MANIFEST audit --paired-cuts OLD.csv NEW.csv"
+        );
+        return paired_cuts(
+            &ids,
+            &fs::read_to_string(&args[4]).unwrap(),
+            &fs::read_to_string(&args[5]).unwrap(),
+        );
+    }
     let mut expected = None;
     let mut first = None;
-    for file in &args[3..] {
+    let detailed = args[3] == "--cases";
+    let files = &args[3 + usize::from(detailed)..];
+    assert!(!files.is_empty(), "missing score file");
+    for file in files {
         let data = fs::read_to_string(file).unwrap();
         let rows = read(&data, split, &ids);
         let dry = dry_scores(&rows);
@@ -253,11 +406,14 @@ fn main() {
             "case         kHz    n     dry     wet  paired    mean   worst   better/small/worse"
         );
         for case in &CASES[1..] {
-            report(&rows, case, 1);
+            report(&rows, case, 1, detailed);
+            if detailed {
+                report(&rows, case, 0, true);
+            }
         }
         for b in [1, 0] {
-            report(&rows, "encoded", b);
-            report(&rows, "all", b);
+            report(&rows, "encoded", b, true);
+            report(&rows, "all", b, true);
         }
         if let Some(first) = &first {
             compare(&rows, first);
@@ -280,6 +436,43 @@ mod tests {
         assert_eq!(median(vec![-8., 1., 0.]), 0.);
     }
     #[test]
+    fn a_shape_report_has_one_gate_for_the_whole_panel() {
+        let mut report = CSV_HEADER.replace("edge_hz,active_pct", "gate,qualified_pct");
+        for condition in CASES {
+            report.push_str(&format!(
+                "\naudit,124,{condition},900000,0,1,strong,0,-240,0,0,-240,-20,0,0,-32,0,0"
+            ));
+        }
+        let ids = BTreeSet::from(["124".to_owned()]);
+        assert_eq!(read(&report, "audit", &ids).len(), CASES.len());
+        let light = report.replace(",strong,", ",light,");
+        assert_eq!(read(&light, "audit", &ids).len(), CASES.len());
+        let unknown = report.replace(",strong,", ",mystery,");
+        assert!(std::panic::catch_unwind(|| read(&unknown, "audit", &ids)).is_err());
+        let mixed = report.replacen(",strong,", ",soft,", 1);
+        assert!(std::panic::catch_unwind(|| read(&mixed, "audit", &ids)).is_err());
+    }
+    #[test]
+    fn extra_filter_group_is_strict_and_paired_by_id() {
+        let ids = BTreeSet::from(["124".to_owned()]);
+        let mut rows = [CASES, CUTS]
+            .concat()
+            .iter()
+            .map(|case| format!("audit,124,{case},900000,0,1,0,0,-240,0,0,-240,-20,9,7,-32,4,3"))
+            .collect::<Vec<_>>();
+        let make = |rows: &[String]| format!("{CSV_HEADER}\n{}", rows.join("\n"));
+        let a = make(&rows);
+        rows.reverse();
+        paired_cuts(&ids, &a, &make(&rows));
+        let mismatch = a.replacen("900000", "900001", 1);
+        let duplicate = a.replace("test112", "test81");
+        let short = make(&rows[1..]);
+        for bad in [mismatch, duplicate, short] {
+            assert!(std::panic::catch_unwind(|| paired_cuts(&ids, &a, &bad)).is_err());
+        }
+        assert!(std::panic::catch_unwind(|| read(&a, "audit", &ids)).is_err());
+    }
+    #[test]
     fn resampling_keeps_recordings_together() {
         assert_eq!(interval(&[0.; 18]), (0., 0.));
         assert_eq!(interval(&[-1., 1.]), (-1., 1.));
@@ -289,9 +482,81 @@ mod tests {
         assert_eq!((lo, hi), interval(&clips));
     }
     #[test]
+    fn recheck_covers_each_earlier_audit_recording() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let ids = ["supplementary", "independent", "challenge", "context"]
+            .into_iter()
+            .flat_map(|name| tracks(&root.join(format!("model/adaptive/{name}.txt"))))
+            .map(|t| t.id)
+            .collect();
+        let result =
+            fs::read_to_string(root.join("docs/results/adaptive/severity-regression.csv")).unwrap();
+        let rows = read(&result, "audit", &ids);
+        assert_eq!(rows.len(), 209 * CASES.len());
+        for (b, failures) in [5, 8].into_iter().enumerate() {
+            assert_eq!(
+                rows.iter()
+                    .filter(|r| r.condition != "clean"
+                        && r.ref12 >= TREBLE_DB
+                        && r.wet[b] - r.dry[b] >= 1.)
+                    .count(),
+                failures
+            );
+        }
+    }
+
+    #[test]
+    fn projection_check_retains_both_impulsive_failures() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let panel = |name: &str| tracks(&root.join(format!("model/adaptive/{name}.txt")));
+        let mut recheck: Vec<_> = panel("sources")
+            .into_iter()
+            .filter(|t| matches!(t.split.as_str(), "test" | "reserve"))
+            .collect();
+        for p in ["supplementary", "independent", "challenge", "context"] {
+            recheck.extend(panel(p));
+        }
+        let mut seen = BTreeSet::new();
+        for (name, list, count, above, failures) in [
+            ("recheck", recheck, 264, 2, [0, 1]),
+            ("treble", panel("treble"), 37, 0, [0, 0]),
+            ("instruments", panel("instruments"), 69, 0, [1, 1]),
+        ] {
+            let ids = list.into_iter().map(|t| t.id).collect::<BTreeSet<_>>();
+            assert_eq!(ids.len(), count);
+            assert!(ids.iter().all(|id| seen.insert(id.clone())));
+            let path = root.join(format!("docs/results/adaptive/distribution-{name}.csv"));
+            let data = fs::read_to_string(path).unwrap();
+            let rows = read(&data, "audit", &ids);
+            assert!(rows.iter().all(|r| r.overflows == 0));
+            assert_eq!(
+                rows.iter()
+                    .filter(|r| r.condition == "clean" && r.delta_db > -60.)
+                    .count(),
+                above
+            );
+            for (b, n) in failures.into_iter().enumerate() {
+                let mut worse = 0;
+                for r in rows
+                    .iter()
+                    .filter(|r| r.condition != "clean" && r.ref12 >= TREBLE_DB)
+                {
+                    if r.wet[b] - r.dry[b] >= 1. {
+                        assert_eq!(r.condition, "opus96");
+                        assert_eq!(r.alignment[1], 0.);
+                        worse += 1;
+                    }
+                }
+                assert_eq!(worse, n);
+            }
+        }
+    }
+
+    #[test]
     fn later_panels_match_the_frozen_comparisons() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         for (panel, count, models) in [
+            ("treble", 37, &[("severity", 31, 0)][..]),
             (
                 "challenge",
                 38,

@@ -11,9 +11,21 @@ use ebur128::{EbuR128, Mode};
 use std::cell::RefCell;
 
 const RATE: u32 = 48_000;
+struct Job {
+    fx: Engine,
+    delay: usize,
+    adaptive: bool,
+    film: bool,
+    limited: bool,
+    position: usize,
+    active: usize,
+    meter: EbuR128,
+}
+
 #[derive(Default)]
 struct Audio {
     source: Vec<Stereo>,
+    job: Option<Box<Job>>,
     limited: Vec<Stereo>,
     rendered: Vec<Stereo>,
     // Integrated LUFS, dBTP, percent active, DSP delay in frames.
@@ -25,6 +37,8 @@ thread_local! { static LAB:RefCell<Audio>=RefCell::new(Audio::default()); }
 #[unsafe(no_mangle)]
 pub extern "C" fn reserve_input(frames: usize) -> *mut Stereo {
     LAB.with_borrow_mut(|lab| {
+        lab.job = None;
+        lab.rendered.clear();
         lab.limited.clear();
         lab.source.clear();
         if !(RATE as usize / 2..=RATE as usize * 20).contains(&frames) {
@@ -41,29 +55,40 @@ pub extern "C" fn statistics() -> *const f32 {
 }
 
 #[unsafe(no_mangle)]
-pub extern "C" fn render_audio(mode: usize, limited: bool, route: usize) -> *const Stereo {
+pub extern "C" fn begin_audio(mode: usize, limited: bool, route: usize) -> bool {
+    LAB.with_borrow_mut(|lab| {
+        lab.job = None;
+        lab.rendered.clear();
+    });
     let (profile, adaptive) = match mode {
         0 => (Profile::Bypass, false),
         1 => (Profile::AirOnly, true),
         2 => (Profile::Eq, false),
         3 => (Profile::EqAir, true),
         4 => (Profile::AirOnly, false),
-        _ => return std::ptr::null(),
+        5 => (Profile::AirOnly, true),
+        6 => (Profile::EqAir, true),
+        _ => return false,
     };
     if route > 3 {
-        return std::ptr::null();
+        return false;
     }
     LAB.with_borrow_mut(|lab| {
         if lab.source.is_empty() {
-            return std::ptr::null();
+            return false;
         }
         if limited && lab.limited.is_empty() {
             lab.limited = limit_10k(&lab.source);
         }
         let source = if limited { &lab.limited } else { &lab.source };
         let mut fx = Engine::new(RATE, profile);
+        let film = matches!(mode, 5 | 6);
         if adaptive {
-            fx = fx.with_adaptive(Network::bundled());
+            fx = if film {
+                fx.with_renderer(|| crate::neural::Stream::film(Some(source.len())))
+            } else {
+                fx.with_adaptive(Network::bundled())
+            };
             fx.set_route(Route {
                 source_hz: (route != 3).then_some(RATE),
                 device_hz: Some(RATE),
@@ -73,44 +98,98 @@ pub extern "C" fn render_audio(mode: usize, limited: bool, route: usize) -> *con
             });
         }
         let delay = fx.latency();
-        let mut active = 0;
-        lab.rendered.clear();
-        for (i, x) in source
-            .iter()
-            .copied()
-            .chain(std::iter::repeat_n([0.; 2], delay))
-            .enumerate()
-        {
-            let y = fx.process(x);
-            if i >= delay {
+        lab.rendered.reserve(source.len());
+        lab.job = Some(Box::new(Job {
+            fx,
+            delay,
+            film,
+            adaptive,
+            limited,
+            active: 0,
+            position: 0,
+            meter: EbuR128::new(2, RATE, Mode::I | Mode::TRUE_PEAK).unwrap(),
+        }));
+        true
+    })
+}
+
+// Work is bounded by the caller so a slow browser can service input and
+// repaint between chunks. -1 means there is no job, 0 means more and 1 done.
+#[unsafe(no_mangle)]
+pub extern "C" fn render_step(budget: usize) -> i32 {
+    LAB.with_borrow_mut(|lab| {
+        let Some(job) = lab.job.as_mut().filter(|_| budget > 0) else {
+            return -1;
+        };
+        let source = if job.limited {
+            &lab.limited
+        } else {
+            &lab.source
+        };
+        let first = lab.rendered.len();
+        let start = if job.film { job.delay } else { 0 };
+        let total = source.len() + job.delay;
+        let end = job.position.saturating_add(budget).min(total);
+        for i in job.position..end {
+            let y = job.fx.process(source.get(i).copied().unwrap_or([0.; 2]));
+            if i >= job.delay {
                 lab.rendered.push(y);
             }
-            if (i + 1).is_multiple_of(HOP)
-                && i < source.len()
-                && fx.report().is_some_and(|r| r.state == State::Extending)
+            if (start..source.len() + start).contains(&i)
+                && (i + 1 - start).is_multiple_of(HOP)
+                && job.fx.report().is_some_and(|r| r.state == State::Extending)
             {
-                active += HOP;
+                job.active += HOP;
             }
         }
-        let mut meter = EbuR128::new(2, RATE, Mode::I | Mode::TRUE_PEAK).unwrap();
-        meter.add_frames_f32(lab.rendered.as_flattened()).unwrap();
-        let peak = meter
+        job.position = end;
+        if first < lab.rendered.len() {
+            job.meter
+                .add_frames_f32(lab.rendered[first..].as_flattened())
+                .unwrap();
+        }
+        if end < total {
+            return 0;
+        }
+        let peak = job
+            .meter
             .true_peak(0)
             .unwrap_or(1.)
-            .max(meter.true_peak(1).unwrap_or(1.))
+            .max(job.meter.true_peak(1).unwrap_or(1.))
             .max(1e-6);
         lab.stats = [
-            meter.loudness_global().unwrap_or(f64::NEG_INFINITY) as f32,
+            job.meter.loudness_global().unwrap_or(f64::NEG_INFINITY) as f32,
             (20. * peak.log10()) as f32,
-            if adaptive {
-                100. * active as f32 / source.len() as f32
+            if job.adaptive {
+                100. * job.active as f32 / source.len() as f32
             } else {
                 -1.
             },
-            delay as f32,
+            job.delay as f32,
         ];
-        lab.rendered.as_ptr()
+        lab.job = None;
+        1
     })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn audio_result() -> *const Stereo {
+    LAB.with_borrow(|lab| {
+        if lab.job.is_none() && !lab.source.is_empty() && lab.rendered.len() == lab.source.len() {
+            lab.rendered.as_ptr()
+        } else {
+            std::ptr::null()
+        }
+    })
+}
+
+#[unsafe(no_mangle)]
+pub extern "C" fn render_audio(mode: usize, limited: bool, route: usize) -> *const Stereo {
+    if begin_audio(mode, limited, route) && render_step(usize::MAX) == 1 {
+        audio_result()
+    } else {
+        std::ptr::null()
+    }
 }
 
 #[cfg(test)]
@@ -137,7 +216,7 @@ mod tests {
                 *sample = f32::from(i16::from_le_bytes(*bits)) / 32768.;
             }
         });
-        assert!(render_audio(5, true, 0).is_null());
+        assert!(render_audio(7, true, 0).is_null());
         assert!(render_audio(3, true, 4).is_null());
         render_audio(0, true, 0);
         let (dry, stats) = result();
@@ -149,6 +228,33 @@ mod tests {
         assert!(stats[2] > 0. && stats[2] <= 100.);
         assert_eq!(stats[3], 240.);
         assert_ne!(wet, dry);
+        render_audio(5, true, 0);
+        let (film, stats) = result();
+        assert_eq!(film.len(), dry.len());
+        assert!(stats[2] > 0. && stats[2] <= 100.);
+        assert_eq!(stats[3], 4336.);
+        // Try short and uneven chunks, cancel, then replace an unfinished job.
+        assert!(begin_audio(1, false, 1));
+        assert_eq!(render_step(32), 0);
+        assert!(audio_result().is_null());
+        assert!(begin_audio(5, true, 0));
+        assert_eq!(render_step(0), -1);
+        assert_eq!(render_step(1), 0);
+        while render_step(997) == 0 {
+            assert!(audio_result().is_null());
+        }
+        assert!(!audio_result().is_null());
+        assert_eq!(result().0, film);
+        for (a, b) in result().1.into_iter().zip(stats) {
+            assert!((a - b).abs() < 0.001, "stats {a} {b}");
+        }
+        assert_eq!(render_step(1), -1);
+        assert!(begin_audio(5, true, 0));
+        assert_eq!(render_step(7731), 0);
+        assert!(!begin_audio(12, true, 0));
+        assert!(audio_result().is_null());
+        assert_ne!(film, dry);
+        assert_ne!(film, wet);
         for route in [2, 3] {
             render_audio(1, true, route);
             assert_eq!(result().0, dry);
@@ -158,6 +264,11 @@ mod tests {
             render_audio(3, true, route);
             assert_eq!(result().0, eq);
             assert_ne!(eq, dry);
+            render_audio(5, true, route);
+            assert_eq!(result().0, dry);
+            assert_eq!(result().1[2], 0.);
+            render_audio(6, true, route);
+            assert_eq!(result().0, eq);
         }
         render_audio(1, true, 0);
         assert_eq!(result().0, wet);

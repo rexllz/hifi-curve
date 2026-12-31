@@ -4,6 +4,7 @@ use crate::Result;
 use hifi_curve::{
     Profile,
     live::Route,
+    live_eq::{Curve, Session},
     meter::{self, Meter},
 };
 use std::{
@@ -22,7 +23,9 @@ pub struct Host {
     pub profile: Profile,
     pub high: bool,
     pub adaptive: bool,
+    film: bool,
     pub eq: Option<String>,
+    live_eq: Option<(Session, tempfile::TempPath)>,
     library: PathBuf,
     runtime: PathBuf,
     _lock: File,
@@ -125,7 +128,7 @@ fn config(
 }
 
 impl Host {
-    pub fn acquire(profile: Profile, high: bool, adaptive: bool) -> Result<Self> {
+    pub fn acquire(profile: Profile, high: bool, adaptive: bool, film: bool) -> Result<Self> {
         let runtime = meter::runtime()?;
         fs::DirBuilder::new()
             .mode(0o700)
@@ -142,11 +145,25 @@ impl Host {
             profile,
             high,
             adaptive,
+            film,
             eq: None,
+            live_eq: None,
             library: library()?,
             runtime,
             _lock: lock,
         })
+    }
+
+    pub fn enable_live_eq(&mut self, session: Session, initial: Option<&str>) -> Result<()> {
+        if !matches!(self.profile, Profile::Eq | Profile::EqAir) {
+            return Err("Live tuning requires EQ".into());
+        }
+        let curve = Curve::parse(initial).ok_or("Invalid live EQ curve")?;
+        self.live_eq = Some((session, session.create(&self.runtime, curve)?));
+        // Each worker must retain its own automatic curve when a manual
+        // selection is cleared, including workers attached after a switch.
+        self.eq = None;
+        Ok(())
     }
 
     pub fn launch(
@@ -162,10 +179,24 @@ impl Host {
             .tempfile_in(&self.runtime)?;
         let multirate = (self.high || self.adaptive)
             && matches!(self.profile, Profile::AirOnly | Profile::EqAir);
-        let meter = self
-            .adaptive
-            .then(|| Meter::create(&self.runtime, route))
-            .transpose()?;
+        let meter = if let Some((session, _)) = self.live_eq.as_ref() {
+            Some(Meter::create_live(
+                &self.runtime,
+                route,
+                *session,
+                self.profile.uses_air(),
+                self.adaptive,
+                self.film,
+            )?)
+        } else if self.adaptive {
+            Some(Meter::create_for(&self.runtime, route, self.film)?)
+        } else if self.profile.uses_air() {
+            Some(Meter::create_classic(&self.runtime, route)?)
+        } else if self.profile == Profile::Eq {
+            Some(Meter::create_eq(&self.runtime, route)?)
+        } else {
+            None
+        };
         let name = meter
             .as_ref()
             .map(|(file, _)| file.path().file_name().unwrap().to_str().unwrap());

@@ -110,6 +110,7 @@
         <div class="switches">
           <label><input type="checkbox" id="toggleEQ" checked><span></span>EQ</label>
           <label><input type="checkbox" id="toggleAir" checked><span></span>Air 2</label>
+          <label><input type="checkbox" id="toggleFilm"><span></span><b>Film</b></label>
           <label><input type="checkbox" id="toggleHigh" checked><span></span><b data-zh="优先高采样率">High rates</b></label>
         </div>
         <div class="flow" aria-live="polite">
@@ -122,8 +123,8 @@
       </article>
     </div>
     <div class="notes">
-      <div><strong data-zh="玩游戏">Games</strong><p data-zh="先开 EQ，留意脚步声的位置和人声。对操作延时敏感时关 Air 2。真正的环绕声输出会绕过处理；游戏已混成双声道时可以使用。">Start with EQ. Compare footstep placement and voices. Keep Air off for latency-sensitive games. Stereo downmixes can work. True surround outputs bypass processing.</p></div>
-      <div><strong data-zh="看电影、听音乐">Films and music</strong><p data-zh="对白不清试 Dialogue。想听清 Air 2 的作用，固定 EQ 和音量，只切换 Air 2。看口型同步时还要考虑蓝牙、播放器和系统缓冲。">Try Dialogue for speech. To hear Air 2 on its own, fix EQ and volume, then toggle Air. Bluetooth, your player and system buffers also affect lip sync.</p></div>
+      <div><strong data-zh="玩游戏">Games</strong><p data-zh="先开 EQ，留意脚步声的位置和人声。对操作延时敏感时关 Air 2。真正的环绕声输出会绕过处理。游戏已混成双声道时可以使用。">Start with EQ. Compare footstep placement and voices. Keep Air off for latency-sensitive games. Stereo downmixes can work. True surround outputs bypass processing.</p></div>
+      <div><strong data-zh="看电影、听音乐">Films and music</strong><p data-zh="对白不清先试 Dialogue。想试第二个模型，选 Film。所有经过滤镜的应用都会增加缓冲，留意人物口型。声音落后时选回 Air 2。">Try Dialogue for speech. Film adds a second model and buffers every filtered app. Check lip sync and return to Air 2 if voices lag.</p><a href="#film" data-zh="对比两个版本 ↓">Compare the two ↓</a></div>
       <div><strong data-zh="听到发闷或没声音">Muffled or silent?</strong><p data-zh="先看输出设备和顶栏，尤其留意蓝牙是否切入通话模式。关掉两个开关检查直连，再逐个开启。耳放屏幕显示的频率只能说明部分链路。">Check the selected device and badge, especially Bluetooth call mode. Turn off both switches to check direct playback. Bring effects back one at a time.</p></div>
     </div>
   </section>
@@ -131,16 +132,31 @@
   <section class="chapter" id="tone">
     <div class="sectionhead">
       <div><span class="over" data-zh="02 / 选音色">02 / EQUALIZER</span><h2 data-zh="从你想改变的地方开始。">Start with what you hear.</h2></div>
-      <p data-zh="先选一个接近你喜好的预设。下图展示桌面端五个频段的真实设置。点选预设只会更新图表。">Pick a starting point by ear. These are the desktop presets. The bars show the five band settings. Selecting a preset here changes the diagram only.</p>
+      <p data-zh="先选一个预设，再比较 A 和 B。两段都是同一段原声，只有 B 加了均衡器。播放 B 时切换预设，也会从头播放。">Choose a preset and compare A with B. Both start at the same point. Only B uses the equalizer. Change presets while B is playing to hear the next one from the beginning.</p>
     </div>
     <div class="eqpanel card requires">
       <div class="eqIntro">
         <div id="curves" class="pills" role="group" aria-label="EQ preset" data-label-zh="EQ 预设"></div>
         <div aria-live="polite"><h3 id="preset"></h3><p id="advice"></p></div>
+        <div class="toneDemo">
+          <div class="between">
+            <span class="over" data-zh="听听音色 · 5 秒">COMPARE TONE · 5 SEC</span>
+            <button id="toneStop" class="minor" type="button" disabled><span aria-hidden="true">■</span> <span data-zh="停止">Stop</span></button>
+          </div>
+          <div class="transport" role="group" aria-label="Compare the selected EQ" data-label-zh="对比选中的均衡器">
+            <button type="button" id="toneDry"><b>A</b><span data-zh="原声">Original</span></button>
+            <button type="button" id="toneWet"><b>B</b><span id="toneName">Default</span></button>
+          </div>
+          <progress id="toneProgress" aria-label="EQ playback" data-label-zh="均衡器试听进度" max="5" value="0"></progress>
+          <div class="between level">
+            <span role="status" id="toneStatus"></span>
+            <label><span data-zh="音量">Level</span> <input type="range" min="0" max="100" step="1" value="35" id="toneLevel"> <output for="toneLevel">35%</output></label>
+          </div>
+        </div>
       </div>
       <div>
         <div class="levels" id="bands" role="img"></div>
-        <p class="caption" data-zh="以 0 dB 为中线。频带会重叠，柱高代表每个旋钮的设置。桌面 Web UI 里还能自己微调。">The center line is 0 dB. Bands overlap, so the bars show individual settings. Fine-tune each band in the desktop Web UI.</p>
+        <p class="caption" data-zh="中线是 0 dB，柱高是各频段的设置。用上方同一段 minifunk 原声试听，响度已匹配，Air 关闭。桌面 Web UI 还能手动微调。">The line marks 0 dB. Bars show individual band settings. Listen to the original minifunk loop with loudness matched and Air off. Fine-tune each band in the desktop Web UI.</p>
       </div>
     </div>
     <div class="twocol">
@@ -173,7 +189,7 @@ cd hifi-curve
         </div>
         <div><h3 data-zh="选回平常的耳机，播放一段熟悉的声音">Keep your normal output selected</h3>
           <p data-zh="先调到舒适的低音量，打开游戏、播放器或视频。想一键试用，在 Air 关闭时点 Auto setup，一次开 EQ、Air 2 和有线高采样率偏好。只想比较音色，就只开 EQ。">Start at a low, comfortable level. Play familiar music, a game or a video. With Air off, Auto setup turns on EQ, Air 2 and a wired high-rate preference. For tone adjustments alone, switch on only EQ.</p>
-          <p data-zh="Air 已开时，确认选中 Air 2。桌面上的 Play original 和 Play 10 kHz cut 都会通过当前效果播放，每次点击都从头开始。看 Current path，确认正在工作的效果。">When Air is on, select Air 2. Play original and Play 10 kHz cut both go through your current desktop effects. Every press starts at zero. Check Current path for actual processing.</p>
+          <p data-zh="Air 已开时，确认选中 Air 2。桌面上的 Play original 和 Play 10 kHz cut 都会通过当前效果播放，每次点击都从头开始。看 Current path，确认正在工作的效果。若要试较长延时，点 Film。随时可以点 Air 2 切回来。">When Air is on, select Air 2. Play original and Play 10 kHz cut both go through your current desktop effects. Every press starts at zero. Check Current path for actual processing. Select Film to try longer buffering. Select Air 2 to switch back.</p>
         </div>
         <div><h3 data-zh="随时恢复直连">Go back to direct playback</h3>
           <p data-zh="在面板关闭两个开关，或运行下面这条命令。关浏览器标签页会保留当前设置。切换时可能短暂中断声音。">Switch both effects off or use the command below. Closing the browser tab leaves processing running. Changing the path can briefly interrupt playback.</p>
@@ -181,7 +197,7 @@ cd hifi-curve
         </div>
       </div>
       <figure class="preview">
-        <button type="button" id="enlarge" aria-label="Enlarge the Linux dashboard" data-label-zh="放大 Linux 控制面板"><img id="screen" src="../docs/control.png" width="1150" height="1439" alt="Desktop dashboard with a verified stereo path, independent effects, demo controls and five EQ bands" data-alt-zh="控制面板示例，包含已验证的双声道路径、独立开关、试听按钮和五段均衡器"></button>
+        <button type="button" id="enlarge" aria-label="Enlarge the Linux dashboard" data-label-zh="放大 Linux 控制面板"><img id="screen" src="../docs/control.png" width="1170" height="1528" alt="Desktop dashboard with a verified stereo path, independent effects, demo controls and five EQ bands" data-alt-zh="控制面板示例，包含已验证的双声道路径、独立开关、试听按钮和五段均衡器"></button>
         <figcaption data-zh="点击放大。图中是虚拟测试设备上的 Web UI，应用送来 48 kHz，输出协商到 192 kHz。你看到的数字取决于当前设备和音频系统。">Click to enlarge. The dashboard shows a virtual output with 48 kHz input and 192 kHz output. Your readings depend on the selected device and audio system.</figcaption>
         <details>
           <summary data-zh="我用 Noctalia 或 Niri">I use Noctalia or Niri</summary>
@@ -215,13 +231,23 @@ cd hifi-curve
         <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/adaptive.md#final-87-recording-check" data-zh="看完整数据和失败案例 ↗">All results and failure cases ↗</a>
       </article>
     </div>
-    <div class="research">
-      <div><span class="over" data-zh="进阶试听 / 5 ms 和 65 ms">LISTEN DEEPER / 5 ms &amp; 65 ms</span>
-        <h3 data-zh="多等 60 毫秒，声音会更好吗？">Does 60 ms more help?</h3>
-        <p data-zh="我们完成了 88 次训练。多看 60 毫秒的模型在开发集上略好，换到 44 段新录音后，两个频段的平均结果都落后。另一个两阶段方案在 38 段新录音上平均改善，但最差表现未过关。桌面仍选用低延时版。">We completed 88 training runs. The 65 ms model edged ahead in development but fell behind on both bands across a new 44-recording panel. A separate two-stage design improved averages on 38 more recordings but missed a worst-case limit. The desktop keeps the low-delay model.</p>
-        <p class="caption" data-zh="实验室比较两套完整模型，已对齐播放时间。模型大小和输入特征也不同，无法单独证明等待时间的影响。">The lab aligns two complete models. Their sizes and features also differ, so the comparison cannot isolate the effect of waiting longer.</p>
+    <div class="research" id="film">
+      <div><span class="over" data-zh="可选试听 / 48 kHz 下的处理延时">OPTIONAL TRIAL / DSP DELAY AT 48 kHz</span>
+        <h3 data-zh="Air 2 的 5 毫秒，还是 Film 的 90 毫秒？">Air 2 at 5 ms or Film at 90 ms?</h3>
+        <p data-zh="Air 2 发现高频截断时会估算缺失的部分。Film 会多听接下来的一小段，让第二个模型再决定每个频段要补多少。它可以增加、收敛或取消补偿。">Air 2 estimates missing treble. Film listens a little further ahead. A second model then adjusts the addition in each frequency band. It can add more, scale it back or skip it.</p>
+        <p data-zh="另外 40 段新录音里，有 37 段的高频足够做对比。对这 555 个受损版本，Film 比 Air 2 在 12–20 kHz 的平均误差少 0.43 个百分点，中位差为零。按 1 个百分点分组，47 个更接近，495 个变化小，13 个反而更差。">In a separate test, 37 of 40 new recordings had enough treble to compare. Across 555 damaged versions, Film reduced average 12–20 kHz error by an extra 0.43 percentage points. The median difference was zero. At a one-point threshold, 47 improved, 495 changed little and 13 got worse.</p>
+        <p data-zh="看电影也建议先选普通 Air 2。两部完整短片和一支预告片各试了 8 种压缩。Film 在一份原声上略好，另外两份略差。四档 Opus 上两个版本都几乎没动。">Start with regular Air 2 even for movies. We tried eight encodes each of two short films and a trailer. Film did slightly better on one soundtrack and slightly worse on two. Both versions made very little change on all four Opus settings.</p>
+        <p class="caption" data-zh="试听室会对齐响度和起点。用六轮盲选看自己偏爱哪版，也可以选平手。再用十二轮 ABX 看能否听出区别。桌面版要另外检查口型同步。玩游戏建议用常规 Air 2 或只开 EQ。">The listening room matches levels and start times. Pick a favorite or a tie over six blind trials. Try twelve ABX rounds to check whether you hear a difference. Check lip sync separately on your desktop. Use regular Air 2 or EQ alone for games.</p>
+        <details><summary data-zh="我们为什么只把 Film 作为可选项？">Why is Film optional?</summary>
+          <p data-zh="前 96 次训练里，单纯延长等待时间并不可靠。一款 65 毫秒的模型换到另外 44 段音乐上，平均表现反而落后。后来选出的 Film 达到了预先定下的试用标准，仍有误判。">In our first 96 training runs, waiting longer was an unreliable way to improve sound. A 65 ms candidate fell behind on 44 fresh recordings. Film met our criteria for a listening trial. It still makes mistakes.</p>
+          <p data-zh="随后又训练了 177 次，共 273 次。试过缩小模型、向大模型学习、让第三个模型检查有没有补过头。最后一项在一些刻意削掉高音的片段上有帮助，但在 370 段录音的常规测试中，三组录音在 8–20 kHz 的平均误差都略有增加。专门处理低采样率的模型也让部分片段变差。这些结果都可以查阅，试听仍用原来的两个版本。">Another 177 runs brought the total to 273. We tried smaller models, teaching from larger ones and checking for excessive corrections with a third network. The last idea helped some artificially filtered clips. Across 370 recordings, ordinary inputs had slightly higher average 8–20 kHz error in all three groups. A model for low sample rates also made some clips worse. We kept the existing versions and published the results.</p>
+          <a href="https://github.com/rexllz/hifi-curve/blob/main/training/studies/reduce.md#outcome" data-zh="第三个模型在哪些地方失手了 ↗">Where the third model fell short ↗</a><br>
+          <a href="https://github.com/rexllz/hifi-curve/blob/main/training/studies/context.md" data-zh="查看 Film 数据和失败案例 ↗">Film measurements and failure cases ↗</a><br>
+          <a href="https://github.com/rexllz/hifi-curve/blob/main/training/studies/soundtracks.md#results" data-zh="查看电影原声测试 ↗">Read the movie tests ↗</a><br>
+          <a data-page="listening-lab" href="https://rexllz.github.io/hifi-curve/listening-lab.html?lang=en" data-zh="试听较早的 65 毫秒实验模型 ↗">Hear the earlier 65 ms experiment ↗</a>
+        </details>
       </div>
-      <a class="primary" data-page="listening-lab" href="https://rexllz.github.io/hifi-curve/listening-lab.html?lang=en" data-zh="进入盲听实验室 ↗">Open the listening lab ↗</a>
+      <a class="primary" data-page="listening-room" href="https://rexllz.github.io/hifi-curve/listening-room.html?lang=en&amp;compare=film" data-zh="对比 Air 2 与 Film ↗">Air 2 vs Film ↗</a>
     </div>
   </section>
   <section class="chapter faq" id="help">
@@ -233,24 +259,51 @@ cd hifi-curve
         <p data-zh="图中横轴是频率，纵轴表示相对于最强频点的分贝值。这个网页不会控制桌面效果。如果电脑已经在开 EQ 或 Air，先关掉再比较，以免叠加。试听室可以选你熟悉的音乐，ABX 盲测让你判断 X 是 A 还是 B。">The chart plots frequency against dB relative to the strongest bin. This page has no access to desktop effects. Turn other processing off before comparing. In the full listening room, load a familiar clip and use ABX to decide whether an unknown X is A or B.</p>
         <a href="https://github.com/rexllz/hifi-curve/blob/main/control/assets/README.md" data-zh="曲目来源与使用说明 ↗">Track source and license ↗</a>
       </details>
+      <details><summary data-zh="数字变好，我就一定更喜欢吗？">Do better numbers mean I’ll like it more?</summary>
+        <p data-zh="高频误差只看一部分声音。我们对照了 ODAQ 公开听音实验的打分，单看高频误差，很难排出人们喜欢的顺序。那批听众没有评价过 Air 2。">Treble error tells only part of the story. It was a weak guide to listener rankings on the public ODAQ test set. Those listeners never rated Air 2.</p>
+        <p data-zh="试着选一段熟悉的歌，不看答案，听同一句人声末尾的齿音，或鼓镲消失前的余音。能稳定听出差别后，再判断哪版更舒服。觉得一样好就选平手。">Try a familiar song without seeing the labels. Listen to the end of a word or the decay of a cymbal. Once you can hear a difference, consider which version you prefer. A tie is a valid choice.</p>
+        <a href="https://github.com/rexllz/hifi-curve/blob/main/training/studies/odaq.md" data-zh="查看听音数据的对照 ↗">Read the listening score comparison ↗</a>
+      </details>
+      <details><summary data-zh="游戏或电影播到一半，可以直接换音色吗？">Can I change the sound in the middle of a game or movie?</summary>
+        <p data-zh="可以。先打开 EQ，保持 Air 的选择不变。在桌面面板点左右箭头会立即切换。Web UI 中绿色实线是正在生效的 EQ，橙色虚线是预览，点击 Apply EQ 才会改变声音。先听 Flat，再试 Warm，留意人物对白和低音。点 Use auto 可恢复每个耳机自己的匹配结果。">Yes. Leave EQ enabled and keep the same Air setting. The desktop panel arrows apply immediately. In the Web UI, the solid green line shows the active EQ and the dashed amber line previews your choice. Press Apply EQ to hear it. Compare Flat with Warm and listen to voices and bass. Use auto restores the match for each output.</p>
+        <p data-zh="看到 Presets blend without reconnecting 时，切换会用 20 毫秒平滑过渡，画面和声音无需多等这 20 毫秒。关掉 EQ、换 Air 模型或改采样率偏好时，系统可能短暂重连。本页的试听按钮每次都会从头播放，方便比较同一小段。">When you see “Presets blend without reconnecting”, changes blend over 20 ms without delaying playback. Switching EQ off, changing the Air model or changing the rate preference may briefly reconnect. The listening buttons on this page always start at the beginning so you can compare the same passage.</p>
+      </details>
+      <details><summary data-zh="活动条有 73%，为什么听起来变化很小？">Why can 73% activity sound so subtle?</summary>
+        <p data-zh="看上面的控制面板截图。最近约 0.2 秒里，Air 有 73% 的时间在补高频。下面的 Added signal 一行显示，补进去的声音比原声整体低了 54 分贝，平均振幅大约只有原声的五百分之一。原声的音量保持不变。">Look at the dashboard screenshot. Air worked during 73% of recent analysis steps. The Added signal line shows that the extra sound was 54 dB below the full recording, about one five-hundredth of its RMS amplitude. The original keeps its level.</p>
+        <p data-zh="这行读数来自 EQ 之前的实际信号。补得多不代表更好。安静段、刚换设备、没有可测补频或路径不明确时，这行可能暂时消失。想知道自己更喜欢哪一种，可以在试听室保持相同响度做盲听。">The level comes from the actual signal before EQ. More can sound worse. During silence, after an output change, on an uncertain route or with a negligible edit, the reading can disappear. Try a level-matched blind comparison in the listening room to judge for yourself.</p>
+      </details>
       <details><summary data-zh="开着 Air，为什么顶栏只写 EQ 或 Dry？">Why does the badge say EQ or Dry with Air on?</summary>
-        <p data-zh="开关表示你想开启的功能，顶栏表示当前这一路声音实际经过的效果。Air 2 等待时只留 EQ，没开 EQ 则显示 Dry。Dry 保留了对齐延时。Direct 表示从这条滤镜外播放。Idle 表示默认输出当前没有播放。">The switches represent your choices. The badge shows the current default output. While Air 2 waits, the path shows EQ or Dry. Dry keeps the alignment delay. Direct means playback bypasses the filter. Idle means the default output has no active stream.</p>
+        <p data-zh="开关表示你想开启的功能，顶栏表示当前这一路声音实际经过的效果。看到 A1、A2 或 Film，代表经典版、Air 2 或电影版刚刚在补高频。等待时只留 EQ，没开 EQ 则显示 Dry。Dry 保留了对齐延时。Direct 表示从这条滤镜外播放。Idle 表示默认输出当前没有播放。">The switches represent your choices. The badge shows the current default output. A1, A2 or Film means Classic, Air 2 or Film recently added treble. While Air waits, the path shows EQ or Dry. Dry keeps the alignment delay. Direct means playback bypasses the filter. Idle means the default output has no active stream.</p>
         <p data-zh="悬停看原因。活动百分比是最近约 200 毫秒内参与补高频的时间比例。顶栏和网页各自刷新，变化瞬间可能相差一次读数。加号上标表示还有别的输出或直连流。">Hover for context. The activity percentage covers about 200 ms. Web and bar refresh independently and can be a reading apart. A superscript plus indicates another active output or a direct stream as well.</p>
+        <p data-zh="Film 遇到自报为游戏的声音时，顶栏悬停提示、面板和 Web UI 会提醒你延时较长。没标注的游戏也会经过这段缓冲。想减少延时，选回 Air 2。">When a game identifies itself and goes through Film, the bar tooltip, panel and dashboard suggest a lower delay. Unmarked games still share the buffer. Select regular Air 2 to shorten it.</p>
+        <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/film-game.png" data-zh="看游戏延时提示 ↗">See the game delay notice ↗</a>
+      </details>
+      <details><summary data-zh="游戏、网页和视频，怎么知道它们到底用什么格式？">How do I check the format of a game, browser or movie?</summary>
+        <p data-zh="先播放，点开 Web UI 的 In → Out 这一行，或把鼠标移到状态栏。左边看应用解码后送来的声音，右边看系统交给输出设备这一路的格式。比如 S16LE 是 16 位整数，F32P 是左右声道分开存放的 32 位浮点数，2 ch 表示两个声道。多个播放器同时播放时可以分别看采样率和格式。">Start playback, then expand the In → Out line or hover the status badge. In shows what reaches PipeWire from the player. Out describes the output node. S16LE means 16-bit signed samples, F32P means 32-bit floating point with channels stored separately and 2 ch means two channels. Concurrent streams can have different formats.</p>
+        <p data-zh="这些数字无法证明片源是无损的。比如一段有损视频，浏览器解码后照样可以输出 32 位浮点。若显示 1 ch，Air 会等到双声道播放再尝试补高频。">A browser can deliver 32-bit samples from a compressed video. These numbers cannot establish that a source is lossless. If you see 1 ch at the input, Air waits for stereo playback.</p>
+      </details>
+      <details><summary data-zh="浏览器明明是 48 kHz，为什么蓝牙耳机只显示 16 kHz？">Why might a 48 kHz player feed 16 kHz Bluetooth headphones?</summary>
+        <p data-zh="播放器和耳机可以用不同的采样率。看顶栏的提示或打开 Web UI，如果同时看到 Call profile、Direct 和 MSBC，系统正在用蓝牙通话模式。此时 EQ 和 Air 都会让开，通话照常进行。通话结束后仍觉得声音发闷，可以到系统声音设置里切回立体声。软件不会切换麦克风或蓝牙模式。">The player and headphones can use different rates. If you see Call profile, Direct and MSBC together, the system is using a Bluetooth voice connection. Both effects step aside. If the sound is still muffled after the call, check the stereo profile in system sound settings. Hi-Fi Curve leaves your microphone and Bluetooth profile alone.</p>
+        <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/controls.md#when-bluetooth-sounds-like-a-phone-call" data-zh="看一张实际面板示例 ↗">See a dashboard example ↗</a>
       </details>
       <details><summary data-zh="耳放显示 48 kHz，会损失音质吗？">My DAC shows 48 kHz. Am I losing quality?</summary>
         <p data-zh="先分清应用送来的采样率、处理频率和设备最终使用的频率。High rates 只对支持的有线设备提出请求，系统可以拒绝。Air 2 在 48 kHz 副本上分析，只把估计出的修正信号送回原来的采样率。蓝牙还受传输编码限制。">Separate the application's PCM rate, processing rate and device clock. High rates requests a higher rate on capable wired devices. The system may decline. Air 2 analyzes a 48 kHz copy and converts only its estimated addition back to the live rate. Bluetooth also has its own encoder.</p>
       </details>
       <details><summary data-zh="会不会把所有声音都调小？">Will everything get quieter?</summary>
         <p data-zh="新版 EQ 和 Air 没有统一减几分贝，也没有前瞻限幅器。如果某个采样超出数字上限，最后的保护会把那一帧的左右声道一起缩小。大幅提升 EQ 仍可能失真。用 Flat 对照，觉得刺耳时先减小增益。">The independent switches use no fixed volume trim or lookahead limiter. If a sample exceeds full scale, the final guard scales just that stereo frame. Large EQ boosts can still distort. Compare with Flat and reduce boosts if playback sounds rough.</p>
+        <p data-zh="顶栏出现 !，表示最近几秒有一帧或多帧触发了峰值保护。频繁出现时，先试试降低 EQ 提升量或播放器里的音量。可以在上方的播放路径里选“大幅提升 EQ”看看提示。">A ! on the badge means the guard acted during the last few seconds of audio. If it appears often, try smaller EQ boosts or a lower player level. Choose Strong EQ boost in the playback examples to see the badge change.</p>
+        <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/peak-guard.png" data-zh="看面板里的峰值提示 ↗">See the level warning ↗</a>
       </details>
       <details><summary data-zh="实际延时是多少？需要什么显卡？">How much delay is added? Do I need a GPU?</summary>
-        <p data-zh="EQ 本身不额外缓冲。Air 2 在 48 kHz 增加 5 ms，在 44.1 kHz 约 8.34 ms，在 96 或 192 kHz 约 6.67 ms。数字不含播放器、系统、蓝牙或声卡延时。日常播放使用 CPU，显卡只在离线训练时可选。">EQ adds no buffering. Air 2 adds 5 ms at 48 kHz, about 8.34 ms at 44.1 kHz and about 6.67 ms at 96 or 192 kHz. These exclude player, system, Bluetooth and device delays. CPU playback needs no GPU. GPU training is optional.</p>
-        <p data-zh="两次各 10 分钟的虚拟声卡测试没有记录到 PipeWire 节点错误。实际游戏、蓝牙耳机和 DAC 的总延时仍要在各自设备上测量。">Two ten-minute virtual runs recorded no PipeWire node errors. Total latency in a game, over Bluetooth or through a DAC still needs measurement on your setup.</p>
+        <p data-zh="EQ 本身不额外缓冲。Air 2 在 48 kHz 增加 5 ms，在 44.1 kHz 约 8.34 ms，在 96 或 192 kHz 约 6.67 ms。Film 总处理延时约 90–94 ms，等待时也会保留这段延时。数字不含播放器、系统、蓝牙或声卡延时。日常播放使用 CPU，显卡只在离线训练时可选。">EQ adds no buffering. Air 2 adds 5 ms at 48 kHz, about 8.34 ms at 44.1 kHz and about 6.67 ms at 96 or 192 kHz. Film adds 90–94 ms in total, including when waiting on a supported path. These exclude player, system, Bluetooth and device delays. CPU playback needs no GPU. GPU training is optional.</p>
+        <p data-zh="两次 Air 2 和三次 Film 的虚拟声卡测试共计 70 分钟，受测的 PipeWire 节点没有报告错误。实际游戏、蓝牙耳机和 DAC 的总延时仍要在各自设备上测量。">Two Air 2 and three Film runs on virtual devices recorded no tracked PipeWire node errors in 70 minutes of combined playback. Total latency in a game, over Bluetooth or through a DAC still needs measurement on your setup.</p>
+        <p data-zh="还在 Firefox 里做了 64 次闪光配声音的测试。与直连相比，Film 的四组音画偏差中位数约为 1 到 4 毫秒。这是浏览器对画面时间的估计，声音取自虚拟设备。它看不到真实屏幕和耳机，Film 本身的缓冲仍有约 90 毫秒。">We timed flashes and clicks in 64 Firefox trials. Film shifted the median audio and video alignment by roughly 1–4 ms relative to direct playback across four settings. This used estimated frame times and virtual audio. It tells us little about your screen or headphones. Film itself still buffers about 90 ms.</p>
+        <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/integration.md#picture-and-sound-in-a-browser" data-zh="音画对齐怎样测试 ↗">How we checked sync ↗</a><br>
         <a href="https://github.com/rexllz/hifi-curve/blob/main/docs/integration.md" data-zh="稳定性测试和例外情况 ↗">Reliability checks and exceptions ↗</a>
       </details>
       <details><summary data-zh="哪些程序会绕过？断开耳机后怎么办？">What can bypass the filter or interrupt playback?</summary>
         <p data-zh="原生 PipeWire、PulseAudio 兼容层和经 PipeWire 的 ALSA 通常可以使用。独占硬件、手动接线、编码直通和部分虚拟设备可能绕过。耳机被拔掉时浏览器可能暂停。确认新的默认设备，再点播放。">Native PipeWire, PulseAudio compatibility and routed ALSA generally work. Exclusive hardware, manual links, encoded passthrough and some virtual devices may bypass processing. Removing headphones can pause a browser. Check the new default output before pressing Play.</p>
-        <p data-zh="立体声连接持续缺一侧时，程序会撤下出问题的滤镜，把路由交还系统。确认双声道设备可用后，如果面板出现 Retry session，点它重试。强制结束进程仍可能触发 WirePlumber 警告。">A persistent broken stereo link withdraws the affected filter so the system can relink playback. After confirming your stereo output, use Retry session if offered. Forcibly killing a process can still trigger a WirePlumber warning.</p>
+        <p data-zh="立体声连接持续缺一侧、左右接反，或同一声音重复走直连和滤镜时，程序会撤下出问题的滤镜，把路由交还系统。确认双声道设备可用后，如果面板出现 Retry session，点它重试。强制结束进程仍可能触发 WirePlumber 警告。">The controller withdraws a filter if a broken, crossed or duplicate stereo path persists. This lets the system relink playback. After confirming your stereo output, use Retry session if offered. Forcibly killing a process can still trigger a WirePlumber warning.</p>
       </details>
       <details><summary data-zh="会上传我听的歌，或打开麦克风吗？">Will it upload music or open my microphone?</summary>
         <p data-zh="桌面效果在本机计算，没有分析上报，不打开麦克风。这里的示例已嵌入页面。完整试听室用浏览器本地解码你选择的文件。访问 GitHub 页面需要普通网页请求，也可以保存完整 HTML 离线使用。">The desktop effects run locally, with no microphone access or analytics. This demo is embedded. The listening room decodes your chosen file in the browser. Visiting GitHub Pages makes a normal page request. Saved HTML copies work offline.</p>

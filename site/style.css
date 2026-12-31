@@ -123,6 +123,7 @@ progress::-webkit-progress-value{background:var(--current)}
 .barbrand{margin-right:auto;display:inline-flex;align-items:center;font-weight:650}
 .bartext{color:var(--sub);font-size:.8rem}
 .barline strong{color:var(--mint);font-size:.98rem}
+.barline strong.warning{color:var(--amber)}
 .switches{gap:1.35rem;flex-wrap:wrap;margin:1.55rem 0}
 .switches label{cursor:pointer;gap:.56rem;position:relative;line-height:1.35;font-weight:630}
 .switches input{width:1px;height:1px;position:absolute;opacity:0;left:0;top:50%}
@@ -148,6 +149,12 @@ progress::-webkit-progress-value{background:var(--current)}
 .pills{display:flex;gap:.47rem;flex-wrap:wrap;margin-bottom:1.45rem}
 .pills button{font-size:.9rem;color:var(--muted);border-radius:3rem}
 .eqIntro p{margin-top:.55rem;font-size:.96rem;min-height:3.4em}
+.toneDemo{--current:var(--mint);padding-top:1rem;border-top:1px solid var(--line);margin-top:1rem}
+.toneDemo .transport{grid-template-columns:1fr 1fr;margin-top:.75rem}
+.toneDemo .level{gap:.5rem;flex-wrap:wrap}
+.toneDemo .over{font-size:.79rem}
+#toneDry{--color:var(--amber)}
+#toneWet{--color:var(--mint)}
 .levels{display:flex;justify-content:space-around;align-items:center;gap:.2rem;margin-bottom:1rem}
 .band{display:flex;flex:1;flex-direction:column;text-align:center;gap:.4rem;font: .83rem var(--mono);color:var(--muted)}
 .band b{color:var(--mint);font-weight:650}

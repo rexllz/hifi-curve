@@ -33,12 +33,17 @@ pub fn check(raw: &[u8], web: bool, rate: usize) -> Result<(), String> {
         if !(a > 0.006 && a < 0.05 && b < a * 0.05) {
             result = Err(format!("missing or misplaced {hz} Hz tone"));
         } else if rate == 192000 {
-            // First mirror pair of a 48 kHz source, relative to its own tone.
-            let mirror = amplitude(48000. - hz, ch).max(amplitude(48000. + hz, ch));
-            let dbc = 20. * (mirror / a).max(1e-10).log10();
-            println!("    larger of 48 kHz +/- tone images {dbc:.2} dBc");
-            if dbc > -60. {
-                result = Err(format!("excess image energy for {hz} Hz tone"));
+            // Cover both native input clocks, including a 44.1 kHz player
+            // next to a 48 kHz browser on a single high-rate return.
+            for input in [44100., 48000.] {
+                let mirror = amplitude(input - hz, ch).max(amplitude(input + hz, ch));
+                let dbc = 20. * (mirror / a).max(1e-10).log10();
+                println!("    larger of {input} Hz +/- tone images {dbc:.2} dBc");
+                if dbc > -60. {
+                    result = Err(format!(
+                        "excess image energy for {hz} Hz tone at {input} Hz"
+                    ));
+                }
             }
         }
     }

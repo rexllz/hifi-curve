@@ -303,3 +303,57 @@ fn multirate_skips_unknown_clocks_and_legacy_air() {
         assert_eq!(Profile::Air.plan(hz, true), Profile::Air.plan(hz, false));
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn interrupted_eq_changes_follow_the_interpolation_of_warm_filters_exactly() {
+    let from = [-4., 2.5, 0.75, 1., -2.];
+    let to = [3.25, -0.25, -2.75, 4., 1.5];
+    let mut bypass = Engine::new(48000, Profile::Bypass);
+    assert!(!bypass.retune(from));
+    for rate in [44100, 48000, 88200, 96000, 176400, 192000] {
+        let eq = |curve| Engine::new(rate, Profile::Eq).with_eq(curve);
+        let (mut a, mut b, mut test) = (eq(from), eq(to), eq(from));
+        let period = rate / 50;
+        let mut weight = 0.;
+        let mut state = 37;
+        for i in 0..6 * period {
+            let t = f64::from(i) / f64::from(period);
+            if i == period || i == 3 * period {
+                assert!(test.retune(to));
+            }
+            if i == period * 3 / 2 {
+                assert!(test.retune(from));
+            }
+            if i == period * 2 || i == period * 3 + 1 {
+                assert!(!test.retune([f64::NAN; 5]));
+                assert!(!test.retune([4.01; 5]));
+            }
+            if (1.0..1.5).contains(&t) || (3.0..4.0).contains(&t) {
+                weight += 1. / f64::from(period);
+            }
+            if (1.5..2.5).contains(&t) {
+                weight -= 0.5 / f64::from(period);
+            }
+            let input = [noise(&mut state) * 0.1, noise(&mut state) * 0.1];
+            let (x, y, z) = (a.process(input), b.process(input), test.process(input));
+            for ch in 0..2 {
+                let expected = f64::from(x[ch]) * (1. - weight) + f64::from(y[ch]) * weight;
+                assert!(
+                    (f64::from(z[ch]) - expected).abs() < 4e-8,
+                    "sample {i} at {rate}"
+                );
+            }
+            if t >= 4. {
+                assert_eq!(z, y);
+            }
+        }
+        assert!(test.retune(from));
+        test.reset();
+        a.reset();
+        for _ in 0..period {
+            let input = [noise(&mut state) * 0.2, noise(&mut state) * 0.2];
+            assert_eq!(test.process(input), a.process(input));
+        }
+    }
+}

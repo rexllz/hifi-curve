@@ -1,9 +1,12 @@
 //! End-to-end test on a new, hardware-free server. No desktop configuration.
+mod avsync;
 mod client;
 mod compat;
 mod controls;
 mod game;
 mod media;
+mod pcm;
+mod retune;
 mod server;
 mod soak;
 mod tones;
@@ -267,11 +270,11 @@ fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
                     || (n["effective_profile"] == mode
                         && n["air_model_rate_hz"] == 48000
                         && n["filter_rate_hz"] == 192000
-                        && n["reported_delay_frames"] == 1280))
+                        && n["reported_delay_frames"] == if rig.film { 17664 } else { 1280 }))
                 && n["active_filter_channels"] == 2
                 && n["streams_into_filter"] == clients
                 && n["direct_streams"] == 0
-                && (!rig.adaptive
+                && (!multirate
                     || (n["air_status"]["tracked_streams"] == clients
                         && n["air_status"]["mixed"] == web
                         && n["air_status"]["device_hz"] == 192000
@@ -287,7 +290,7 @@ fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
         "fixture.stereo",
         100,
         "FL FR",
-        "device.api=bluez5 api.bluez5.profile=a2dp-sink",
+        "device.api=bluez5 api.bluez5.profile=a2dp-sink api.bluez5.codec=sbc_xq",
     )?;
     rig.add_output(
         "fixture.call",
@@ -299,7 +302,10 @@ fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
         let nodes = rig.status()?;
         Ok(nodes.len() == 3
             && nodes.iter().any(|n| {
-                n["wireless"] == true && n["profile"] == mode && n["best_high_rate_hz"].is_null()
+                n["wireless"] == true
+                    && n["profile"] == mode
+                    && n["best_high_rate_hz"].is_null()
+                    && n["bluetooth_codec"] == "SBC_XQ"
             })
             && nodes
                 .iter()
@@ -328,7 +334,7 @@ fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
         "unexpected wireless rate request",
     )?;
     println!("PASS  simulated Bluetooth stereo without rate request and skipped call profile");
-    if rig.adaptive {
+    if multirate {
         let id = rig
             .status()?
             .iter()
@@ -384,7 +390,7 @@ fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
                     && n["air_status"]["state"] == "quiet"
             }))
         })?;
-        println!("PASS  live adaptive route, stream-count and 22.05 kHz source updates");
+        println!("PASS  live route, stream-count and 22.05 kHz source updates");
     }
     engine.stop()?;
     Ok(())
@@ -451,6 +457,9 @@ fn demo(rig: &Rig) -> Result<()> {
                         && report["source_hz"] == 48000
                         && report["device_hz"] == 48000
                         && report["activity_percent"].as_u64().is_some_and(|p| p > 1)
+                        && report["addition_db"]
+                            .as_f64()
+                            .is_some_and(|db| (-120.0..0.0).contains(&db))
                         && report["edge_hz"]
                             .as_u64()
                             .is_some_and(|hz| (9000..=12000).contains(&hz))
@@ -527,6 +536,9 @@ fn demo(rig: &Rig) -> Result<()> {
 
 fn main() -> Result<()> {
     let opts: Vec<String> = env::args().skip(1).collect();
+    if let Some(result) = retune::test_manager(&opts) {
+        return result;
+    }
     if let [side, rate, q] = opts.as_slice()
         && matches!(side.as_str(), "play" | "capture")
     {
@@ -541,14 +553,33 @@ fn main() -> Result<()> {
     if has("--policy-restart") {
         return controls::policy_restart(&mut Rig::new()?);
     }
+    if has("--retune") {
+        return retune::run(&Rig::new()?, has("--eq-only"), has("--high-rate"));
+    }
+    if has("--pcm-inputs") {
+        return pcm::run(&Rig::new()?, has("--high-rate"));
+    }
+    if has("--headroom") {
+        return controls::headroom(&Rig::new()?, has("--eq-only"));
+    }
     if has("--controls") {
         return controls::run(&Rig::new()?);
+    }
+    if let Some(i) = opts.iter().position(|s| s == "--av-sync") {
+        return avsync::run(
+            opts.get(i + 1).ok_or("specify aac or opus")?,
+            has("--high-rate"),
+            has("--delayed-pulses"),
+        );
     }
     if has("--media") {
         return media::run();
     }
     if has("--autoeq") {
         return autoeq(&Rig::new()?);
+    }
+    if has("--tails") {
+        return transfer::tails(&Rig::new()?);
     }
     if has("--demo") {
         return demo(&Rig::new()?);
@@ -560,10 +591,24 @@ fn main() -> Result<()> {
         let wine = opts
             .get(i + 1)
             .ok_or("provide an absolute Wine loader path")?;
-        return compat::run(&Rig::new()?, has("--browser"), Some(wine));
+        return compat::run(
+            &Rig::new()?,
+            has("--browser"),
+            compat::Client::Wine(wine),
+            has("--high-rate"),
+        );
     }
-    if has("--alsa") {
-        return compat::run(&Rig::new()?, has("--browser"), None);
+    if has("--alsa") || has("--alsa32") {
+        return compat::run(
+            &Rig::new()?,
+            has("--browser"),
+            if has("--alsa32") {
+                compat::Client::I686
+            } else {
+                compat::Client::Native
+            },
+            has("--high-rate"),
+        );
     }
     if let Some(i) = opts.iter().position(|s| s == "--live-soak") {
         let seconds: u32 = opts.get(i + 1).ok_or("provide soak duration")?.parse()?;
@@ -574,7 +619,7 @@ fn main() -> Result<()> {
         let mode = opts.get(i + 2).ok_or("provide soak profile")?;
         return soak::run(&Rig::new()?, seconds, mode, has("--browser"));
     }
-    let multi = has("--multirate") || has("--adaptive");
+    let multi = has("--multirate") || has("--adaptive") || has("--film");
     if multi && !hifi_curve::Profile::AirOnly.available() {
         return Err(
             "Build the controller, library and session example with --features neural".into(),

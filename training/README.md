@@ -2,7 +2,19 @@
 
 This separate Rust workspace is for offline experiments. Playback embeds the selected weights at build time and needs no training tools or GPU. See the [model card](../model/adaptive/README.md) and [held-out results](../docs/adaptive.md#held-out-recordings).
 
-The [longer context study](studies/README.md), [two-stage experiment](studies/calibration.md) and [centered context experiment](studies/context.md) have reproducible patches, candidate weights and different evaluation panels. Keep their workspaces separate. The centered context study applies two patches in order.
+The [longer context study](studies/README.md), [two-stage experiment](studies/calibration.md) and [centered context experiment](studies/context.md) have reproducible patches, candidate weights and different evaluation panels. Keep their workspaces separate. To retrain Film, apply the two centered study patches in order on the pinned commit. To evaluate the shipping stream use the regular checkout and pass `film` as the model to `evaluate`. See the [comparison with the frozen experiment](studies/context.md).
+
+The [detailed spectrum study](studies/detailed.md) tested 24 further fits of the second model. Better development control scores failed to transfer consistently to other panels, so these weights are for research only.
+
+The [five-fold experiment](studies/crossfit.md) tested new first-stage corrections and low-pass training inputs. It reduced errors in the low-pass stress test but changed an original too much. [Stronger penalties on unwanted edits](studies/protected.md) also missed that control. The [two-prediction study](studies/blend.md) helped on six artificial filters but regressed on ordinary treble-rich clips. Use `summarize MANIFEST audit --paired-cuts OLD.csv NEW.csv` for these extended reports. The standard command rejects extra or missing conditions.
+
+A [check with twelve more fits](studies/reduce.md#outcome) tested whether a network that only reduces a proposed edit could help on all three panels. It missed the broader-band requirement. A [12-fit study of player-declared PCM](studies/pcm.md#outcome) improved some of the quietest inputs but failed the maximum loss check. The 14 sets of epoch logs in [the results directory](../docs/results/adaptive) record 273 fits and 4,368 epochs, including retries of an earlier configuration and intermediate fits for cross-validation. Only two of these fitted models are in the Air 2 and Film playback paths.
+
+The [continuous movie check](studies/soundtracks.md) evaluates two short films and a trailer with both fixed renderers. It does not train on them.
+
+The [ODAQ study](studies/odaq.md) asks how well the frequency metrics follow existing listening scores on other audio. The desktop outputs have no human ratings. Recompute the statistics from the [paired table](../docs/results/adaptive/odaq.csv) without downloading any recordings.
+
+The [full-band experiment](studies/fullband.md) tests a different task on audio that still has treble after compression. The [projection comparison](studies/distribution.md), [transient study](studies/transient.md), [independent detector](studies/detector.md) and [36 smaller models](studies/compact.md) test refinements. The offline checkpoints are separate from the three desktop choices.
 
 ## Inspect the results without downloading audio
 
@@ -26,7 +38,7 @@ The summary checks complete recording/condition keys and compares identical dry 
 
 ## Prepare a private work directory
 
-Continue in `training/`. Allow about 45 GiB of local storage and at least 4 GiB of free RAM for the fitter. Prefer a local disk over a memory-backed temporary filesystem. The source manifest is fixed. Review [recording provenance](../model/adaptive/README.md#recording-provenance) before downloading. The download step uses curl over HTTPS with a size bound and SHA-256 checks. FFmpeg needs AAC, libmp3lame, libopus and libvorbis. The reference build used FFmpeg n9.1.
+Continue in `training/`. Allow about 45 GiB of local storage and at least 4 GiB of free RAM for the fitter. Prefer a local disk over a memory-backed temporary filesystem. The source manifest is fixed. Review [recording provenance](../model/adaptive/README.md#recording-provenance) before downloading. The download step uses curl over HTTPS with a size bound and SHA-256 checks. Install `ffprobe` alongside FFmpeg. FFmpeg needs AAC, libmp3lame, libopus and libvorbis. The reference build used FFmpeg n9.1.
 
 ```sh
 cargo build --release --locked --bins --features gpu
@@ -40,7 +52,9 @@ If you override `CARGO_TARGET_DIR`, adjust the two paths under `target` accordin
 
 Only `prepare --download` fetches recordings. An existing `$work/raw/ID` is always checked before use. To reuse checked recordings, rerun `prepare` without the download flag. It caches decoded pairs under `pairs/` and marks them complete only after all variants have been generated. The cache key includes the source, encoder build and preparation recipe. The feature cache also distinguishes the split and extractor. Use a new work directory for a changed signal pipeline or an independent reproduction. Keep raw files, features and transient optimizer state out of version control.
 
-Every condition is decoded to the same two-channel 48 kHz float format before analysis.
+Every condition is decoded to the same two-channel 48 kHz float format before analysis. The preparation tool probes the first audio stream even on a cache hit. Accepted sources are mono or stereo linear PCM (16–64 bit signed integer or 32/64 bit float) or FLAC, at 44.1 kHz or above. A lossless container can hold previously compressed content. File and codec checks only verify the current representation. Training and model selection need four seconds. The external `audit` partition permits two seconds for short effects. A truncated variant outside the final packet tolerance of 4,096 frames invalidates its recording's cached set. The updated recipe rebuilds previous caches once.
+
+For a confidence interval and both frequency bands on each individual condition, use `summarize MANIFEST SPLIT --cases SCORES.csv`. The standard summary shows the aggregate intervals.
 
 | Condition | Preparation |
 | --- | --- |
@@ -137,6 +151,10 @@ done
 ```
 
 Use [the study build](studies/README.md#reproduce-the-65-ms-candidate) for the 65 ms supplementary run. The original adaptive renderer used the evaluator at `db4d2d0` with the current independent manifest. The [new report](../docs/adaptive.md#final-87-recording-check) includes both unsuccessful and successful trials.
+
+## Isolated instruments
+
+The [instrument panel](../model/adaptive/README.md#separate-instrument-check) stresses clean tones and transients. Use the ordinary preparation and evaluation commands with `../model/adaptive/instruments.txt` and the `audit` split. These files come from the pinned university sample paths. The fitter only loads train and development rows. Each instrument is evaluated in the same 16 conditions as a song.
 
 ## Engineering checks
 

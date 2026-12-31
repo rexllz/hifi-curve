@@ -1,5 +1,5 @@
 //! Optional ALSA or Windows XAudio2 game clients in the hardware-free test.
-use crate::{Result, Rig, Task, check_mix, ensure, wait_for};
+use crate::{Result, Rig, Task, check_mix_at, ensure, wait_for};
 use std::{f32::consts::TAU, fs, path::Path, process::Command};
 
 fn alsa(rig: &Rig) -> Result<Task> {
@@ -18,6 +18,16 @@ fn alsa(rig: &Rig) -> Result<Task> {
                 "-q", "-D", "default", "-t", "raw", "-f", "FLOAT_LE", "-c", "2", "-r", "48000",
                 "alsa.pcm",
             ])
+            .spawn()?,
+    ))
+}
+
+fn alsa32(rig: &Rig) -> Result<Task> {
+    let player = rig.bin.with_file_name("alsa32");
+    ensure(player.is_file(), "build tests/linux/alsa32.rs first")?;
+    Ok(Task(
+        rig.cmd(player)
+            .env("ALSA_CONFIG_PATH", rig.home.path().join("alsa.conf"))
             .spawn()?,
     ))
 }
@@ -48,15 +58,31 @@ fn windows(rig: &Rig, wine: &str) -> Result<Task> {
     Ok(Task(wine_cmd(rig, path).arg("xaudio.exe").spawn()?))
 }
 
-pub fn run(rig: &Rig, web: bool, wine: Option<&str>) -> Result<()> {
+pub enum Client<'a> {
+    Native,
+    I686,
+    Wine(&'a str),
+}
+
+pub fn run(rig: &Rig, web: bool, api: Client, high: bool) -> Result<()> {
+    let i686 = matches!(api, Client::I686);
+    let mut rate = 0;
+    ensure(
+        !high || rig.adaptive,
+        "select --adaptive or --film with --high-rate",
+    )?;
+    if high {
+        rig.metadata("clock.force-rate", 192000)?;
+    }
     fs::write(
         rig.home.path().join("alsa.conf"),
         "pcm.!default { type pipewire server \"pipewire-0\" }\n",
     )?;
     let _firefox = if web { Some(rig.web()?) } else { None };
-    let mut game = match wine {
-        Some(path) => windows(rig, path)?,
-        None => alsa(rig)?,
+    let mut game = match api {
+        Client::Wine(path) => windows(rig, path)?,
+        Client::I686 => alsa32(rig)?,
+        Client::Native => alsa(rig)?,
     };
     let count = if web { 2 } else { 1 };
     let direct = || -> Result<bool> {
@@ -64,26 +90,56 @@ pub fn run(rig: &Rig, web: bool, wine: Option<&str>) -> Result<()> {
             n["profile"].is_null() && n["direct_streams"] == count && n["running"] == true
         }))
     };
-    wait_for("direct playback before inserting game profile", || {
+    wait_for("direct playback before inserting filter", || {
         if let Some(exit) = game.0.try_wait()? {
             return Err(format!("test player exited early: {exit}").into());
         }
         direct()
     })?;
-    let mut engine = rig.run("game", false)?;
-    wait_for("all test streams through game profile", || {
+    let profile = if rig.adaptive { "eq-air" } else { "game" };
+    let mut engine = rig.run(profile, high)?;
+    // A lone 44.1 kHz stream can drive the graph at its own rate.
+    // Attach a monitor at the rate actually chosen for that run.
+    wait_for("all test streams through the filter", || {
         Ok(rig.status()?.iter().any(|n| {
-            n["profile"] == "game"
+            rate = n["rate_hz"].as_u64().unwrap_or(0);
+            n["profile"] == profile
+                && n["filter_linked"] == true
+                && (if high {
+                    rate == 192000
+                } else {
+                    matches!(rate, 44100 | 48000)
+                })
+                && (!i686
+                    || n["stream_pcm"].as_array().is_some_and(|items| {
+                        items.iter().any(|p| {
+                            p["channels"] == 2
+                                && p["rate_hz"] == 44100
+                                && p["sample_format"] == "S16LE"
+                                && p["filtered"] == true
+                        })
+                    }))
+                && (!rig.adaptive
+                    || (n["adaptive"] == true
+                        && n["film"] == rig.film
+                        && n["reported_delay_frames"] == n["algorithmic_delay_frames"]
+                        && n["air_status"]["tracked_streams"] == count
+                        && n["air_status"]["mixed"] == web
+                        && (if web {
+                            n["air_hold"] == "mixed"
+                        } else {
+                            n["air_hold"].is_null()
+                        })))
                 && n["active_filter_channels"] == 2
                 && n["streams_into_filter"] == count
                 && n["direct_streams"] == 0
         }))
     })?;
-    check_mix(rig, web)?;
+    check_mix_at(rig, web, rate as usize)?;
     engine.stop()?;
-    wait_for("direct playback after removing game profile", direct)?;
+    wait_for("direct playback after removing filter", direct)?;
     ensure(rig.default()? == "fixture.main", "default changed")?;
-    if let Some(wine) = wine {
+    if let Client::Wine(wine) = api {
         fs::write(rig.home.path().join("stop.xaudio"), [])?;
         wait_for("Windows client exit", || Ok(game.0.try_wait()?.is_some()))?;
         ensure(game.0.wait()?.success(), "XAudio2 test returned an error")?;
@@ -97,11 +153,22 @@ pub fn run(rig: &Rig, web: bool, wine: Option<&str>) -> Result<()> {
             )?;
         }
     }
-    let api = if wine.is_some() {
+    if i686 {
+        fs::write(rig.home.path().join("stop.alsa32"), [])?;
+        wait_for("32-bit ALSA client exit", || {
+            Ok(game.0.try_wait()?.is_some())
+        })?;
+        ensure(game.0.wait()?.success(), "32-bit ALSA client failed")?;
+    }
+    let api = if matches!(api, Client::Wine(_)) {
         "XAudio2 2.8"
+    } else if i686 {
+        "32-bit ALSA PipeWire PCM"
     } else {
         "ALSA PipeWire PCM"
     };
-    println!("PASS  {api}, {count} active client(s), stereo game profile and direct restoration");
+    println!(
+        "PASS  {api}, {count} active client(s), stereo {profile} at {rate} Hz and direct restoration"
+    );
     Ok(())
 }

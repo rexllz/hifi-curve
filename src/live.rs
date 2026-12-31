@@ -10,6 +10,7 @@ pub enum Guard {
     Incomplete,
     Concurrent,
     Speech,
+    Indirect,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -29,6 +30,9 @@ impl Route {
         }
         if self.streams > 1 || self.guard == Guard::Concurrent {
             return Some(State::Mixed);
+        }
+        if self.guard == Guard::Indirect {
+            return Some(State::Indirect);
         }
         if self.guard != Guard::Open
             || self.streams != 1
@@ -74,6 +78,7 @@ impl Route {
                 0 => Guard::Open,
                 2 => Guard::Concurrent,
                 3 => Guard::Speech,
+                4 => Guard::Indirect,
                 _ => Guard::Incomplete,
             },
         }
@@ -92,6 +97,7 @@ pub enum State {
     NoRoute,
     Mixed,
     Speech,
+    Indirect,
 }
 
 impl State {
@@ -105,6 +111,7 @@ impl State {
             Self::NoRoute => "route-unknown",
             Self::Mixed => "mixed",
             Self::Speech => "communication",
+            Self::Indirect => "indirect",
         }
     }
 }
@@ -135,6 +142,7 @@ impl Report {
             5 => State::NoRoute,
             6 => State::Mixed,
             7 => State::Speech,
+            8 => State::Indirect,
             _ => return None,
         };
         let edge = ((value >> 4) & 255) * 100;
@@ -186,5 +194,17 @@ mod tests {
         };
         assert_eq!(Report::decode(report.encode()), Some(report));
         assert_eq!(Report::decode(u32::MAX), None);
+        let relay = Route {
+            guard: Guard::Indirect,
+            streams: 1,
+            ..Route::default()
+        };
+        assert_eq!(Route::decode(relay.encode()), relay);
+        let held = Report {
+            state: relay.hold().unwrap(),
+            ..Report::default()
+        };
+        assert_eq!(Report::decode(held.encode()), Some(held));
+        assert_eq!(held.state.name(), "indirect");
     }
 }

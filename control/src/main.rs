@@ -1,11 +1,17 @@
 //! Session controls for the installed Hi-Fi Curve. Never change login policy.
+#[path = "../../src/bluetooth.rs"]
+mod bluetooth;
 mod demo;
 #[path = "../../src/eq.rs"]
 mod eq;
+#[path = "../../src/live_eq.rs"]
+pub mod live_eq;
 mod playback;
 mod presets;
+#[path = "../../src/runtime.rs"]
+mod runtime;
 mod web;
-use playback::effects;
+use playback::{Renderer, effects};
 use serde_json::{Value, json};
 use std::{env, fs::File, path::PathBuf, process::Command, thread::sleep, time::Duration};
 
@@ -58,7 +64,30 @@ fn stopping_target(unit: &str) -> bool {
         .is_ok_and(|s| matches!(s.as_str(), "activating" | "reloading" | "refreshing"))
 }
 
-fn session_args() -> (Option<String>, bool, Option<String>, bool) {
+impl Renderer {
+    fn from_flags<'a>(args: impl Iterator<Item = &'a str>) -> Self {
+        let mut result = Self::Classic;
+        for arg in args {
+            match arg {
+                "--film" => return Self::Film,
+                "auto" | "--adaptive" => result = Self::Adaptive,
+                _ => (),
+            }
+        }
+        result
+    }
+}
+
+#[derive(Default)]
+struct SessionArgs {
+    profile: Option<String>,
+    high: bool,
+    curve: Option<String>,
+    renderer: Renderer,
+    live: Option<live_eq::Session>,
+    unreadable: bool,
+}
+fn session_args() -> SessionArgs {
     // The transient unit carries the actual arguments. The installed unit
     // expands its options from an environment file, so read only its argv.
     for unit in [PREVIEW, SERVICE] {
@@ -69,7 +98,7 @@ fn session_args() -> (Option<String>, bool, Option<String>, bool) {
             && pid != 0
             && let Ok(args) = std::fs::read(format!("/proc/{pid}/cmdline"))
         {
-            let mut args = args
+            let args = args
                 .split(|b| *b == 0)
                 .filter_map(|s| std::str::from_utf8(s).ok());
             let profile = args.clone().find(|s| {
@@ -85,24 +114,47 @@ fn session_args() -> (Option<String>, bool, Option<String>, bool) {
                         | "auto"
                 )
             });
-            let curve = args
+            let mut curve = args
                 .clone()
                 .find_map(|arg| arg.strip_prefix(eq::ARG))
                 .map(str::to_owned);
             let auto = profile == Some("auto");
-            return (
-                if auto {
+            let live = (unit == PREVIEW
+                && args.clone().nth(1) == Some("run")
+                && matches!(profile, Some("eq" | "eq-air"))
+                && binary().is_ok_and(|p| p.to_str() == args.clone().next()))
+            .then(|| {
+                args.clone().find_map(|s| {
+                    s.strip_prefix(live_eq::ARG)
+                        .and_then(live_eq::Session::parse)
+                })
+            })
+            .flatten();
+            let mut unreadable = false;
+            if let Some(id) = live {
+                match runtime::runtime().and_then(|dir| id.read(&dir)) {
+                    Ok(selection) => curve = selection.text(),
+                    Err(_) => {
+                        unreadable = true;
+                        curve = saved_curve();
+                    }
+                }
+            }
+            return SessionArgs {
+                profile: if auto {
                     Some("eq-air".to_owned())
                 } else {
                     profile.map(str::to_owned)
                 },
-                auto || args.clone().any(|a| a == "--high-rate"),
+                high: auto || args.clone().any(|a| a == "--high-rate"),
                 curve,
-                auto || args.any(|a| a == "--adaptive"),
-            );
+                renderer: Renderer::from_flags(args),
+                live,
+                unreadable,
+            };
         }
     }
-    (None, false, None, false)
+    SessionArgs::default()
 }
 
 fn route() -> Result<Value> {
@@ -119,15 +171,16 @@ struct Output {
     id: u32,
     serial: u64,
 }
+fn property<'a>(text: &'a str, field: &str) -> Option<&'a str> {
+    text.lines().find_map(|line| {
+        let (key, value) = line.split_once(" = ")?;
+        (key.trim().trim_start_matches('*').trim() == field).then(|| value.trim().trim_matches('"'))
+    })
+}
 impl Output {
     fn parse(text: &str) -> Option<Self> {
         let id = text.strip_prefix("id ")?.split(',').next()?.parse().ok()?;
-        let serial = text.lines().find_map(|s| {
-            let (key, value) = s.split_once(" = ")?;
-            (key.trim().trim_start_matches('*').trim() == "object.serial")
-                .then(|| value.trim().trim_matches('"').parse().ok())
-                .flatten()
-        })?;
+        let serial = property(text, "object.serial")?.parse().ok()?;
         Some(Self { id, serial })
     }
     fn reference(&self) -> String {
@@ -158,23 +211,53 @@ fn snapshot(bar: bool) -> Result<Value> {
     snapshot_from(&graph, &inspect, bar)
 }
 
+// Show each secondary device separately, even when the default is idle.
+fn other_output(o: &Value) -> Option<Value> {
+    let view = playback::describe(o);
+    if view["live"] != true {
+        return None;
+    }
+    let title = format!("Output {}", o["id"]);
+    let detail = view["detail"].as_str().unwrap_or("Checking");
+    let mut summary = match playback::pcm_line(o, true) {
+        Some(info) => format!("{detail} · {info}"),
+        None => detail.to_owned(),
+    };
+    if let Some(transport) = view["transport"].as_str() {
+        summary.push_str(" · ");
+        summary.push_str(transport);
+    }
+    if let Some(level) = view["addition"].as_str() {
+        summary.push_str(" · ");
+        summary.push_str(level);
+    }
+    if let Some(note) = view["latency_note"].as_str() {
+        summary.push_str(" · ");
+        summary.push_str(note);
+    }
+    if view["peak_warning"].is_string() {
+        summary.insert_str(0, "Peak guard · ");
+    }
+    let line = format!("{title} · {summary}");
+    Some(json!({"id":o["id"],"title":title,"line":line,"summary":summary,"playback":view}))
+}
+
 fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
     let outputs = graph["outputs"].as_array().ok_or("Missing outputs")?;
     let output = Output::parse(inspect);
     let id = output
         .filter(|current| outputs.iter().any(|o| current.matches(o)))
         .map(|current| u64::from(current.id));
-    let name = inspect
-        .lines()
-        .find_map(|s| s.split_once("node.description = "))
-        .map(|(_, s)| s.trim_matches('"'))
-        .unwrap_or("Default output");
-    let codec = inspect
-        .lines()
-        .find_map(|s| s.split_once("api.bluez5.codec = "))
-        .map(|(_, s)| s.trim_matches('"').to_ascii_uppercase());
-    let (configured, mut high, mut curve, mut configured_adaptive) = if bar {
-        (None, false, None, false)
+    let name = property(inspect, "node.description").unwrap_or("Default output");
+    let SessionArgs {
+        profile: configured,
+        mut high,
+        mut curve,
+        renderer: mut configured_renderer,
+        unreadable,
+        ..
+    } = if bar {
+        SessionArgs::default()
     } else {
         session_args()
     };
@@ -190,20 +273,30 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
         selected = source["profile"].as_str();
         high = source["high_preference"] == true;
         curve = source["manual_eq"].as_str().map(str::to_owned);
-        configured_adaptive = source["adaptive"] == true;
+        configured_renderer = Renderer::from_status(source);
     }
-    let (sink, profile, adaptive) = playback::selected(outputs, id, selected, configured_adaptive);
-    let current = playback::describe(sink);
+    let (sink, profile, renderer) = playback::selected(outputs, id, selected, configured_renderer);
+    let adaptive = renderer.adaptive();
+    // Older engines only exposed this field through wpctl. Keep those
+    // working, and never mix properties from two serials after a replug.
+    let codec = match sink.get("bluetooth_codec") {
+        Some(value) => value.as_str().and_then(bluetooth::codec),
+        None if id.is_some() => property(inspect, "api.bluez5.codec").and_then(bluetooth::codec),
+        _ => None,
+    };
+    let mut current = playback::describe(sink);
+    if sink.get("bluetooth_codec").is_none()
+        && let Some(c) = &codec
+    {
+        current["transport"] = json!(format!("Bluetooth · {c}"));
+    }
     let others: Vec<_> = outputs
         .iter()
         .filter(|o| o["id"].as_u64() != id && o["running"] == true)
-        .filter_map(|o| {
-            let view = playback::describe(o);
-            (view["live"] == true).then(|| json!({"id":o["id"],"playback":view}))
-        })
+        .filter_map(other_output)
         .collect();
     if bar {
-        return Ok(playback::bar(&current, others.len()));
+        return Ok(playback::bar(&current, &others));
     }
     let volume = output
         .and_then(|n| run("wpctl", &["get-volume", &n.id.to_string()]).ok())
@@ -216,14 +309,20 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
     let legacy = matches!(profile, "reference" | "game" | "balanced" | "air");
     let (eq_on, air_on) = effects(profile);
     let saved = if eq_on { curve.clone() } else { saved_curve() };
-    let (preset, eq_detail) = presets::describe(sink["autoeq"].as_str(), saved.as_deref());
+    let unreadable = unreadable || sink["eq_readable"] == false;
+    let (preset, eq_detail) = if unreadable {
+        ("Unknown", playback::EQ_UNAVAILABLE.to_owned())
+    } else {
+        presets::describe(sink["autoeq"].as_str(), saved.as_deref())
+    };
     Ok(
         json!({"codec":codec,"output_ref":output.map(|n|n.reference()),
         "eq_model":{"centers_hz":eq::CENTERS,"q":eq::Q,"default_db":eq::BASE_DB},
         "eq_detail":eq_detail,"foreground":foreground,
-        "can_retry":configured.is_some() && sink["eligible"]==true && sink["profile"].is_null(),
+        "can_retry":configured.is_some() && (unreadable || (sink["eligible"]==true && sink["profile"].is_null())),
+        "eq_readable":!unreadable,
         "demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
-        "sink":sink,"profile":profile,"high":high,"adaptive":adaptive,"eq":curve,
+        "sink":sink,"profile":profile,"high":high,"adaptive":adaptive,"film":renderer==Renderer::Film,"eq":curve,
         "preferred_adaptive": if air_on {adaptive} else {prefer_adaptive()},
         "playback":current,"other_outputs":others,"attached":attached.is_some()}),
     )
@@ -320,17 +419,23 @@ fn selection<'a>(
 fn effects_selection<'a>(
     prior: &'a str,
     high: bool,
-    adaptive: bool,
+    renderer: Renderer,
     mode: &'a str,
     curve: bool,
-) -> Result<(&'a str, bool, bool)> {
+) -> Result<(&'a str, bool, Renderer)> {
     match mode {
-        "auto" => Ok(("eq-air", true, true)),
-        "adaptive-on" | "adaptive-off" => {
+        "auto" => Ok(("eq-air", true, Renderer::Adaptive)),
+        "adaptive-on" | "adaptive-off" | "film-on" | "film-off" => {
             if curve || !matches!(prior, "air-only" | "eq-air") {
                 return Err("Enable Air before choosing a renderer.".into());
             }
-            Ok((prior, high, mode == "adaptive-on"))
+            let next = match mode {
+                "film-on" => Renderer::Film,
+                "film-off" if renderer != Renderer::Film => renderer,
+                "adaptive-off" => Renderer::Classic,
+                _ => Renderer::Adaptive,
+            };
+            Ok((prior, high, next))
         }
         _ => {
             let (profile, high) = selection(prior, high, mode, curve)?;
@@ -339,13 +444,51 @@ fn effects_selection<'a>(
             Ok((
                 profile,
                 high,
-                adaptive && keep && matches!(profile, "eq-air" | "air-only"),
+                if keep && matches!(profile, "eq-air" | "air-only") {
+                    renderer
+                } else {
+                    Renderer::Classic
+                },
             ))
         }
     }
 }
 
-fn preview(profile: &str, high: bool, curve: Option<&str>, adaptive: bool) -> Result<()> {
+// The engine attaches one worker per eligible device. A fast second device
+// cannot acknowledge a start or retry while the default is still missing.
+// A call, virtual default or unplugged device can leave only secondary paths.
+fn preview_ready(
+    outputs: &[Value],
+    default: Option<Output>,
+    profile: &str,
+    renderer: Renderer,
+    live: Option<(live_eq::Curve, bool)>,
+) -> bool {
+    let matches = |o: &Value| {
+        o["eligible"] == true
+            && o["profile"] == profile
+            && Renderer::from_status(o) == renderer
+            && live.is_none_or(|(curve, high)| {
+                o["live_eq"] == true
+                    && o["eq_readable"] == true
+                    && o["high_preference"] == high
+                    && live_eq::Curve::parse(o["manual_eq"].as_str()) == Some(curve)
+            })
+    };
+    if let Some(device) = default
+        && let Some(current) = outputs.iter().find(|o| o["id"] == device.id)
+    {
+        if !device.matches(current) {
+            return false;
+        }
+        if current["eligible"] == true {
+            return matches(current);
+        }
+    }
+    !outputs.iter().any(|o| o["eligible"] == true) || outputs.iter().any(matches)
+}
+
+fn preview(profile: &str, high: bool, curve: Option<&str>, renderer: Renderer) -> Result<()> {
     let file = binary()?;
     let unit = format!("--unit={PREVIEW}");
     let mut args = vec![
@@ -362,13 +505,34 @@ fn preview(profile: &str, high: bool, curve: Option<&str>, adaptive: bool) -> Re
     if high {
         args.push("--high-rate");
     }
-    if adaptive {
-        args.push("--adaptive");
+    match renderer {
+        Renderer::Film => args.push("--film"),
+        Renderer::Adaptive => args.push("--adaptive"),
+        Renderer::Classic => (),
     }
     let arg = curve.map(|v| format!("{}{v}", eq::ARG));
     if let Some(s) = &arg {
         args.push(s);
     }
+    // Older engines and unusually fine manual gains retain the original
+    // startup path. The ID is private to this transient service launch.
+    let proposed = live_eq::Curve::parse(curve);
+    let live_arg = if matches!(profile, "eq" | "eq-air")
+        && proposed.is_some()
+        && run(file.to_str().ok_or("Invalid path")?, &["--version"])?.contains(live_eq::CAPABILITY)
+    {
+        Some(format!(
+            "{}{}",
+            live_eq::ARG,
+            live_eq::Session::fresh().name()
+        ))
+    } else {
+        None
+    };
+    if let Some(arg) = &live_arg {
+        args.push(arg);
+    }
+    let expected = live_arg.as_ref().and(proposed).map(|c| (c, high));
     run("systemd-run", &args)?;
     for _ in 0..12 {
         sleep(Duration::from_millis(120));
@@ -376,18 +540,51 @@ fn preview(profile: &str, high: bool, curve: Option<&str>, adaptive: bool) -> Re
             break;
         }
         let state = route()?;
-        if state["outputs"].as_array().is_some_and(|a| {
-            !a.iter().any(|o| o["eligible"] == true)
-                || a.iter().any(|o| {
-                    o["eligible"] == true
-                        && o["profile"] == profile
-                        && (o["adaptive"] == true) == adaptive
-                })
-        }) {
+        let default = run("wpctl", &["inspect", SINK])
+            .ok()
+            .and_then(|s| Output::parse(&s));
+        if state["outputs"]
+            .as_array()
+            .is_some_and(|a| preview_ready(a, default, profile, renderer, expected))
+        {
             return Ok(());
         }
     }
     Err("Filter did not attach. Check hifi-curve status.".into())
+}
+
+// Use only a launch ID from our active transient unit. A name in a
+// PipeWire node or a web request can never select a file for writing.
+fn retune(
+    profile: &str,
+    high: bool,
+    renderer: Renderer,
+    old: Option<&str>,
+    next: Option<&str>,
+) -> Result<bool> {
+    let Some(next) = live_eq::Curve::parse(next) else {
+        return Ok(false);
+    };
+    let current = session_args();
+    let Some(id) = current.live else {
+        return Ok(false);
+    };
+    if current.unreadable
+        || current.profile.as_deref() != Some(profile)
+        || current.high != high
+        || current.renderer != renderer
+        || current.curve.as_deref() != old
+    {
+        return Err("Playback changed. Check the current session.".into());
+    }
+    let before = live_eq::Curve::parse(old).ok_or("Invalid previous EQ")?;
+    let control = id.connect(&runtime::runtime()?)?;
+    control.update(before, next)?;
+    if let Err(error) = save(CURVE, next.text().as_deref().unwrap_or_default()) {
+        control.update(next, before)?;
+        return Err(error);
+    }
+    Ok(true)
 }
 
 fn switch(command: &str) -> Result<()> {
@@ -423,7 +620,7 @@ fn switch(command: &str) -> Result<()> {
         return Err("No missing session filter to restart.".into());
     }
     let old_high = before["high"] == true;
-    let old_adaptive = before["adaptive"] == true;
+    let old_renderer = Renderer::from_status(&before);
     let previous_eq = before["eq"].as_str();
     let (mode, requested) = match mode {
         "preset-next" | "preset-prev" if requested.is_none() => {
@@ -432,16 +629,20 @@ fn switch(command: &str) -> Result<()> {
         }
         _ => (mode, requested),
     };
-    let (profile, high, adaptive) = if retry || reload {
-        (prior, old_high, old_adaptive)
+    let (profile, high, renderer) = if retry || reload {
+        (prior, old_high, old_renderer)
     } else {
         effects_selection(
             prior,
             old_high,
             if mode == "air-on" && !effects(prior).1 {
-                before["preferred_adaptive"] == true
+                if before["preferred_adaptive"] == true {
+                    Renderer::Adaptive
+                } else {
+                    Renderer::Classic
+                }
             } else {
-                old_adaptive
+                old_renderer
             },
             mode,
             requested.is_some(),
@@ -463,7 +664,10 @@ fn switch(command: &str) -> Result<()> {
         if high && !version.contains("multirate: true") {
             return Err("Update the engine to use Air with high rates.".into());
         }
-        if adaptive && !version.contains("adaptive: true") {
+        if renderer == Renderer::Film && !version.contains("film: true") {
+            return Err("Update the neural engine to use Film.".into());
+        }
+        if renderer.adaptive() && !version.contains("adaptive: true") {
             return Err("Update the neural engine to use Adaptive Air.".into());
         }
     }
@@ -490,11 +694,22 @@ fn switch(command: &str) -> Result<()> {
         && curve == previous_eq
         && profile == prior
         && high == old_high
-        && adaptive == old_adaptive
+        && renderer == old_renderer
         && (profile != "off" || old.is_none())
-        && !(profile != "off"
-            && before["sink"]["eligible"] == true
-            && before["sink"]["profile"].is_null())
+        && before["can_retry"] != true
+    {
+        return Ok(());
+    }
+    if !reload
+        && !retry
+        && before["can_retry"] != true
+        && old == Some(PREVIEW)
+        && matches!(profile, "eq" | "eq-air")
+        && profile == prior
+        && high == old_high
+        && renderer == old_renderer
+        && curve != previous_eq
+        && retune(profile, high, renderer, previous_eq, curve)?
     {
         return Ok(());
     }
@@ -502,7 +717,7 @@ fn switch(command: &str) -> Result<()> {
         run("systemctl", &["--user", "stop", unit])?;
     }
     if profile != "off"
-        && let Err(error) = preview(profile, high, curve, adaptive)
+        && let Err(error) = preview(profile, high, curve, renderer)
     {
         if active(PREVIEW) {
             run("systemctl", &["--user", "stop", PREVIEW])?;
@@ -511,7 +726,7 @@ fn switch(command: &str) -> Result<()> {
             Some(SERVICE) => {
                 run("systemctl", &["--user", "start", SERVICE])?;
             }
-            Some(PREVIEW) if prior != "off" => preview(prior, old_high, previous_eq, old_adaptive)?,
+            Some(PREVIEW) if prior != "off" => preview(prior, old_high, previous_eq, old_renderer)?,
             _ => (),
         }
         return Err(error);
@@ -524,10 +739,12 @@ fn switch(command: &str) -> Result<()> {
         save(CURVE, previous_eq.unwrap_or_default())?;
     }
     if effects(profile).1 || effects(prior).1 {
+        // Never recall the long buffer implicitly. It lasts only as long
+        // as the current Air session, including curve and clock changes.
         let active = if effects(profile).1 {
-            adaptive
+            renderer.adaptive()
         } else {
-            old_adaptive
+            old_renderer.adaptive()
         };
         save(RENDERER, if active { "adaptive" } else { "classic" })?;
     }
@@ -593,12 +810,13 @@ fn main() -> Result<()> {
         "serve" => web::serve()?,
         "bar" => println!(
             "{}",
-            snapshot(true).unwrap_or_else(|_| playback::bar(&playback::describe(&Value::Null), 0))
+            snapshot(true)
+                .unwrap_or_else(|_| playback::bar(&playback::describe(&Value::Null), &[]))
         ),
         "demo-worker" => demo::worker(false)?,
         "demo-limited-worker" => demo::worker(true)?,
         "help" | "--help" | "-h" => println!(
-            "hifi-control web | status | bar | auto | retry | reload | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | adaptive-on | adaptive-off | high-on | high-off | off | mute | volume/0..100\nUse auto for EQ, Air 2 and wired high rates. air-on recalls your session choice, initially Air 2. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
+            "hifi-control web | status | bar | auto | retry | reload | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | adaptive-on | adaptive-off | film-on | film-off | high-on | high-off | off | mute | volume/0..100\nUse auto for EQ, Air 2 and wired high rates. air-on recalls your session choice, initially Air 2. With Air enabled, film-on selects the 90–94 ms trial until Air stops. film-off returns to Air 2. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
         ),
         cmd => println!("{}", action(cmd)?),
     }
@@ -623,20 +841,179 @@ mod tests {
     }
 
     #[test]
-    fn adaptive_follows_air_and_survives_eq_and_rate_changes() {
-        let change =
-            |command, curve| effects_selection("eq-air", true, true, command, curve).unwrap();
-        assert_eq!(change("high-off", false), ("eq-air", false, true));
-        assert_eq!(change("eq-off", false), ("air-only", true, true));
-        assert_eq!(change("air-off", false), ("eq", true, false));
-        assert_eq!(change("eq-air", true), ("eq-air", true, true));
-        assert_eq!(change("eq-air", false), ("eq-air", false, false));
-        assert_eq!(change("adaptive-off", false), ("eq-air", true, false));
-        assert_eq!(
-            effects_selection("off", false, false, "auto", false).unwrap(),
-            ("eq-air", true, true)
+    fn codecs_stay_with_the_negotiated_bluetooth_output() {
+        let mut graph = json!({"outputs":[
+            {"id":7,"object_serial":123,"wireless":true,"bluetooth_codec":"LC3","running":true,"direct_streams":1},
+            {"id":14,"object_serial":333,"running":true,"wireless":true,"bluetooth_codec":"AAC","direct_streams":1}
+        ]});
+        let inspect = "id 7, type PipeWire:Interface:Node/3\n * object.serial = \"123\"\n  api.bluez5.codec = \"msbc\"";
+        let view = |g: &Value| {
+            snapshot_from(g, inspect, true).unwrap()["tooltip"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let s = view(&graph);
+        assert!(s.contains("Transport  Bluetooth · LC3"));
+        assert!(
+            s.lines()
+                .any(|l| l.starts_with("Output 14 ") && l.contains("Bluetooth · AAC"))
         );
-        assert!(effects_selection("eq", false, false, "adaptive-on", false).is_err());
+        assert!(!s.contains("MSBC"));
+        // Older engines can use inspect when both identifiers still match.
+        graph["outputs"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("bluetooth_codec");
+        assert!(view(&graph).contains("Transport  Bluetooth · MSBC"));
+        graph["outputs"][0]["object_serial"] = json!(124);
+        assert!(!view(&graph).contains("MSBC"));
+        assert_eq!(
+            property(
+                "  device.note = api.bluez5.codec = \"aac\"",
+                "api.bluez5.codec"
+            ),
+            None
+        );
+    }
+
+    #[test]
+    fn another_sink_cannot_confirm_a_retry_for_the_default() {
+        let mut outputs = [
+            json!({"id":1007,"object_serial":8811,"eligible":true}),
+            json!({"id":22,"object_serial":621,"eligible":true,"profile":"eq-air","adaptive":true,"film":true}),
+        ];
+        let selected = Output {
+            id: 1007,
+            serial: 8811,
+        };
+        let ready =
+            |nodes: &[Value], device| preview_ready(nodes, device, "eq-air", Renderer::Film, None);
+        assert!(!ready(&outputs, Some(selected)));
+        outputs[0]["profile"] = json!("eq-air");
+        outputs[0]["adaptive"] = json!(true);
+        assert!(!ready(&outputs, Some(selected)));
+        outputs[0]["film"] = json!(true);
+        assert!(ready(&outputs, Some(selected)));
+        outputs[0]["object_serial"] = json!(10001);
+        assert!(!ready(&outputs, Some(selected)));
+        outputs[0] = json!({"id":1007,"object_serial":8811,"eligible":false,"call":true});
+        assert!(ready(&outputs, Some(selected)));
+        assert!(ready(&outputs[1..], Some(selected)));
+        assert!(ready(&[], None));
+        outputs[1]["profile"] = Value::Null;
+        assert!(!ready(&outputs, Some(selected)));
+        assert!(!ready(&outputs, None));
+    }
+
+    #[test]
+    fn live_session_acknowledges_the_curve_and_rate_request() {
+        let curve = live_eq::Curve::parse(Some("1.25,-1.75,0,0,0")).unwrap();
+        let ready = |node: Value| {
+            preview_ready(&[node], None, "eq", Renderer::Classic, Some((curve, true)))
+        };
+        let mut node = json!({"eligible":true,"profile":"eq","live_eq":true,"eq_readable":true,"high_preference":true,"manual_eq":curve.text()});
+        assert!(ready(node.clone()));
+        for name in ["live_eq", "eq_readable", "high_preference"] {
+            node[name] = json!(false);
+            assert!(!ready(node.clone()));
+            node[name] = json!(true);
+        }
+        node["manual_eq"] = json!("1.25,-1.5,0,0,0");
+        assert!(!ready(node.clone()));
+        node["manual_eq"] = Value::Null;
+        assert!(!ready(node));
+    }
+    #[test]
+    fn a_peak_on_a_secondary_eq_output_is_not_attributed_to_the_default() {
+        let mut sink = json!({
+            "id":347, "profile":"eq", "running":true, "eligible":true,
+            "active_filter_channels":2, "streams_into_filter":1,
+            "filter_rate_hz":48000, "effective_profile":"eq", "peak_guard_recent":true
+        });
+        let other = other_output(&sink).unwrap();
+        assert!(
+            other["line"]
+                .as_str()
+                .unwrap()
+                .starts_with("Output 347 · Peak guard · ")
+        );
+        let bar = playback::bar(&playback::describe(&Value::Null), &[other]);
+        assert!(bar["text"].as_str().unwrap().ends_with("⁺!"));
+        assert!(
+            bar["tooltip"]
+                .as_str()
+                .unwrap()
+                .contains("Output 347  Peak guard")
+        );
+        sink["filter_linked"] = json!(false);
+        assert!(
+            !other_output(&sink).unwrap()["summary"]
+                .as_str()
+                .unwrap()
+                .contains("Peak guard")
+        );
+        sink["running"] = json!(false);
+        assert!(other_output(&sink).is_none());
+    }
+
+    #[test]
+    fn an_idle_default_keeps_the_other_live_path_separate_on_every_display() {
+        let graph = json!({"outputs":[
+            {"id":5,"object_serial":41,"eligible":true,"running":false},
+            {"id":305,"object_serial":999,"running":true,"eligible":false,"call":true,"direct_streams":1,"rate_hz":16000},
+            {"id":421,"object_serial":1061,"running":true,"eligible":false,"direct_streams":0,"rate_hz":96000}
+        ]});
+        let inspect = "id 5, type PipeWire:Interface:Node/3\n  * object.serial = \"41\"\n";
+        let bar = snapshot_from(&graph, inspect, true).unwrap();
+        assert_eq!(bar["class"], "idle");
+        assert_eq!(bar["text"], "Idle⁺");
+        let tooltip = bar["tooltip"].as_str().unwrap();
+        assert!(tooltip.contains("Output 305") && tooltip.contains("Direct · Out 16 kHz"));
+        assert!(!tooltip.contains("421"));
+    }
+
+    #[test]
+    fn adaptive_follows_air_and_survives_eq_and_rate_changes() {
+        use Renderer::*;
+        for renderer in [Adaptive, Film] {
+            let change = |command, curve| {
+                effects_selection("eq-air", true, renderer, command, curve).unwrap()
+            };
+            assert_eq!(change("high-off", false), ("eq-air", false, renderer));
+            assert_eq!(change("eq-off", false), ("air-only", true, renderer));
+            assert_eq!(change("air-off", false), ("eq", true, Classic));
+            assert_eq!(change("eq-air", true), ("eq-air", true, renderer));
+            assert_eq!(change("eq-air", false), ("eq-air", false, Classic));
+            assert_eq!(change("adaptive-off", false), ("eq-air", true, Classic));
+            assert_eq!(change("adaptive-on", false), ("eq-air", true, Adaptive));
+            assert_eq!(change("film-on", false), ("eq-air", true, Film));
+            assert_eq!(change("film-off", false), ("eq-air", true, Adaptive));
+            assert_eq!(change("auto", false), ("eq-air", true, Adaptive));
+        }
+        assert_eq!(
+            effects_selection("off", false, Classic, "auto", false).unwrap(),
+            ("eq-air", true, Adaptive)
+        );
+        assert_eq!(
+            effects_selection("air-only", false, Classic, "film-off", false).unwrap(),
+            ("air-only", false, Classic)
+        );
+        assert_eq!(
+            effects_selection("air-only", false, Classic, "film-on", false).unwrap(),
+            ("air-only", false, Film)
+        );
+        assert!(effects_selection("eq", false, Classic, "adaptive-on", false).is_err());
+        assert!(effects_selection("eq", false, Adaptive, "film-on", false).is_err());
+        assert!(effects_selection("eq-air", false, Adaptive, "film-on", true).is_err());
+        for (flags, expected) in [
+            ("run eq-air --film --high-rate", Film),
+            ("run --adaptive air-only", Adaptive),
+            ("run auto", Adaptive),
+            ("run air-only", Classic),
+        ] {
+            assert_eq!(Renderer::from_flags(flags.split_whitespace()), expected);
+        }
     }
     #[test]
     fn toggles_keep_the_other_effect() {

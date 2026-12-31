@@ -59,15 +59,34 @@ render = function()
   end
   if data then
     local sink, route = data.sink, data.playback
+    -- Keep the output tied to this rendering, even during a later poll.
+    local output = data.output_ref
     local detail = route.detail
     if route.live and route.source_rates and route.source_rates ~= "" then detail ..= " · In " .. route.source_rates end
-    if data.codec then detail ..= " · " .. data.codec end
-    if #data.other_outputs > 0 then detail ..= " · +" .. tostring(#data.other_outputs) .. " outputs" end
-    table.insert(rows, ui.column({ gap = 4, padding = 12, radius = 10, fill = "primary/0.08" }, {
+    local transport = route.transport or data.codec
+    local path = {
       ui.label({ text = data.name, fontWeight = "semibold", maxLines = 1 }),
       ui.label({ text = detail, color = route.adding and "primary" or "on_surface_variant", maxLines = 2 }),
-      ui.label({ text = route.reason, fontSize = 12, color = "on_surface_variant", maxLines = 2 }),
-    }))
+    }
+    if route.pcm then
+      table.insert(path, ui.label({ text = route.pcm, fontSize = 12, color = "on_surface_variant", maxLines = 3 }))
+    end
+    table.insert(path, ui.label({ text = (transport and (transport .. " · ") or "") .. route.reason,
+      fontSize = 12, color = "on_surface_variant", maxLines = transport and 3 or 2 }))
+    if route.latency_note then
+      table.insert(path, ui.label({ text = route.latency_note, fontSize = 12, color = "primary", maxLines = 3 }))
+    end
+    if route.peak_warning then
+      table.insert(path, ui.label({ text = route.peak_warning, fontSize = 12, color = "error", maxLines = 3 }))
+    end
+    table.insert(rows, ui.column({ gap = 4, padding = 12, radius = 10, fill = "primary/0.08" }, path))
+    if #data.other_outputs > 0 then
+      local extra = {}
+      for _, other in ipairs(data.other_outputs) do
+        table.insert(extra, other.line or ("Output " .. tostring(other.id) .. " · " .. other.playback.detail))
+      end
+      table.insert(rows, ui.label({ text = table.concat(extra, "  /  "), fontSize = 12, maxLines = 3, color = "on_surface_variant" }))
+    end
     local editable = not data.foreground and not busy
     if data.foreground then
       table.insert(rows, ui.label({ text = "Foreground session · Stop it in the terminal to edit effects.", fontSize = 12, maxLines = 2 }))
@@ -94,20 +113,34 @@ render = function()
         }),
       }))
     end
-    effect("eq", data.eq_on, (sink and sink.autoeq) or noctalia.tr("eq_help"), true)
-    effect("air", data.air_on, (data.preferred_adaptive and "Air 2" or "Classic") .. " · 48 kHz CPU", true)
+    local tuning = (not data.foreground and data.eq_readable ~= false) and route.eq_note or nil
+    effect("eq", data.eq_on, tuning or (sink and sink.autoeq) or noctalia.tr("eq_help"), true)
+    local model = data.film and "Air 2 Film" or data.preferred_adaptive and "Air 2" or "Classic"
+    effect("air", data.air_on, model .. " · 48 kHz CPU", true)
     if not data.legacy then
       local high = sink and sink.best_high_rate_hz
       local help = high and ("Wired · up to " .. rate(high)) or "Wired devices only"
       effect("high", data.high, help, data.profile ~= "off")
     end
     if data.air_on and not data.legacy then
-      local summary = route.analysis or (data.adaptive and "Air 2 · On hold" or "Classic Air")
+      local function choice(title, command, current)
+        return ui.button({ text = title, controlSize = "sm", variant = current and "primary" or "ghost",
+          enabled = editable, onClick = function() if not current then request(command) end end })
+      end
       table.insert(rows, ui.row({ align = "center", gap = 6 }, {
-        ui.label({ text = summary, fontSize = 12, maxLines = 2, flexGrow = 1 }),
-        ui.button({ text = data.adaptive and "Use classic" or "Use Air 2", controlSize = "sm", enabled = editable,
-          onClick = function() request(data.adaptive and "adaptive-off" or "adaptive-on") end }),
+        choice("Classic", "adaptive-off", not data.adaptive),
+        choice("Air 2", "adaptive-on", data.adaptive and not data.film),
+        choice("Film · ~90 ms", "film-on", data.film),
       }))
+      if route.analysis then
+        table.insert(rows, ui.label({ text = route.analysis, fontSize = 12, maxLines = 2 }))
+      end
+      if route.addition then
+        table.insert(rows, ui.label({ text = route.addition, fontSize = 12, maxLines = 2 }))
+      end
+      if data.film then
+        table.insert(rows, ui.label({ text = "Film buffers all apps. Choose Air 2 for games.", fontSize = 12, maxLines = 2 }))
+      end
     else
       table.insert(rows, ui.button({ text = "Auto · EQ + Air 2 + high rates", controlSize = "sm", enabled = editable,
         onClick = function() request("auto") end }))
@@ -131,9 +164,9 @@ render = function()
       ui.button({ text = busy and noctalia.tr("applying") or "Turn off", controlSize = "sm", enabled = editable and data.profile ~= "off",
         onClick = function() request("off") end }),
       ui.label({ text = "Session", fontSize = 12, color = "on_surface_variant", flexGrow = 1 }),
-      ui.button({ text = (data.muted and noctalia.tr("unmute") or noctalia.tr("mute")) .. " · " .. tostring(data.volume or "—") .. "%",
-        variant = "ghost", controlSize = "sm", enabled = not busy and data.volume ~= nil and data.output_ref ~= nil,
-        onClick = function() request("mute/" .. data.output_ref) end }),
+      ui.button({ key = "mute-" .. (output or "none"), text = (data.muted and noctalia.tr("unmute") or noctalia.tr("mute")) .. " · " .. tostring(data.volume or "—") .. "%",
+        variant = "ghost", controlSize = "sm", enabled = not busy and data.volume ~= nil and output ~= nil,
+        onClick = function() if output then request("mute/" .. output) end end }),
     }))
   elseif not failure then
     table.insert(rows, ui.label({ text = noctalia.tr("loading") }))

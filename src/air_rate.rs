@@ -2,7 +2,9 @@
 //! until the delayed dry signal meets the learned correction, before EQ.
 //! Fixed rational clocks allow exact phase counts and bounded sample-at-a-time
 //! operation. All filter design and storage allocation happen at construction.
-use crate::{Stereo, neural};
+use crate::Stereo;
+#[cfg(test)]
+use crate::neural;
 use std::f64::consts::PI;
 
 const MODEL: usize = 48_000;
@@ -12,9 +14,9 @@ fn radius(rate: usize) -> usize {
     if rate < MODEL { 80 } else { 40 }
 }
 
-pub(crate) fn delay(rate: u32) -> usize {
+pub(crate) fn delay(rate: u32, model_delay: usize) -> usize {
     let rate = rate as usize;
-    ((neural::N + 2 * radius(rate)) * rate).div_ceil(MODEL)
+    ((model_delay + 2 * radius(rate)) * rate).div_ceil(MODEL)
 }
 
 fn gcd(mut a: usize, mut b: usize) -> usize {
@@ -132,8 +134,8 @@ pub(crate) struct Bridge {
 }
 
 impl Bridge {
-    pub(crate) fn new(rate: u32) -> Self {
-        let dry_delay = delay(rate);
+    pub(crate) fn new(rate: u32, model_delay: usize) -> Self {
+        let dry_delay = delay(rate, model_delay);
         let rate = rate as usize;
         let common = gcd(rate, MODEL);
         let graph = rate / common;
@@ -141,7 +143,7 @@ impl Bridge {
         let half = radius(rate);
         // Put any fractional graph-frame delay in the analysis kernel.
         // For example, its centre at 88.2 kHz is 73.5 frames.
-        let input_delay = (dry_delay * MODEL - (neural::N + half) * rate) as f64 / MODEL as f64;
+        let input_delay = (dry_delay * MODEL - (model_delay + half) * rate) as f64 / MODEL as f64;
         // Midpoint between the model's 20 kHz upper band edge and the
         // lower Nyquist limit. Kernel cutoffs are normalized to Nyquist.
         let twice_cutoff = 20_000. + rate.min(MODEL) as f64 / 2.;
@@ -185,6 +187,11 @@ impl Bridge {
     }
 
     #[inline]
+    pub(crate) fn current_dry(&self) -> Stereo {
+        self.analysis.samples[self.analysis.head + self.dry_delay]
+    }
+
+    #[inline]
     pub(crate) fn push(&mut self, x: Stereo, mut residual: impl FnMut(Stereo) -> Stereo) -> Stereo {
         self.analysis.push(x);
         // At graph frame n, consume model frames k through floor(n*model/graph).
@@ -208,7 +215,7 @@ impl Bridge {
         }
         let index = (self.phase + self.graph) as usize;
         self.phase += self.model;
-        let dry = self.analysis.samples[self.analysis.head + self.dry_delay];
+        let dry = self.current_dry();
         if self.tail == 0 {
             return dry;
         }
@@ -230,33 +237,35 @@ mod tests {
     fn residual_clocks_align_and_cancel_known_tones() {
         // Replace the network with an inverted, model-delayed copy. The dry
         // and processed waves must null even on a fractional clock boundary.
-        for rate in [44100, 88200, 96000, 176400, 192000] {
-            let mut b = Bridge::new(rate);
-            let mut history = [[0.; 2]; neural::N];
-            let mut k = 0;
-            let mut peak = 0f32;
-            for i in 0..rate / 20 {
-                let t = TAU * f64::from(i) / f64::from(rate);
-                let x = [1000., 20000.].map(|f| (f * t).sin() as f32);
-                let y = b.push(x, |v| {
-                    let out = std::mem::replace(&mut history[k % neural::N], v);
-                    k += 1;
-                    out.map(|s| -s)
-                });
-                let count = i as usize * MODEL / rate as usize + 1;
-                assert_eq!(k, count.saturating_sub(radius(rate as usize)));
-                if i > rate / 50 {
-                    peak = peak.max(y[0].abs()).max(y[1].abs());
+        for latency in [neural::N, neural::N + crate::film::EXTRA] {
+            for rate in [44100, 88200, 96000, 176400, 192000] {
+                let mut b = Bridge::new(rate, latency);
+                let mut history = vec![[0.; 2]; latency];
+                let mut k = 0;
+                let mut peak = 0f32;
+                for i in 0..rate / 7 {
+                    let t = TAU * f64::from(i) / f64::from(rate);
+                    let x = [1000., 20000.].map(|f| (f * t).sin() as f32);
+                    let y = b.push(x, |v| {
+                        let out = std::mem::replace(&mut history[k % latency], v);
+                        k += 1;
+                        out.map(|s| -s)
+                    });
+                    let count = i as usize * MODEL / rate as usize + 1;
+                    assert_eq!(k, count.saturating_sub(radius(rate as usize)));
+                    if i > rate / 9 {
+                        peak = peak.max(y[0].abs()).max(y[1].abs());
+                    }
                 }
+                assert!(peak < 0.0001, "{rate} delay {latency} residual {peak}");
             }
-            assert!(peak < 0.0001, "{rate} residual {peak}");
         }
     }
 
     #[test]
     fn ultrasonic_tones_do_not_fold_into_air() {
         for rate in crate::HIGH_RATES {
-            let mut b = Bridge::new(rate);
+            let mut b = Bridge::new(rate, neural::N);
             let mut peak = 0f32;
             for i in 0..rate / 50 {
                 let t = TAU * f64::from(i) / f64::from(rate);
@@ -267,8 +276,8 @@ mod tests {
                     }
                     [0.; 2]
                 });
-                if i as usize >= delay(rate) {
-                    let time = TAU * (i as usize - delay(rate)) as f64 / f64::from(rate);
+                if i as usize >= delay(rate, neural::N) {
+                    let time = TAU * (i as usize - delay(rate, neural::N)) as f64 / f64::from(rate);
                     assert_eq!(y, [24100., 39000.].map(|f| (f * time).sin() as f32));
                 }
             }

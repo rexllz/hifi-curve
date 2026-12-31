@@ -18,8 +18,9 @@ Start a stereo stream in a browser, game or player using normal PipeWire routing
 | `run auto` | Selects `eq-air --adaptive --high-rate`. EQ uses a local device match when available and a mild five-band curve otherwise. |
 | `run air-only --adaptive` | Follows supported graph clocks without requesting a faster one. Leaves EQ off. |
 | `run eq-air --adaptive` | Runs Adaptive before EQ without a high-rate request. |
+| `run eq-air --film` | Uses the optional second model before EQ. All filtered applications gain 90–94 ms of total processing delay. |
 | `run air-only` or `run eq-air` | Uses Classic Air. Add `--high-rate` for Classic across supported rates. |
-| [Dashboard or Noctalia](controls.md) | Select **Auto setup** with Air off. With Air on, compare **Classic** and **Air 2**. EQ and Air can each be disabled. |
+| [Dashboard or Noctalia](controls.md) | Select **Auto setup** with Air off. With Air on, compare **Classic**, **Air 2** and **Film**. EQ and Air can each be disabled. |
 
 To compare the effect itself, keep volume, EQ and graph rate fixed. Use **Play 10 kHz cut** after each change. Every press restarts the same local passage. Compare with **Play original** through the same route. An ABX test can reveal an audible difference. Test preference separately. Changing the filter profile may briefly interrupt playback.
 
@@ -36,22 +37,29 @@ To compare the effect itself, keep volume, EQ and graph rate fixed. Use **Play 1
 | Wired stereo | Up to 20 kHz. A lower known device clock caps the highest complete band to 46% of its sample rate, rounded down to whole kHz. |
 | Bluetooth stereo | Up to 18 kHz and 72% of the usual target gain. This is a conservative policy across codecs. |
 | More than one active contributor | Air 2 waits. EQ remains available. Concurrent direct streams on the same output also suspend synthesis. |
-| Uncertain route, unknown source format, mono input, communication, notification, production, DSP or test playback | Air 2 waits. Only the original delayed samples and any selected EQ continue. |
+| Uncertain route, unconfirmed input or output PCM format, mono input, communication, notification, production, DSP, virtual or linked streams, or test playback | Air 2 waits. Only the original delayed samples and any selected EQ continue. |
 | Headset call profile, mono output, surround or excluded sink | No filter attached. Check the transport before diagnosing synthesis. |
 | Unsupported Air clock | The current effects fall back to EQ only or direct DSP passthrough, as appropriate. |
 
 ### Reading the live status
 
-The top-level `stream_rates_hz`, `filter_rate_hz`, `rate_hz` and `air_model_rate_hz` refer to the application formats, estimated processing clock, device PCM rate and analysis rate respectively. `adaptive` reports selection. `air_status` is null while unavailable, including when the route is idle. During playback it includes the following fields.
+The top-level `stream_rates_hz`, `filter_rate_hz`, `rate_hz` and `air_model_rate_hz` refer to the application formats, estimated processing clock, device PCM rate and analysis rate respectively. `adaptive` reports selection of Air 2 or Film. `classic_meter` identifies a route-aware Classic session. All three use the same checks for playback roles, a single stereo source and a complete signal path. Classic keeps its original gate and predictions, subject to the device ceiling. It reports a null `edge_hz`. Standalone Classic processing without the desktop controller has no graph to check. `air_status` is null while unavailable, including when the route is idle. During playback it includes the following fields.
 
 | Field | Interpretation |
 | --- | --- |
-| `state` | `quiet`, `no-gap`, `uncertain`, `device-limit`, `route-unknown`, `mixed`, `communication` or `extending` on the latest analysis hop |
+| `state` | `quiet`, `no-gap`, `uncertain`, `device-limit`, `route-unknown`, `mixed`, `communication`, `indirect` or `extending` on the latest analysis hop |
 | `edge_hz` | Approximate spectral edge in 200 Hz steps when detected |
 | `ceiling_hz` | Policy limit for added content on this output |
 | `activity_percent` | Roughly 200 ms of smoothed activity. A value of 100 means synthesis ran on nearly every recent hop. It says nothing about added volume. |
+| `addition_db` | Stereo RMS of the actual Air addition relative to the aligned original, before EQ. A null value covers an unavailable reading, a very quiet passage or negligible change. |
 | `tracked_streams`, `mixed`, `source_hz` | Active contributors to the filter and the single-source format when available. Multiple sources leave the source rate null. |
 | `wireless`, `device_hz` | Transport flag and negotiated output format observed by the worker |
+
+The Linux adapter measures `10 log10(Σ(wet − dry)² / Σdry²)` across both channels after Air's output conversion, before EQ or the final overflow guard. It reads the existing dry delay, never subtracting signals at different timestamps. Ten 20 ms energy bins cover 200 ms. After a new route it skips the alignment delay and waits for a full window. Dry RMS below −90 dBFS or a difference below −120 dB relative to dry yields no number. The existing report word has room for the high 20 bits of a positive floating-point power ratio. Truncation costs under 0.003 dB. The status reader converts to decibels, rounded to tenths for JSON and whole dB for display.
+
+`hifi-curve status --json` preserves the latest detector hop. `hifi-control status` describes recent playback. It can show `extending` through a short quiet or uncertain hop when a current verified route has both recent activity and a measured edit. It never carries a measurement across a hold, timing conflict, idle player or route revision. The two windows advance in different steps, so a boundary can differ by one update.
+
+For context, the [87-recording check](#final-87-recording-check) also measured differences over *whole clips*. Among the 57 qualifying recordings, the median addition was 38.94 dB below input at MP3 64 kb/s and 45.22 dB below at AAC 96 kb/s. At AAC 160 and Opus 96 the median was at the numerical floor. Across all 855 damaged examples, 444 edits were at least 60 dB below input, including unchanged clips. To repeat, group [the rows](results/adaptive/revised-independent.csv) with `ref12_db >= -55` and `case != clean` by case and take the median of `delta_db`. These levels measure the size of an edit. Only a comparison with a reference can measure its error.
 
 A route revision prevents a late reading from a previous player being attached to the next one. The controller also checks current links and the observed route before displaying a live result. They cannot identify headphones behind an analog amplifier or read the final acoustic response. A hardware display and the server's PCM rate may differ.
 
@@ -182,7 +190,37 @@ The median of the 270 paired gains is **1.42 pp**. Each of the 18 recordings imp
 
 After the [84 fits comparing context and width](../training/studies/README.md), we trained [four second-stage gain estimators](../training/studies/calibration.md) on the same training pool. The second stage shapes the high frequencies generated by the first. A separate test with 38 new recordings found lower average errors in both bands, with fewer losses at the 1 pp threshold. The worst 8–20 kHz loss deepened by 1.15 pp, beyond the predefined limit. This study remains offline. Its 38 recordings are separate from the main results above. The installation keeps the 5 ms model at 48 kHz.
 
+### Centered context for a longer listening trial
+
+An [eight-run follow-up](../training/studies/context.md#outcome-on-the-40-new-recordings) passed the prespecified comparison on a new 40-recording panel. Its second network checks the proposed addition against four future windows. It reduced average 12–20 kHz magnitude error by another 0.429 percentage points across 555 qualifying cases, with a median paired difference of 0.00 points. Thirteen cases worsened by at least one point relative to regular Air 2. Choose **Film** in the session controls, or run `hifi-curve run eq-air --film` in the foreground. Stop with Ctrl+C. Normal Air 2 remains the low-delay choice. The separate [Film implementation](../src/film.rs) shapes the proposed edit while the original stays in its own delay line. No microphone, GPU or runtime model downloads are needed.
+
+Film uses **90.33 ms** of DSP delay at 48 kHz, **93.67 ms** at 44.1 kHz and about **92 ms** on the higher supported clocks. This includes the first stage and any conversion filters in the correction path. A held model preserves this timing for seamless dry or EQ playback within the session. The delay also affects games and browser audio. Check sync with a talking face before settling on this trial. [Timing measurements](integration.md#film-timing) separate the filter from graph scheduling.
+
+A later [check on 370 recordings](../training/studies/reduce.md#outcome) tried restricting a third network to reducing Film's proposed edits. It helped some artificially filtered examples but increased average 8–20 kHz error on the ordinary inputs in all three panels. It is excluded from playback.
+
+### Continuous film mixes
+
+On [two full shorts and one trailer](../training/studies/soundtracks.md#results), both systems reduced 12–20 kHz error on the low-rate MP3 and AAC encodes. Film had slightly lower average error on one soundtrack and slightly higher average error on the other two. Across 528 encoded sections, Film beat Air 2 by at least one percentage point on four and fell behind by at least one on six. The ordinary 5 ms path is the first choice even for movies. These are small case studies with no test of dialogue intelligibility or lip sync.
+
+### Compressed inputs with high frequencies still present
+
+In a [separate study with 16 fits](../training/studies/fullband.md#external-results), a network redistributed existing upper-band energy on a decoded input with no clear cutoff. It reduced mean 12–20 kHz magnitude error by 1.27 pp on Opus at 48 kb/s and 0.72 pp at 96 kb/s across 32 qualifying recordings. The median change across all 15 conditions was zero. This measures the standalone experimental model against decoded input.
+
+A [broader check](../training/studies/fullband.md#rechecking-the-earlier-panels) found eight losses of at least one percentage point and a change to an unencoded control above the study limit. This checkpoint remains offline.
+
+A [separate damage detector](../training/studies/detector.md#outcome) still made mistakes on isolated percussion. Another [36 smaller shapers](../training/studies/compact.md#decision) fell short of the development goal for Opus. These alternatives remain offline.
+
+### When a player reports a low sample rate
+
+A [12-run study](../training/studies/pcm.md#outcome) tested three declared input rates with identical 48 kHz graph samples. On 196 eligible earlier recordings, the existing Air 2 reduced 12–20 kHz error by 6.01 and 7.80 percentage points on average at 16 and 22.05 kHz. At 32 kHz error increased by 0.57 points on average. Individual results varied widely. Both a less restrictive gate and a specialist network failed the loss limits. The [live conversion check](integration.md#player-sample-rates) separately exercises real playback links.
+
+### A check against listening data
+
+The [ODAQ analysis](../training/studies/odaq.md) compares the metrics with existing human scores for 17 groups of audio samples. On five processing conditions per group the mean within-group rank correlation was 0.377 for negative 12–20 kHz error, 0.482 for 8–20 kHz and 0.641 for a broader log-band measure. The relative order changes on the music subset. Neither Air 2 nor Film was in the original listening test. On the same inputs the renderers both reduced average error for the deliberately low-pass anchors. On the other 85 conditions both increased mean error in the high bands, especially on a jazz track cut at 12 kHz. Prefer a level-matched listening comparison for deciding whether to keep either effect.
+
 ## Real-time budget
+
+For a [live EQ stress test](results/adaptive/live-eq-cpu.csv), run `target/release/examples/bench --adaptive --retune` and `target/release/examples/bench --film --retune` three times each. The benchmark includes the relative signal meter and changes the target on every block, interrupting the previous blend. It times the worker including curve reads and updates, excluding the controller. Across six clocks and 777,078 blocks, the largest mean time for any run and clock was 2.20% of the block budget. The slowest single block used 21.43% or less. No block missed its budget here. See the [separate loopback checks](integration.md#changing-eq-during-playback) for audible-path continuity.
 
 Three warm release runs on Linux x86-64 exercised active synthesis and EQ. The [first run](results/adaptive/cpu.csv) covers 129,513 blocks across six supported clocks. The table uses this first run. No block in the [combined 388,539 measurements](results/adaptive/cpu-repeat.csv) exceeded its duration. The slowest block across the three runs took 259.21 µs. Wall-clock compute time here excludes the audio server, drivers and device queues.
 
@@ -196,6 +234,8 @@ Three warm release runs on Linux x86-64 exercised active synthesis and EQ. The [
 | 192 kHz | 512 | 48.01 µs | 65.87 µs | 1.80% | 6.67 ms |
 
 The [private graph test](results/adaptive/timing.csv) measured 2.67 ms direct versus 7.67 ms with Adaptive at 48 kHz and 128 frames. At 192 kHz and 1,024 frames it measured 5.33 versus 12.00 ms. The same fixture checks browser and SDL playback, a 39 kHz pilot in the dry path, output changes, simulated Bluetooth and call exclusions. A 10 kHz low-pass demo exercises the detector while source and output both report 48 kHz.
+
+Three additional [Film runs](results/adaptive/film-cpu.csv) used the same probe, 388,539 timed blocks and no late blocks on this host. Run `cargo run --locked --release --features neural --example bench -- --film`. The first 48 kHz measurement averaged 31.89 μs of a 2,667 μs block budget, with p99 at 76.94 μs. Buffering for future evidence dominates Film's latency. Callback tests also exercise active synthesis, reset and route changes without heap operations at all six rates.
 
 ### Training throughput and playback latency
 
