@@ -1,4 +1,5 @@
 mod autoeq;
+mod bluetooth;
 mod format;
 mod graph;
 mod host;

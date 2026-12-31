@@ -51,15 +51,19 @@ function displayEq(s) {
   });
   $("tuning").hidden=!s.playback.eq_note||s.foreground||s.eq_readable===false;
   $("tuning").textContent=$("tuning").hidden?"":s.playback.eq_note;
-  $("eqStatus").textContent=draft?"Draft · press Apply":s.eq_detail+(s.eq_on?"":" · EQ off");
   $("apply").textContent=s.eq_on?"Apply EQ":"Enable EQ";
-  chart(db,s.sink?.filter_rate_hz>=32000 ? s.sink.filter_rate_hz : 48000, !s.playback.eq || s.eq_readable===false || !!draft || s.legacy);
+  $("eqStatus").textContent=draft?"Draft · press "+$("apply").textContent:s.eq_detail+(s.eq_on?"":" · EQ off");
+  const rate=s.sink?.filter_rate_hz;
+  const confirmed=s.playback.eq && rate>=32000 && s.eq_readable!==false && !s.legacy;
+  const current=confirmed?weights(s):null;
+  const reason=s.eq_readable===false?"EQ reading unavailable":s.legacy?"Legacy mode":
+    !s.eq_on?"EQ off":!s.playback.live?"No playback":"EQ bypassed";
+  chart(db,rate>=32000?rate:48000,current,reason);
 }
 $("reset").onclick=()=>request("eq-on/default");
 $("apply").onclick=()=>request(!draft?"eq-on":"eq-on/"+draft.join(","));
-function chart(db,rate,preview) {
-  const bands=centers.map((f,i)=>[f,resonance[i],db[i]]);
-  const scale=Math.max(2,Math.ceil(1.65*Math.max(...db.map(Math.abs))));
+function chart(db,rate,current,reason) {
+  const scale=Math.max(2,Math.ceil(1.65*Math.max(...db.map(Math.abs),...(current||[]).map(Math.abs))));
   $("topDb").textContent="+"+scale;
   $("bottomDb").textContent="−"+scale;
   const maximum=Math.min(20000,rate/2);
@@ -74,24 +78,37 @@ function chart(db,rate,preview) {
     label.textContent = f>=1000 ? f/1000+"k" : f+"";
     $("ticks").append(label);
   }
-  let line = "", peak = 0;
-  for (let i=0;i<=360;i++) {
-    const f = 20*10**(decades*i/360), w = 2*Math.PI*f/rate;
-    let re = 1, im = 0;
-    for (const [center,q,db] of bands) {
-      const a = 2*Math.PI*center/rate;
-      const b = Math.sin(a)*Math.sin(w)/(2*q), c = Math.cos(w)-Math.cos(a);
-      const g = (10**(db/20)-1)*b/(b*b+c*c);
-      re += g*b; im += g*c;
+  function response(values) {
+    const bands=centers.map((center,i)=>{
+      const a=2*Math.PI*center/rate;
+      return [Math.sin(a)/(2*resonance[i]),Math.cos(a),10**(values[i]/20)-1];
+    });
+    let line = "", peak = 0;
+    for (let i=0;i<=360;i++) {
+      const f = 20*10**(decades*i/360), w = 2*Math.PI*f/rate;
+      const sin=Math.sin(w),cos=Math.cos(w);
+      let re = 1, im = 0;
+      for (const [amplitude,center,gain] of bands) {
+        const b=amplitude*sin, c=cos-center;
+        const g=gain*b/(b*b+c*c);
+        re += g*b; im += g*c;
+      }
+      const level=20*Math.log10(Math.hypot(re,im));
+      peak=Math.max(peak,level);
+      line += (i?"L":"M")+x(f).toFixed(1)+" "+(71-49*level/scale).toFixed(2);
     }
-    const response=20*Math.log10(Math.hypot(re,im));
-    peak=Math.max(peak,response);
-    line += (i?"L":"M")+x(f).toFixed(1)+" "+(71-49*response/scale).toFixed(2);
+    return {line,peak};
   }
+  const {line,peak}=response(db);
+  const active=current ? (draft?response(current).line:line) : "";
   $("eqNote").textContent=peak>.05 ? "Curve peak ≈ +"+peak.toFixed(1)+" dB · Reduce boosts if peaks sound rough." : "No boost in this EQ curve.";
-  $("path").setAttribute("d",line);
-  $("area").setAttribute("d",line+"L848 128H52Z");
-  $("caption").textContent = (preview?"EQ preview at ":"EQ response only at ")+khz(rate);
+  $("path").setAttribute("d",active);
+  $("area").setAttribute("d",active ? active+"L848 128H52Z" : "");
+  $("preview").setAttribute("d",!current || draft ? line : "");
+  const caption=!current ? reason+" · Dashed line is an EQ preview only" :
+    draft ? "Solid line shows the applied EQ · Dashed line previews your changes" : "EQ response only at "+khz(rate);
+  $("caption").textContent=caption;
+  $("chart").setAttribute("aria-label",caption);
 }
 function drawAir(s) {
   const p = s.playback, choose = s.air_on && !s.legacy;
@@ -139,7 +156,7 @@ function draw(s) {
   $("high").checked=s.high;
   $("rateHelp").textContent=s.legacy || s.profile==="off" ? "Enable EQ or Air first" :
     out?.wireless ? "Wired devices only" : out?.best_high_rate_hz ? "Wired · up to "+khz(out.best_high_rate_hz) : "No higher rate advertised";
-  $("hint").textContent=[s.codec,p.reason].filter(Boolean).join(" · ");
+  $("hint").textContent=[p.transport || s.codec,p.reason].filter(Boolean).join(" · ");
   for (const [id,text] of [["guard",p.peak_warning],["latencyNote",p.latency_note]]) {
     if ($(id).textContent!==(text||"")) $(id).textContent=text||"";
     $(id).hidden=!text;
@@ -223,7 +240,9 @@ async function request(action="status") {
         $(id).hidden=true;
       }
       $("name").textContent="No current reading";
-      $("caption").textContent="Last EQ preview";
+      for(const id of ["path","area","preview"]) $(id).setAttribute("d","");
+      $("caption").textContent="EQ reading unavailable";
+      $("chart").setAttribute("aria-label",$("caption").textContent);
       for(const id of ["eq","air","high"]) $(id).checked=false;
       $("live").classList.remove("active");
     }

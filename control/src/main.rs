@@ -1,4 +1,6 @@
 //! Session controls for the installed Hi-Fi Curve. Never change login policy.
+#[path = "../../src/bluetooth.rs"]
+mod bluetooth;
 mod demo;
 #[path = "../../src/eq.rs"]
 mod eq;
@@ -169,15 +171,16 @@ struct Output {
     id: u32,
     serial: u64,
 }
+fn property<'a>(text: &'a str, field: &str) -> Option<&'a str> {
+    text.lines().find_map(|line| {
+        let (key, value) = line.split_once(" = ")?;
+        (key.trim().trim_start_matches('*').trim() == field).then(|| value.trim().trim_matches('"'))
+    })
+}
 impl Output {
     fn parse(text: &str) -> Option<Self> {
         let id = text.strip_prefix("id ")?.split(',').next()?.parse().ok()?;
-        let serial = text.lines().find_map(|s| {
-            let (key, value) = s.split_once(" = ")?;
-            (key.trim().trim_start_matches('*').trim() == "object.serial")
-                .then(|| value.trim().trim_matches('"').parse().ok())
-                .flatten()
-        })?;
+        let serial = property(text, "object.serial")?.parse().ok()?;
         Some(Self { id, serial })
     }
     fn reference(&self) -> String {
@@ -220,6 +223,10 @@ fn other_output(o: &Value) -> Option<Value> {
         Some(info) => format!("{detail} · {info}"),
         None => detail.to_owned(),
     };
+    if let Some(transport) = view["transport"].as_str() {
+        summary.push_str(" · ");
+        summary.push_str(transport);
+    }
     if let Some(level) = view["addition"].as_str() {
         summary.push_str(" · ");
         summary.push_str(level);
@@ -241,15 +248,7 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
     let id = output
         .filter(|current| outputs.iter().any(|o| current.matches(o)))
         .map(|current| u64::from(current.id));
-    let name = inspect
-        .lines()
-        .find_map(|s| s.split_once("node.description = "))
-        .map(|(_, s)| s.trim_matches('"'))
-        .unwrap_or("Default output");
-    let codec = inspect
-        .lines()
-        .find_map(|s| s.split_once("api.bluez5.codec = "))
-        .map(|(_, s)| s.trim_matches('"').to_ascii_uppercase());
+    let name = property(inspect, "node.description").unwrap_or("Default output");
     let SessionArgs {
         profile: configured,
         mut high,
@@ -278,7 +277,19 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
     }
     let (sink, profile, renderer) = playback::selected(outputs, id, selected, configured_renderer);
     let adaptive = renderer.adaptive();
-    let current = playback::describe(sink);
+    // Older engines only exposed this field through wpctl. Keep those
+    // working, and never mix properties from two serials after a replug.
+    let codec = match sink.get("bluetooth_codec") {
+        Some(value) => value.as_str().and_then(bluetooth::codec),
+        None if id.is_some() => property(inspect, "api.bluez5.codec").and_then(bluetooth::codec),
+        _ => None,
+    };
+    let mut current = playback::describe(sink);
+    if sink.get("bluetooth_codec").is_none()
+        && let Some(c) = &codec
+    {
+        current["transport"] = json!(format!("Bluetooth · {c}"));
+    }
     let others: Vec<_> = outputs
         .iter()
         .filter(|o| o["id"].as_u64() != id && o["running"] == true)
@@ -827,6 +838,43 @@ mod tests {
         assert!(Output::parse("id 564, no current serial").is_none());
         assert!(Output::parse("id 564,\nother.object.serial = 145").is_none());
         assert!(Output::parse("id 13,\n  object.serial = 84602").is_some());
+    }
+
+    #[test]
+    fn codecs_stay_with_the_negotiated_bluetooth_output() {
+        let mut graph = json!({"outputs":[
+            {"id":7,"object_serial":123,"wireless":true,"bluetooth_codec":"LC3","running":true,"direct_streams":1},
+            {"id":14,"object_serial":333,"running":true,"wireless":true,"bluetooth_codec":"AAC","direct_streams":1}
+        ]});
+        let inspect = "id 7, type PipeWire:Interface:Node/3\n * object.serial = \"123\"\n  api.bluez5.codec = \"msbc\"";
+        let view = |g: &Value| {
+            snapshot_from(g, inspect, true).unwrap()["tooltip"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let s = view(&graph);
+        assert!(s.contains("Transport  Bluetooth · LC3"));
+        assert!(
+            s.lines()
+                .any(|l| l.starts_with("Output 14 ") && l.contains("Bluetooth · AAC"))
+        );
+        assert!(!s.contains("MSBC"));
+        // Older engines can use inspect when both identifiers still match.
+        graph["outputs"][0]
+            .as_object_mut()
+            .unwrap()
+            .remove("bluetooth_codec");
+        assert!(view(&graph).contains("Transport  Bluetooth · MSBC"));
+        graph["outputs"][0]["object_serial"] = json!(124);
+        assert!(!view(&graph).contains("MSBC"));
+        assert_eq!(
+            property(
+                "  device.note = api.bluez5.codec = \"aac\"",
+                "api.bluez5.codec"
+            ),
+            None
+        );
     }
 
     #[test]

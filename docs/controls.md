@@ -83,6 +83,10 @@ To check the demo on a private virtual output, build the whole workspace with `c
 
 ## Session equalizer
 
+The solid green line shows the EQ on the current playback path. Selecting a different preset or moving a slider adds a dashed amber preview. You can compare both curves before applying the change. On a direct, idle or unconfirmed path, only the dashed preview appears. The chart clears when the panel loses contact with the controller. The curves describe the equalizer alone.
+
+![Applied Warm curve in green and an uncommitted Vocal preset in amber on a virtual Bluetooth output](eq-preview.png)
+
 Select one of eight presets or drag the sliders and press **Apply EQ** (or **Enable EQ**). Applying enables EQ and keeps Air as selected. **Use auto** enables EQ and clears the manual override. Each eligible output uses its own [offline AutoEq match](../data/README.md) or Default. The panel shows AutoEQ only for a matched filter. Bluetooth call mode bypasses both effects. The last applied weights are remembered in `$XDG_RUNTIME_DIR/hifi-control.eq` for this login, even across direct playback. The chart shows only the fixed EQ. Its center frequencies, Q and reference gains come from the same Rust constants as the playback engine. The displayed peak is the largest boost sampled along that response curve. An actual track can still clip at a different frequency or with less boost.
 
 Neither switch applies a full-band volume envelope, fixed trim or lookahead limiter. Adaptive Air controls the level of its own synthetic addition. A stereo sample pair above full scale is scaled together for that frame only. This can distort loud peaks and leaves intersample overs possible. Reduce boosts if needed. The presets are listening preferences without device-specific calibration.
@@ -162,6 +166,12 @@ If more than one player is active, the controls pair the observed rates and form
 The Web UI and panel refresh independently. A brief difference is possible between snapshots, especially during a transient or a device change. A disconnected control clears its live reading. A badge alone cannot measure fidelity.
 
 If a player marks itself as a game and its audio crosses the Film buffer, the bar tooltip, panel and dashboard [suggest regular Air 2](film-game.png). Select **Air 2** to reduce the delay. This applies even when synthesis is waiting and the badge says **EQ** or **Dry**. Some games omit this tag. The controls leave the choice to you because changing the filter during a game can briefly interrupt other players too.
+
+### When Bluetooth sounds like a phone call
+
+Open the panel or hover over the badge. The dashboard, panel and tooltip identify the Bluetooth transport and show its codec when available. A player can send 48 kHz stereo while a headset uses 16 kHz for a call. Check the output and profile together. A low-rate music file playing over a stereo connection is a different case. For a call profile, Hi-Fi Curve leaves playback direct, even if you selected EQ and Air for your session. After a call, select the stereo profile in your system sound settings if it did not return. The app leaves the microphone and profile selection alone.
+
+![Virtual call profile with 48 kHz player PCM, 16 kHz output and MSBC](bluetooth-call.png)
 
 ### When the output changes
 

@@ -34,6 +34,7 @@ The controller recognizes [PipeWire playback roles](https://docs.pipewire.org/gr
 | `stream_rates_hz` | Distinct active input rates, including any direct streams |
 | `stream_pcm` | One entry per input path with `rate_hz`, `sample_format`, `channels` and `filtered`. Direct paths have `filtered` set to false. These are link destinations, including paths under verification. |
 | `sample_format`, `channels` | Current raw PCM sample representation and channel count on the output node, where available. The [SPA audio format enumeration](https://docs.pipewire.org/group__spa__param.html) distinguishes planar storage from interleaved samples. No player identity or microphone format is collected. |
+| `bluetooth_codec` | Codec identifier reported on the BlueZ sink, when available. [Bluetooth roles and codecs](https://pipewire.pages.freedesktop.org/wireplumber/daemon/configuration/bluetooth.html) describe the wireless connection. The input file can use a different codec. |
 | `rate_hz` | Device node's negotiated PCM format |
 | `filter_rate_hz`, `filter_rate_source` | Return or input format where specified. A rate-less adapter uses the scheduling driver's format, marked `driver`. Unknown values stay null. |
 | `air_model_rate_hz` | Air analysis rate when the effective mode includes the model. It can differ from both the graph and device rates. This does not indicate whether synthesis fired. |

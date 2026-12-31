@@ -74,12 +74,21 @@ fn stereo(position: Option<&str>, channels: Option<&str>) -> bool {
     }
 }
 
+fn bluetooth(p: &DictRef) -> bool {
+    p.get("device.api").is_some_and(|v| v.starts_with("bluez"))
+        || p.get("api.bluez5.profile").is_some()
+        || p.get("api.bluez5.codec").is_some()
+}
 fn call_route(p: &DictRef) -> bool {
-    p.get("api.bluez5.profile").is_some_and(|v| {
-        ["headset", "handsfree", "hsp", "hfp"]
-            .iter()
-            .any(|prefix| v.starts_with(prefix))
-    })
+    bluetooth(p)
+        && p.get("api.bluez5.profile")
+            .or_else(|| p.get("device.profile.name"))
+            .is_some_and(|v| {
+                let role = v.split(['-', '_']).next().unwrap_or_default();
+                ["headset", "handsfree", "hsp", "hfp"]
+                    .iter()
+                    .any(|name| role.eq_ignore_ascii_case(name))
+            })
 }
 
 // PipeWire media.role values and the corresponding PulseAudio names.
@@ -159,8 +168,7 @@ fn classify(p: &DictRef) -> Kind {
     let Some(target) = p.get("object.serial").and_then(|s| s.parse().ok()) else {
         return Kind::Ignore;
     };
-    let wireless = p.get("device.api").is_some_and(|v| v.starts_with("bluez"))
-        || p.get("api.bluez5.profile").is_some();
+    let wireless = bluetooth(p);
     let call = call_route(p);
     let position = p.get("audio.position");
     let channels = p.get("audio.channels");
@@ -186,6 +194,7 @@ struct Endpoint {
     instance: Option<String>,
     meter: Option<String>,
     auto: Option<crate::autoeq::Match>,
+    codec: Option<String>,
     call: bool,
     game: bool,
     kind: Kind,
@@ -724,6 +733,7 @@ impl Graph {
                 "object_serial": target,
                 "eligible": eligible,
                 "wireless": wireless,
+                "bluetooth_codec":output.codec,
                 "call":output.call,
                 "running": output.running,
                 "rate_hz": output.current_rate,
@@ -950,6 +960,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                             instance: None,
                             meter: None,
                             auto: None,
+                            codec: None,
                             call: false,
                             game: false,
                             kind: Kind::Ignore,
@@ -983,6 +994,10 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                                 None
                             };
                             entry.call = call_route(p);
+                            if inspect && matches!(kind, Kind::Output { .. }) {
+                                entry.codec =
+                                    p.get("api.bluez5.codec").and_then(crate::bluetooth::codec);
+                            }
                             // A hint for the controls only. Do not infer app identity
                             // or change a live clock when a game starts.
                             entry.game = inspect
@@ -1248,6 +1263,7 @@ mod tests {
                     instance: None,
                     meter: None,
                     auto: None,
+                    codec: None,
                     call: false,
                     game: false,
                     kind,
@@ -1508,6 +1524,7 @@ mod tests {
                 instance: None,
                 meter: None,
                 auto: None,
+                codec: Some("SBC_XQ".into()),
                 call: false,
                 game: false,
                 kind: Kind::Output {
@@ -1536,6 +1553,7 @@ mod tests {
         let out = &graph.snapshot()["outputs"][0];
         assert_eq!(out["eligible"], true);
         assert_eq!(out["wireless"], true);
+        assert_eq!(out["bluetooth_codec"], "SBC_XQ");
         assert_eq!(out["best_high_rate_hz"], Value::Null);
     }
 }

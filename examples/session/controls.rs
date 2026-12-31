@@ -485,7 +485,7 @@ pub fn run(rig: &Rig) -> Result<()> {
         "fixture.voice",
         90,
         "FL FR",
-        "device.api=bluez5 api.bluez5.profile=headset-head-unit",
+        "device.api=bluez5 device.profile.name=HFP_HF api.bluez5.codec=msbc",
     )?;
     wait_for("voice output", || {
         Ok(rig.status()?.iter().any(|v| v["call"] == true))
@@ -530,6 +530,16 @@ pub fn run(rig: &Rig) -> Result<()> {
     rig.output("wpctl", &["set-default", &id])?;
     expect("call", "Direct")?;
     let voice = read("status")?;
+    ensure(
+        voice["codec"] == "MSBC"
+            && voice["playback"]["transport"] == "Bluetooth · MSBC"
+            && voice["sink"]["bluetooth_codec"] == "MSBC"
+            && voice["sink"]["profile"].is_null()
+            && read("bar")?["tooltip"]
+                .as_str()
+                .is_some_and(|v| v.contains("Bluetooth · MSBC")),
+        "Bluetooth call transport is missing from the bypassed path",
+    )?;
     for action in [format!("volume/43/{seen}"), format!("mute/{seen}")] {
         let stale = rig.cmd(&control).arg(action).output()?;
         ensure(

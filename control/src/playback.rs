@@ -192,6 +192,12 @@ pub fn describe(node: &Value) -> Value {
     let effective = node["effective_profile"].as_str();
     let hz = rate(&node["filter_rate_hz"]);
     let output = rate(&node["rate_hz"]);
+    let transport = (node["wireless"] == true).then(|| {
+        node["bluetooth_codec"].as_str().map_or_else(
+            || "Bluetooth".to_owned(),
+            |name| format!("Bluetooth · {name}"),
+        )
+    });
     let report = &node["air_status"];
     let renderer = Renderer::from_status(node);
     let adaptive = renderer.adaptive();
@@ -283,7 +289,7 @@ pub fn describe(node: &Value) -> Value {
     };
     let explanation = match state {
         "unavailable" => "No matching hardware output. Check the default device.",
-        "call" => "Bluetooth call path. Effects are off.",
+        "call" => "Call profile. Effects are off. For music, switch back to stereo after the call.",
         "excluded" => "This output is outside the stereo playback path.",
         "idle" => "Start playback to check the active route.",
         "incomplete" if node["link_fault"] == "duplicate" => {
@@ -420,7 +426,7 @@ pub fn describe(node: &Value) -> Value {
     let analysis = verified.then(|| analysis(report)).flatten();
     let addition = (adding && recent).then(|| addition(report)).flatten();
     json!({"state":state,"film":film,"classic_meter":classic_meter,"live":live,"linked":linked,"eq":eq,"eq_detail":eq_detail,"adding":adding,"verified":verified,
-      "addition":addition,
+      "addition":addition,"transport":transport,
       "peak_warning":warning,"latency_note":latency_note,"selection":selection(node),"eq_setting":eq_setting,"eq_note":eq_note,"analysis":analysis,
       "pcm":live.then(||pcm_line(node,false)).flatten(),
       "chain":chain,"label":label,"detail":detail,"reason":explanation,"badge":badge,
@@ -433,6 +439,9 @@ pub fn bar(play: &Value, others: &[Value]) -> Value {
         json!(["Hi-Fi Curve", play["detail"]]),
         json!(["Playback", play["reason"]]),
     ];
+    if let Some(label) = play["transport"].as_str() {
+        tips.push(json!(["Transport", label]));
+    }
     if play["live"] == true && play["source_rates"].as_str().is_some_and(|s| !s.is_empty()) {
         tips.push(json!(["Input PCM", play["source_rates"]]));
     }

@@ -290,7 +290,7 @@ fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
         "fixture.stereo",
         100,
         "FL FR",
-        "device.api=bluez5 api.bluez5.profile=a2dp-sink",
+        "device.api=bluez5 api.bluez5.profile=a2dp-sink api.bluez5.codec=sbc_xq",
     )?;
     rig.add_output(
         "fixture.call",
@@ -302,7 +302,10 @@ fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
         let nodes = rig.status()?;
         Ok(nodes.len() == 3
             && nodes.iter().any(|n| {
-                n["wireless"] == true && n["profile"] == mode && n["best_high_rate_hz"].is_null()
+                n["wireless"] == true
+                    && n["profile"] == mode
+                    && n["best_high_rate_hz"].is_null()
+                    && n["bluetooth_codec"] == "SBC_XQ"
             })
             && nodes
                 .iter()

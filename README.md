@@ -54,7 +54,7 @@ cd hifi-curve
 
 For the optional Noctalia panel use `./install.sh --noctalia`. The [volume shortcut](docs/controls.md#noctalia-and-niri) and [JSON bar widget](docs/controls.md#read-the-top-bar-at-a-glance) are independent. Leave submodules uninitialized for normal use. [Dependabot](data/README.md#updates) tracks AutoEq separately.
 
-Expand the format line or hover the badge to [read the negotiated PCM format and channel count](docs/controls.md#read-the-top-bar-at-a-glance). This distinguishes two players even when both report 48 kHz. The file codec and original bitrate usually remain unknown.
+Expand the format line or hover the badge to [read the negotiated PCM format and channel count](docs/controls.md#read-the-top-bar-at-a-glance). This distinguishes two players even when both report 48 kHz. On a [Bluetooth call route](docs/controls.md#when-bluetooth-sounds-like-a-phone-call) check the reported transport codec and the output rate. The file codec and original bitrate usually remain unknown.
 
 ![Dashboard during a 48 kHz demonstration on a virtual 192 kHz stereo output](docs/control.png)
 

@@ -25,12 +25,24 @@
     expected(!get("pcm").hidden && get("pcmText").textContent.includes("S16LE"), "missing PCM");
     expected(!get("tuning").hidden && get("tuning").textContent.includes("without reconnecting"),"live tuning missing");
     expected(get("addition").hidden, "spurious signal on hold");
+    const curve=id=>get(id).getAttribute("d");
+    expected(curve("area") && curve("path") && !curve("preview"), "applied curve missing");
+    reply={...mockSample,playback:{...mockSample.playback,eq:false,chain:"Direct",live:true}};
+    await request();
+    expected(!curve("path") && !curve("area") && curve("preview") && get("caption").textContent.includes("bypassed"), "bypass displayed as active");
+    reply={...mockSample,codec:"AAC",playback:{...mockSample.playback,transport:"Bluetooth · AAC"}};
+    await request();
+    expected(get("hint").textContent==="Bluetooth · AAC · "+mockSample.playback.reason, "missing or doubled codec");
+    reply=mockSample;
+    await request();
+    expected(!get("hint").textContent.includes("Bluetooth"),"stale codec after returning to wired audio");
     reply={...mockSample,playback:{...mockSample.playback,verified:true,addition:"Added signal 27 dB below input RMS"},sink:{...mockSample.sink,air_status:{activity_percent:60}}};
     await request();
     expected(!get("addition").hidden && get("addition").textContent.includes("27 dB below"),"missing added signal");
     get("pcm").open=true;
     get("presets").firstChild.click();
     expected(get("eqStatus").textContent.includes("Draft"), "EQ draft missing");
+    expected(curve("path") && curve("preview") && curve("path")!==curve("preview"), "draft replaced applied curve");
 
     offline = true;
     await request();
@@ -38,6 +50,7 @@
       expected(get(id).hidden, "stale reading in "+id);
     }
     expected(!get("pcmText").textContent && !get("pcm").open, "stale format");
+    expected(!curve("area") && !curve("path") && !curve("preview"),"stale EQ curves");
     expected(get("volume").value === "0" && get("level").textContent === "—", "stale volume");
     expected(!document.querySelector("button:enabled, input:enabled"), "enabled while offline");
 
@@ -48,6 +61,7 @@
     expected(!get("guard").hidden && get("notice").hidden, "failed reconnect");
     expected(get("volume").value === "68" && !get("volume").disabled, "volume not restored");
     expected(!get("eqStatus").textContent.includes("Draft"), "old EQ draft returned");
+    expected(curve("path") && !curve("preview"),"wrong curve after recovery");
 
     // A device volume change should not throw away work on the same EQ.
     get("presets").firstChild.click();
