@@ -196,7 +196,11 @@ pub fn describe(node: &Value) -> Value {
         ("Direct", _) => "Direct",
         (s, _) => s,
     };
-    json!({"state":state,"live":live,"linked":linked,"eq":eq,"adding":adding,"verified":verified,
+    let eq_detail = (eq
+        && node.get("manual_eq").is_some()
+        && !matches!(effective, Some("balanced" | "air" | "game")))
+    .then(|| super::presets::describe(node["autoeq"].as_str(), node["manual_eq"].as_str()).1);
+    json!({"state":state,"live":live,"linked":linked,"eq":eq,"eq_detail":eq_detail,"adding":adding,"verified":verified,
       "chain":chain,"label":label,"detail":detail,"reason":explanation,"badge":badge,
       "source_rates":sources,"delay_ms":delay_ms,"delay_confirmed":delay_confirmed,"input_streams":incoming,
       "direct_streams":direct,"output_rate":output,"filter_rate":hz})
@@ -209,6 +213,9 @@ pub fn bar(play: &Value, other: usize) -> Value {
     ];
     if play["live"] == true && play["source_rates"].as_str().is_some_and(|s| !s.is_empty()) {
         tips.push(json!(["Input PCM", play["source_rates"]]));
+    }
+    if let Some(eq) = play["eq_detail"].as_str() {
+        tips.push(json!(["EQ", eq]));
     }
     if other > 0 {
         tips.push(json!(["Other active outputs", other.to_string()]));

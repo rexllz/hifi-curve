@@ -157,13 +157,26 @@ fn snapshot(bar: bool) -> Result<Value> {
         .lines()
         .find_map(|s| s.split_once("api.bluez5.codec = "))
         .map(|(_, s)| s.trim_matches('"').to_ascii_uppercase());
-    let (configured, high, curve, configured_adaptive) = if bar {
+    let (configured, mut high, mut curve, mut configured_adaptive) = if bar {
         (None, false, None, false)
     } else {
         session_args()
     };
-    let (sink, profile, adaptive) =
-        playback::selected(outputs, id, configured.as_deref(), configured_adaptive);
+    let attached = outputs.iter().find(|o| o["profile"].is_string());
+    let foreground = configured.is_none() && attached.is_some();
+    let mut selected = configured.as_deref();
+    if foreground
+        && let Some(source) = outputs
+            .iter()
+            .find(|o| o["id"].as_u64() == id && o["profile"].is_string())
+            .or(attached)
+    {
+        selected = source["profile"].as_str();
+        high = source["high_preference"] == true;
+        curve = source["manual_eq"].as_str().map(str::to_owned);
+        configured_adaptive = source["adaptive"] == true;
+    }
+    let (sink, profile, adaptive) = playback::selected(outputs, id, selected, configured_adaptive);
     let current = playback::describe(sink);
     let others: Vec<_> = outputs
         .iter()
@@ -187,18 +200,16 @@ fn snapshot(bar: bool) -> Result<Value> {
     let legacy = matches!(profile, "reference" | "game" | "balanced" | "air");
     let (eq_on, air_on) = effects(profile);
     let saved = if eq_on { curve.clone() } else { saved_curve() };
-    let preset = if sink["autoeq"].is_string() {
-        "AutoEQ"
-    } else {
-        presets::index(saved.as_deref()).map_or("Custom", |i| presets::PRESETS[i].0)
-    };
+    let (preset, eq_detail) = presets::describe(sink["autoeq"].as_str(), saved.as_deref());
     Ok(
         json!({"codec":codec,"output_ref":output.map(|n|n.reference()),
+        "eq_model":{"centers_hz":eq::CENTERS,"q":eq::Q,"default_db":eq::BASE_DB},
+        "eq_detail":eq_detail,"foreground":foreground,
         "can_retry":configured.is_some() && sink["eligible"]==true && sink["profile"].is_null(),
         "demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
         "sink":sink,"profile":profile,"high":high,"adaptive":adaptive,"eq":curve,
         "preferred_adaptive": if air_on {adaptive} else {prefer_adaptive()},
-        "playback":current,"other_outputs":others,"attached":outputs.iter().any(|o| o["profile"].is_string())}),
+        "playback":current,"other_outputs":others,"attached":attached.is_some()}),
     )
 }
 

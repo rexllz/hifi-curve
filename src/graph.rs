@@ -169,6 +169,8 @@ fn classify(p: &DictRef) -> Kind {
 }
 
 struct Endpoint {
+    manual: Option<String>,
+    high: Option<bool>,
     instance: Option<String>,
     meter: Option<String>,
     auto: Option<crate::autoeq::Match>,
@@ -554,6 +556,8 @@ impl Graph {
                 "air_status":live,
                 "autoeq":applied.map(|m|m.name),
                 "autoeq_weights":applied.map(|m|m.weights),
+                "manual_eq":inlet.and_then(|n|n.manual.as_deref()),
+                "high_preference":inlet.and_then(|n|n.high),
                 "id": id,
                 "object_serial": target,
                 "eligible": eligible,
@@ -757,6 +761,8 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                     .info(move |info| {
                         let mut state = graph.borrow_mut();
                         let entry = state.nodes.entry(id).or_insert_with(|| Endpoint {
+                            manual: None,
+                            high: None,
                             instance: None,
                             meter: None,
                             auto: None,
@@ -796,6 +802,12 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                                     p.get("node.description").and_then(crate::autoeq::lookup)
                                 }
                                 Kind::Input { .. } if inspect => {
+                                    entry.high =
+                                        p.get("hifi-curve.high-rate").and_then(|v| v.parse().ok());
+                                    entry.manual = p
+                                        .get("hifi-curve.manual-eq")
+                                        .and_then(|s| hifi_curve::eq::parse(s).ok())
+                                        .map(|g| g.map(|db| db.to_string()).join(","));
                                     p.get("hifi-curve.autoeq").and_then(crate::autoeq::lookup)
                                 }
                                 _ => None,
@@ -1019,6 +1031,8 @@ mod tests {
             graph.nodes.insert(
                 id,
                 Endpoint {
+                    manual: None,
+                    high: None,
                     instance: None,
                     meter: None,
                     auto: None,
@@ -1182,6 +1196,8 @@ mod tests {
         graph.nodes.insert(
             64,
             Endpoint {
+                manual: None,
+                high: None,
                 instance: None,
                 meter: None,
                 auto: None,

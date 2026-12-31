@@ -19,6 +19,21 @@ pub fn index(curve: Option<&str>) -> Option<usize> {
         .position(|(_, v)| super::eq::parse(v) == Ok(gains))
 }
 
+pub fn describe(device: Option<&str>, curve: Option<&str>) -> (&'static str, String) {
+    if let Some(device) = device {
+        return ("AutoEQ", format!("AutoEQ · {device}"));
+    }
+    let name = index(curve).map_or("Custom", |i| PRESETS[i].0);
+    (
+        name,
+        match name {
+            "Default" => "Default · gentle curve".into(),
+            "Flat" => "Flat · all bands at 0 dB".into(),
+            _ => name.into(),
+        },
+    )
+}
+
 pub fn step(current: Option<usize>, forward: bool) -> &'static str {
     let n = PRESETS.len();
     let next = match (current, forward) {
@@ -33,6 +48,13 @@ pub fn step(current: Option<usize>, forward: bool) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn distinguish_default_manual_and_matched_curves() {
+        assert_eq!(describe(None, None).1, "Default · gentle curve");
+        assert_eq!(describe(None, Some("0,0,0,0,-0")).0, "Flat");
+        assert_eq!(describe(None, Some("1.375,0,0,0,-0")).0, "Custom");
+        assert_eq!(describe(Some("Unknown X"), None).1, "AutoEQ · Unknown X");
+    }
     #[test]
     fn all_curves_round_trip_and_wrap() {
         for (i, (_, v)) in PRESETS.iter().enumerate().skip(1) {

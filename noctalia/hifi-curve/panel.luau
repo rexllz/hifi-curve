@@ -68,12 +68,16 @@ render = function()
       ui.label({ text = detail, color = route.adding and "primary" or "on_surface_variant", maxLines = 2 }),
       ui.label({ text = route.reason, fontSize = 12, color = "on_surface_variant", maxLines = 2 }),
     }))
+    local editable = not data.foreground and not busy
+    if data.foreground then
+      table.insert(rows, ui.label({ text = "Foreground session · Stop it in the terminal to edit effects.", fontSize = 12, maxLines = 2 }))
+    end
     if data.can_retry then
       table.insert(rows, ui.button({ text = "Filter unavailable · Retry session", enabled = not busy,
         onClick = function() request("retry") end }))
     end
     if data.legacy then
-      table.insert(rows, ui.button({ text = noctalia.tr("legacy"), enabled = not busy,
+      table.insert(rows, ui.button({ text = noctalia.tr("legacy"), enabled = editable,
         onClick = function() request("off") end }))
     end
     local function effect(id, checked, help, enabled)
@@ -82,7 +86,7 @@ render = function()
           ui.label({ text = noctalia.tr(id) }),
           ui.label({ text = help, fontSize = 12, color = "on_surface_variant", maxLines = 1 }),
         }),
-        ui.toggle({ key = id .. "-" .. tostring(checked) .. "-" .. round, checked = checked, enabled = enabled and not busy,
+        ui.toggle({ key = id .. "-" .. tostring(checked) .. "-" .. round, checked = checked, enabled = enabled and editable,
           onChange = function(value)
             local on = value == true or value == "true"
             if on ~= checked then request(id .. (on and "-on" or "-off")) end
@@ -106,18 +110,18 @@ render = function()
       end
       table.insert(rows, ui.row({ align = "center", gap = 6 }, {
         ui.label({ text = summary, fontSize = 12, maxLines = 2, flexGrow = 1 }),
-        ui.button({ text = data.adaptive and "Use classic" or "Use Air 2", controlSize = "sm", enabled = not busy,
+        ui.button({ text = data.adaptive and "Use classic" or "Use Air 2", controlSize = "sm", enabled = editable,
           onClick = function() request(data.adaptive and "adaptive-off" or "adaptive-on") end }),
       }))
     else
-      table.insert(rows, ui.button({ text = "Auto · EQ + Air 2 + high rates", controlSize = "sm", enabled = not busy,
+      table.insert(rows, ui.button({ text = "Auto · EQ + Air 2 + high rates", controlSize = "sm", enabled = editable,
         onClick = function() request("auto") end }))
     end
     table.insert(rows, ui.row({ align = "center", gap = 6 }, {
-      ui.button({ text = "‹", controlSize = "sm", enabled = not busy,
+      ui.button({ text = "‹", controlSize = "sm", enabled = editable,
         onClick = function() request("preset-prev") end }),
-      ui.label({ text = data.preset, fontWeight = "semibold", flexGrow = 1, maxLines = 1 }),
-      ui.button({ text = "›", controlSize = "sm", enabled = not busy,
+      ui.label({ text = data.eq_detail or data.preset, fontWeight = "semibold", flexGrow = 1, maxLines = 1 }),
+      ui.button({ text = "›", controlSize = "sm", enabled = editable,
         onClick = function() request("preset-next") end }),
     }))
     table.insert(rows, ui.row({ align = "center", gap = 6 }, {
@@ -129,7 +133,7 @@ render = function()
         onClick = function() request("demo-stop") end }),
     }))
     table.insert(rows, ui.row({ align = "center", gap = 8 }, {
-      ui.button({ text = busy and noctalia.tr("applying") or "Turn off", controlSize = "sm", enabled = not busy and data.profile ~= "off",
+      ui.button({ text = busy and noctalia.tr("applying") or "Turn off", controlSize = "sm", enabled = editable and data.profile ~= "off",
         onClick = function() request("off") end }),
       ui.label({ text = "Session", fontSize = 12, color = "on_surface_variant", flexGrow = 1 }),
       ui.button({ text = (data.muted and noctalia.tr("unmute") or noctalia.tr("mute")) .. " · " .. tostring(data.volume or "—") .. "%",

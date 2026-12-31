@@ -3,9 +3,8 @@
 use crate::Stereo;
 use std::{array, f64::consts::TAU};
 
-pub const CENTERS: [f64; 5] = [130., 350., 2300., 5000., 10000.];
-pub const BASE_DB: [f64; 5] = [0.5, -0.75, 1.0, 0., 0.5];
-const Q: [f64; 5] = [0.75, 0.9, 1.15, 1.5, 0.85];
+use crate::eq::Q;
+pub use crate::eq::{BASE_DB, CENTERS};
 // Centered median band energy from seven reference excerpts, measured at Q=1.4.
 // A voicing preference. There is no microphone or device calibration here.
 pub const REFERENCE: [f64; 5] = [5.497982, 4.984227, -1.438500, -5.149391, -3.894318];

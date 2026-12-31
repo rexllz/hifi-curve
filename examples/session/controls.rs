@@ -113,8 +113,20 @@ pub fn run(rig: &Rig) -> Result<()> {
     )?;
     second.stop()?;
     expect("direct", "Direct")?;
-    let mut eq = rig.run("eq", false)?;
+    let mut eq = rig.run_with_eq("eq", true, Some("1.5,0.75,0,-0.5,-0.5"))?;
     expect("eq", "EQ")?;
+    let current = read("status")?;
+    ensure(
+        current["foreground"] == true
+            && current["preset"] == "Warm"
+            && current["high"] == true
+            && current["sink"]["manual_eq"] == "1.5,0.75,0,-0.5,-0.5"
+            && current["eq_model"]["centers_hz"] == serde_json::json!(hifi_curve::tone::CENTERS)
+            && read("bar")?["tooltip"]
+                .as_str()
+                .is_some_and(|v| v.contains("Warm")),
+        "foreground EQ, rate request or bar details did not follow the worker",
+    )?;
     rig.add_output(
         "fixture.voice",
         90,
@@ -173,6 +185,10 @@ pub fn run(rig: &Rig) -> Result<()> {
         )?;
     }
     let view = read("status")?;
+    ensure(
+        view["preset"] == "Warm" && view["high"] == true && view["foreground"] == true,
+        "eligible secondary output lost the session settings",
+    )?;
     ensure(
         view["playback"]["eq"] == false && view["playback"]["adding"] == false,
         "another output supplied a stale effect",

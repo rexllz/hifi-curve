@@ -56,17 +56,29 @@ fn library() -> Result<PathBuf> {
     Err("missing DSP library. Build both targets with cargo build --release --locked".into())
 }
 
+#[derive(Default)]
+struct Settings<'a> {
+    multirate: bool,
+    high: bool,
+    manual: Option<&'a str>,
+}
+
 fn config(
     library: &Path,
     target: u64,
     profile: Profile,
-    multirate: bool,
+    settings: Settings<'_>,
     hint: Option<u32>,
     auto: Option<crate::autoeq::Match>,
     identity: (Option<&str>, &str),
 ) -> Result<String> {
     let (meter, instance) = identity;
     let lib = library.to_str().ok_or("library path must be UTF-8")?;
+    let manual = settings
+        .manual
+        .map(hifi_curve::eq::parse)
+        .transpose()?
+        .map(|gains| gains.map(|db| db.to_string()).join(","));
     let rate = hint
         .map(|r| format!("node.rate = 1/{r}"))
         .unwrap_or_default();
@@ -80,6 +92,13 @@ fn config(
                 .unwrap_or_default(),
         )
         .replace("@INSTANCE@", instance)
+        .replace(
+            "@MANUAL@",
+            &manual
+                .map(|s| format!(r#"hifi-curve.manual-eq = "{s}""#))
+                .unwrap_or_default(),
+        )
+        .replace("@HIGH@", if settings.high { "true" } else { "false" })
         .replace("@TARGET@", &target.to_string())
         .replace(
             "@METER@",
@@ -88,7 +107,10 @@ fn config(
                 .unwrap_or_default(),
         )
         .replace("@MODE@", profile.name())
-        .replace("@BRIDGE@", if multirate { "true" } else { "false" })
+        .replace(
+            "@BRIDGE@",
+            if settings.multirate { "true" } else { "false" },
+        )
         .replace("@PROFILE@", &(profile as u8).to_string())
         .replace(
             "@QUANTUM@",
@@ -161,7 +183,11 @@ impl Host {
             &self.library,
             target,
             self.profile,
-            multirate,
+            Settings {
+                multirate,
+                high: self.high,
+                manual: self.eq.as_deref(),
+            },
             hint,
             auto,
             (name, &instance),
@@ -256,7 +282,7 @@ mod tests {
             Path::new("/an @RATE@ \"odd\" file.so"),
             52,
             Profile::Game,
-            false,
+            Settings::default(),
             None,
             None,
             (None, "test"),
@@ -267,5 +293,30 @@ mod tests {
         assert!(cfg.contains("object.serial"));
         assert!(!cfg.contains("force-rate"));
         assert!(!cfg.contains("node.rate ="));
+        assert!(cfg.contains("hifi-curve.high-rate = false"));
+        assert!(!cfg.contains("hifi-curve.manual-eq"));
+    }
+
+    #[test]
+    fn only_normalized_eq_values_can_be_published() {
+        let make = |manual| {
+            config(
+                Path::new("/test.so"),
+                42,
+                Profile::Eq,
+                Settings {
+                    manual: Some(manual),
+                    high: true,
+                    ..Default::default()
+                },
+                None,
+                None,
+                (None, "test"),
+            )
+        };
+        let cfg = make("0,1.00,-0.5,0,3e-1").unwrap();
+        assert!(cfg.contains(r#"hifi-curve.manual-eq = "0,1,-0.5,0,0.3""#));
+        assert!(cfg.contains("hifi-curve.high-rate = true"));
+        assert!(make("0,1,0,0,1\" test").is_err());
     }
 }

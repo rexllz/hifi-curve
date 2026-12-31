@@ -53,6 +53,8 @@ Air 2 shows a recent activity bar, an estimated spectral edge when available, an
 
 The controls run a transient user service. A profile change stops any active installed Hi-Fi Curve service for this session. Turning both switches off stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
 
+When a foreground command such as `hifi-curve run eq --high-rate --eq=1.5,0.75,0,-0.5,-0.5` owns the filters, both UIs show its settings and lock effect changes. The demo and output volume remain available. Stop the foreground process with Ctrl+C to edit the session. New workers also publish the current EQ choice on the live bar tooltip. A worker from a prior build can lack these fields. Stop it and start the new build once.
+
 ## Audition a preset
 
 Press **Play original** or **Play 10 kHz cut** in either panel. Both control one local music stream through PipeWire's `pw-play`. Each press starts from zero, including repeated presses of the same button. The [CC0 stereo excerpt](../control/assets/README.md) plays four times (about 37 seconds total). **Stop** ends just that stream. Closing the panel or disabling EQ leaves it playing until it finishes. Use Bluetooth stereo for comparisons. Headset call routes can play the sample without any effects.
@@ -65,9 +67,11 @@ To check the demo on a private virtual output, build the whole workspace with `c
 
 ## Session equalizer
 
-Select one of eight presets or drag the sliders and press **Apply EQ** (or **Enable EQ**). Applying enables EQ and keeps Air as selected. **Use auto** enables EQ and clears the manual override. Each eligible output uses its own [offline AutoEq match](../data/README.md) or Default. The panel shows AutoEQ only for a matched filter. Bluetooth call mode bypasses both effects. The last applied weights are remembered in `$XDG_RUNTIME_DIR/hifi-control.eq` for this login, even across direct playback. The chart shows only the fixed EQ.
+Select one of eight presets or drag the sliders and press **Apply EQ** (or **Enable EQ**). Applying enables EQ and keeps Air as selected. **Use auto** enables EQ and clears the manual override. Each eligible output uses its own [offline AutoEq match](../data/README.md) or Default. The panel shows AutoEQ only for a matched filter. Bluetooth call mode bypasses both effects. The last applied weights are remembered in `$XDG_RUNTIME_DIR/hifi-control.eq` for this login, even across direct playback. The chart shows only the fixed EQ. Its center frequencies, Q and reference gains come from the same Rust constants as the playback engine. The displayed peak is the largest boost sampled along that response curve. An actual track can still clip at a different frequency or with less boost.
 
 Neither switch applies a full-band volume envelope, fixed trim or lookahead limiter. Adaptive Air controls the level of its own synthetic addition. A stereo sample pair above full scale is scaled together for that frame only. This can distort loud peaks and leaves intersample overs possible. Reduce boosts if needed. The presets are listening preferences without device-specific calibration.
+
+**Default** uses a mild curve of +0.50, −0.75, +1.00, 0 and +0.50 dB. **Flat** sets every band to 0 dB and overrides device matching. Turning EQ off skips the EQ stage. With EQ and Air both off the graph returns to ordinary direct playback.
 
 The five weights are in dB at 130, 350, 2300, 5000 and 10000 Hz. Each accepts −4 to +4. The bands overlap, so actual response can exceed an individual weight. Examples for one session follow.
 

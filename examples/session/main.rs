@@ -409,10 +409,12 @@ fn autoeq(rig: &Rig) -> Result<()> {
     })?;
     let _manual = rig.run_with_eq("eq", false, Some("0,0,0,0,0"))?;
     wait_for("manual curve wins", || {
-        Ok(rig
-            .status()?
-            .iter()
-            .all(|s| s["profile"] == "eq" && s["autoeq"].is_null()))
+        Ok(rig.status()?.iter().all(|s| {
+            s["profile"] == "eq"
+                && s["autoeq"].is_null()
+                && s["manual_eq"] == "0,0,0,0,0"
+                && s["high_preference"] == false
+        }))
     })?;
     println!("PASS  AutoEq hotplug, unknown output and manual override");
     Ok(())

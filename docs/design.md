@@ -33,6 +33,8 @@ Air 2 recognizes [PipeWire playback roles](https://docs.pipewire.org/group__pw__
 | `air_status` | Recent detector and route snapshot for active Adaptive playback. Null when no report is available. |
 | `algorithmic_delay_frames` | Expected buffering from the selected DSP and the estimated graph rate |
 | `reported_delay_frames` | Frame component of the filter's SPA process latency. Excludes queueing, device and acoustic delay. |
+| `manual_eq`, `autoeq_weights` | Five normalized gains if an explicit curve or a matched device curve was applied. Both can be empty for the built-in default. |
+| `high_preference` | The worker’s requested high-rate option, independent of the negotiated clock. |
 | `best_high_rate_hz` | Highest candidate advertised by a qualifying wired node. The server's allowed rates can further restrict this. |
 | `profile`, `effective_profile` | Requested profile and estimated active DSP mode using the filter rate or, if unknown, the device rate |
 

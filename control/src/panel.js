@@ -7,7 +7,7 @@ let state, writing = false, dragging = false, sequence = 0;
 const khz = n => n ? (n/1000)+" kHz" : "—";
 
 let chips=[];
-const centers=[130,350,2300,5000,10000], base=[.5,-.75,1,0,.5];
+let centers=[], base=[], resonance=[], bandsUI=[];
 const weights = s => (s.sink?.autoeq_weights || s.saved_eq)?.split(",").map(Number) || base;
 let draft = null;
 function edit(values) {
@@ -24,19 +24,24 @@ function initPresets(presets) {
     return [button,values.split(",").map(Number)];
   });
 }
-const bandsUI=centers.map((hz,index)=>{
-  const label=document.createElement("label");
-  label.className="row";
-  label.innerHTML='<span>'+hz+' Hz</span><input type="range" min="-4" max="4" step="0.25" disabled><output></output>';
-  const slider=label.querySelector("input");
-  slider.oninput=()=>{
-    const next=(draft || weights(state)).slice();
-    next[index]=Number(slider.value);
-    edit(next);
-  };
-  $("bands").append(label);
-  return [slider,label.querySelector("output")];
-});
+function initEqualizer(model) {
+  centers=model.centers_hz;
+  resonance=model.q;
+  base=model.default_db;
+  bandsUI=centers.map((hz,index)=>{
+    const label=document.createElement("label");
+    label.className="row";
+    label.innerHTML='<span>'+hz+' Hz</span><input type="range" min="-4" max="4" step="0.25" disabled><output></output>';
+    const slider=label.querySelector("input");
+    slider.oninput=()=>{
+      const next=(draft || weights(state)).slice();
+      next[index]=Number(slider.value);
+      edit(next);
+    };
+    $("bands").append(label);
+    return [slider,label.querySelector("output")];
+  });
+}
 function displayEq(s) {
   const db=draft||weights(s);
   for(const [button,gains] of chips) button.setAttribute("aria-pressed",db.every((v,i)=>v===gains[i]));
@@ -44,20 +49,21 @@ function displayEq(s) {
     input.value=db[i];
     output.textContent=(db[i]>0?"+":"")+Number(db[i]).toFixed(2)+" dB";
   });
-  $("eqStatus").textContent=draft?"Draft · press Apply":s.sink?.autoeq?"AutoEQ · "+s.sink.autoeq:s.preset+(s.eq_on?" · Selected":" · EQ off");
-  $("eqNote").textContent="Large boosts may distort. Reduce boosts if you hear rough peaks.";
+  $("eqStatus").textContent=draft?"Draft · press Apply":s.eq_detail+(s.eq_on?"":" · EQ off");
   $("apply").textContent=s.eq_on?"Apply EQ":"Enable EQ";
-  chart(db,s.sink?.filter_rate_hz>=44100 ? s.sink.filter_rate_hz : 48000, !s.playback.eq || !!draft);
+  chart(db,s.sink?.filter_rate_hz>=32000 ? s.sink.filter_rate_hz : 48000, !s.playback.eq || !!draft || s.legacy);
 }
 $("reset").onclick=()=>request("eq-on/default");
 $("apply").onclick=()=>request(!draft?"eq-on":"eq-on/"+draft.join(","));
 function chart(db,rate,preview) {
-  const bands=centers.map((f,i)=>[f,[.75,.9,1.15,1.5,.85][i],db[i]]);
+  const bands=centers.map((f,i)=>[f,resonance[i],db[i]]);
   const scale=Math.max(2,Math.ceil(1.65*Math.max(...db.map(Math.abs))));
   $("topDb").textContent="+"+scale;
   $("bottomDb").textContent="−"+scale;
-  const x = f => 52+796*Math.log10(f/20)/3;
-  const marks = [20,100,500,2000,10000,20000];
+  const maximum=Math.min(20000,rate/2);
+  const decades=Math.log10(maximum/20);
+  const x = f => 52+796*Math.log10(f/20)/decades;
+  const marks = [20,100,500,2000,10000,maximum];
   $("ticks").replaceChildren();
   for (const f of marks) {
     const label = document.createElementNS("http://www.w3.org/2000/svg","text");
@@ -66,9 +72,9 @@ function chart(db,rate,preview) {
     label.textContent = f>=1000 ? f/1000+"k" : f+"";
     $("ticks").append(label);
   }
-  let line = "";
+  let line = "", peak = 0;
   for (let i=0;i<=360;i++) {
-    const f = 20*10**(i/120), w = 2*Math.PI*f/rate;
+    const f = 20*10**(decades*i/360), w = 2*Math.PI*f/rate;
     let re = 1, im = 0;
     for (const [center,q,db] of bands) {
       const a = 2*Math.PI*center/rate;
@@ -76,8 +82,11 @@ function chart(db,rate,preview) {
       const g = (10**(db/20)-1)*b/(b*b+c*c);
       re += g*b; im += g*c;
     }
-    line += (i?"L":"M")+x(f).toFixed(1)+" "+(71-980/scale*Math.log10(Math.hypot(re,im))).toFixed(2);
+    const response=20*Math.log10(Math.hypot(re,im));
+    peak=Math.max(peak,response);
+    line += (i?"L":"M")+x(f).toFixed(1)+" "+(71-49*response/scale).toFixed(2);
   }
+  $("eqNote").textContent=peak>.05 ? "Curve peak ≈ +"+peak.toFixed(1)+" dB · Reduce boosts if peaks sound rough." : "No boost in this EQ curve.";
   $("path").setAttribute("d",line);
   $("area").setAttribute("d",line+"L848 128H52Z");
   $("caption").textContent = (preview?"EQ preview at ":"EQ response only at ")+khz(rate);
@@ -102,7 +111,7 @@ function drawAir(s) {
 }
 function draw(s) {
   const out=s.sink, p=s.playback;
-  if (!chips.length) initPresets(s.presets);
+  if (!chips.length) { initPresets(s.presets); initEqualizer(s.eq_model); }
   drawAir(s);
   $("name").textContent=s.name;
   $("retry").hidden=!s.can_retry;
@@ -122,6 +131,7 @@ function draw(s) {
     out?.wireless ? "Wired devices only" : out?.best_high_rate_hz ? "Wired · up to "+khz(out.best_high_rate_hz) : "No higher rate advertised";
   $("hint").textContent=[s.codec,p.reason].filter(Boolean).join(" · ");
   const notes=[];
+  if (s.foreground) notes.push("Foreground session · Stop it in the terminal to edit effects here.");
   if (p.linked) {
     notes.push([p.filter_rate && "Filter "+p.filter_rate,
       p.input_streams+" filtered",p.direct_streams+" direct"].filter(Boolean).join(" · "));
@@ -148,6 +158,9 @@ function controls() {
   $("volume").disabled ||= state.volume==null || !state.output_ref;
   $("mute").disabled ||= state.volume==null || !state.output_ref;
   $("retry").disabled ||= !state.can_retry;
+  if (state.foreground) {
+    for (const el of document.querySelectorAll(".profiles input,#airMode button,#legacy,#eqPanel button,#eqPanel input,#off")) el.disabled=true;
+  }
 }
 async function request(action="status") {
   if (writing) return;
@@ -160,7 +173,7 @@ async function request(action="status") {
     const s = await res.json();
     if (seq!==sequence) return;
     if (!res.ok) throw Error(s.error);
-    if (state && (state.output_ref!==s.output_ref || state.saved_eq!==s.saved_eq || (writing && action.includes("/") && !action.startsWith("volume/")))) {
+    if (state && (s.foreground!==state.foreground || state.output_ref!==s.output_ref || state.saved_eq!==s.saved_eq || (writing && action.includes("/") && !action.startsWith("volume/")))) {
       draft=null;
     }
     state = s; draw(s);
@@ -172,6 +185,7 @@ async function request(action="status") {
       state = null; draft=null; dragging=false;
       $("retry").hidden=true;
       $("eqStatus").textContent="No current settings";
+      $("eqNote").textContent="";
       $("level").textContent="—";
       $("listening").textContent="Demo state unknown";
       $("notice").dataset.network = "true";

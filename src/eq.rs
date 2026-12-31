@@ -1,5 +1,11 @@
 //! Shared wire format for the five fixed EQ weights. Validate before switching.
 pub const ARG: &str = "--eq=";
+/// Center frequency, reference gain and pole Q shared by the DSP and the
+/// interactive chart. Manual settings replace only the gains.
+pub const CENTERS: [f64; 5] = [130., 350., 2300., 5000., 10000.];
+pub const BASE_DB: [f64; 5] = [0.5, -0.75, 1.0, 0., 0.5];
+pub const Q: [f64; 5] = [0.75, 0.9, 1.15, 1.5, 0.85];
+
 pub fn parse(text: &str) -> Result<[f64; 5], &'static str> {
     const ERROR: &str = "Expected five comma-separated EQ values from -4 to +4 dB";
     let mut parts = text.split(',');
