@@ -4,6 +4,29 @@ use super::{Result, Rig, Task, ensure, wait_for};
 use serde_json::Value;
 use std::fs::File;
 
+// Keep two live, distinct ports on each side, but connect each to
+// the other channel. Count-only checks would incorrectly approve this.
+fn cross_pair(rig: &Rig, inlet: bool) -> Result<()> {
+    let outputs = rig.output("pw-link", &["-o"])?;
+    let inputs = rig.output("pw-link", &["-i"])?;
+    let source = outputs
+        .lines()
+        .map(str::trim)
+        .find(|p| p.ends_with(":output_FL") && p.starts_with("hifi-curve.out.") != inlet)
+        .ok_or("missing left source")?;
+    let sink = inputs
+        .lines()
+        .map(str::trim)
+        .find(|p| p.ends_with(":playback_FL") && p.starts_with("hifi-curve.in.") == inlet)
+        .ok_or("missing left destination")?;
+    let right = source.replace(":output_FL", ":output_FR");
+    let destination = sink.replace(":playback_FL", ":playback_FR");
+    rig.output("pw-link", &["-d", source, sink])?;
+    rig.output("pw-link", &["-d", &right, &destination])?;
+    rig.link(source, &destination)?;
+    rig.link(&right, sink)
+}
+
 pub fn run(rig: &Rig) -> Result<()> {
     ensure(rig.adaptive, "use --adaptive --controls")?;
     let control = rig.bin.with_file_name("hifi-control");
@@ -139,6 +162,23 @@ pub fn run(rig: &Rig) -> Result<()> {
     )?;
     second.stop()?;
     expect("direct", "Direct")?;
+    for inlet in [false, true] {
+        let mut crossed = rig.run("eq-air", false)?;
+        expect("extending", "EQ+A2")?;
+        cross_pair(rig, inlet)?;
+        let route = read("status")?;
+        ensure(
+            route["playback"]["linked"] == false && route["playback"]["adding"] != true,
+            "a crossed stereo pair was reported as healthy",
+        )?;
+        expect("direct", "Direct")?;
+        ensure(
+            crossed.0.try_wait()?.is_none(),
+            "crossed links stopped the controller",
+        )?;
+        crossed.stop()?;
+        expect("direct", "Direct")?;
+    }
     let mut eq = rig.run_with_eq("eq", true, Some("1.5,0.75,0,-0.5,-0.5"))?;
     expect("eq", "EQ")?;
     let current = read("status")?;
@@ -225,7 +265,7 @@ pub fn run(rig: &Rig) -> Result<()> {
     )?;
     eq.stop()?;
     println!(
-        "PASS  bar and dashboard agree on idle, synthesis, mixed, speech, mono, production, broken input and return links, direct, EQ and voice routes across 36 switches"
+        "PASS  bar and dashboard agree on idle, synthesis, mixed, speech, mono, production, broken and crossed input and return links, direct, EQ and voice routes across 36 switches"
     );
     Ok(())
 }

@@ -159,7 +159,7 @@ pub fn describe(node: &Value) -> Value {
         "call" => "Bluetooth call path. Effects are off.",
         "excluded" => "This output is outside the stereo playback path.",
         "idle" => "Start playback to check the active route.",
-        "incomplete" => "A stereo link is incomplete. Check the output.",
+        "incomplete" => "Check for missing or crossed stereo links.",
         "direct" => "Playback goes directly to this output.",
         "checking" => "Waiting for a verified playback reading.",
         "unsupported" => "Air is unavailable at this processing rate.",
