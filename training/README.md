@@ -2,7 +2,7 @@
 
 This separate Rust workspace is for offline experiments. Playback embeds the selected weights at build time and needs no training tools or GPU. See the [model card](../model/adaptive/README.md) and [held-out results](../docs/adaptive.md#held-out-recordings).
 
-The [longer context study](studies/README.md), [two-stage experiment](studies/calibration.md) and [centered context experiment](studies/context.md) have reproducible patches, candidate weights and different evaluation panels. Keep their workspaces separate. The centered context study applies two patches in order.
+The [longer context study](studies/README.md), [two-stage experiment](studies/calibration.md) and [centered context experiment](studies/context.md) have reproducible patches, candidate weights and different evaluation panels. Keep their workspaces separate. To retrain Film, apply the two centered study patches in order on the pinned commit. To evaluate the shipping stream use the regular checkout and pass `film` as the model to `evaluate`. See the [comparison with the frozen experiment](studies/context.md).
 
 ## Inspect the results without downloading audio
 

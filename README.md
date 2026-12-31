@@ -2,7 +2,7 @@
 
 # Hi-Fi Curve
 
-[**Listen first**](https://rexllz.github.io/hifi-curve/?lang=en) · [**中文介绍与试听**](https://rexllz.github.io/hifi-curve/?lang=zh) · [Blind comparison](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en) · [Controls](docs/controls.md) · [Evidence](#evidence)
+[**Listen first**](https://rexllz.github.io/hifi-curve/?lang=en) · [**中文介绍与试听**](https://rexllz.github.io/hifi-curve/?lang=zh) · [Blind comparison](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en) · [Air 2 vs Film](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en&compare=film) · [Controls](docs/controls.md) · [Evidence](#evidence)
 
 A local stereo playback filter for Linux. Use a five-band **EQ** to change tone, **Air 2** to add a little synthetic treble where a recording appears to lose it, or both. Switch both off to remove the session filters. Games, browsers and music players that follow normal PipeWire and WirePlumber routing can share these settings. Keep the physical headphones or speakers selected.
 
@@ -22,9 +22,19 @@ Native PipeWire / PulseAudio compatibility / routed ALSA
 
 [Listen to the same five seconds](https://rexllz.github.io/hifi-curve/?lang=en) through MP3, AAC, Opus or an artificial cutoff. Compare decoded input, Air 2 and the original. The [guide source](site/README.md) explains the plots and packaging.
 
-[Open the listening room](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en). Turn other audio effects off for the comparison. Press A to hear the deliberately bandwidth-limited loop, then B to hear Air 2 on the same input. Every play starts at the beginning. Choose **As recorded** or load a local clip and try the 12-trial ABX test. The [offline player](docs/browser.md) runs Rust in WebAssembly. Only the page's own clip is processed.
+[Open the listening room](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en). Turn other audio effects off for the comparison. Press A to hear the deliberately bandwidth-limited loop, then B to hear Air 2 on the same input. Every play starts at the beginning. Choose **As recorded** or load a local clip and try six blind preference rounds or a 12-trial ABX test. The [offline player](docs/browser.md) runs Rust in WebAssembly. Only the page's own clip is processed.
 
 [![Listening room with the waveform, comparison controls and route information](docs/listening-room.png)](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en)
+
+## Which version should I try?
+
+| Use | Start here | DSP delay at 48 kHz |
+| --- | --- | ---: |
+| Games, instruments or live communication | Direct or EQ only | No extra buffer |
+| Video, music and general listening | Air 2 with or without EQ | 5 ms |
+| Comparing a familiar film or album | Try Film with the same EQ | 90.33 ms total |
+
+**Film is an optional trial.** The second network uses a little future audio to adjust the treble predicted by Air 2. It affects all the apps on a filtered output, including while synthesis waits. Check voices against the picture. Choose **Air 2** again if you hear a delay or prefer the original result. The [blind comparison](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en&compare=film) aligns the sounds so you can assess tone. It cannot test lip sync.
 
 ## Live dashboard and desktop controls
 
@@ -39,7 +49,7 @@ cd hifi-curve
 
 1. A fresh install leaves processing off. Start a song or video and check **Current path**. Select **EQ** to use a matching headphone curve or a gentle general preset. [Flat](docs/controls.md#session-equalizer) sets all five weights to zero.
 2. With Air off, **Auto setup** selects EQ, Air 2 and a high-rate preference for wired devices. Use the individual switches to keep the current sample rate preference. A first Air switch selects Air 2. If a previous session has Classic selected, choose **Air 2** explicitly.
-3. The switches show the request. The [status bar and panel](docs/controls.md#read-the-top-bar-at-a-glance) show the active path. **EQ+A2** means synthesis is happening now. **EQ** can mean Air 2 is waiting. Mixing two streams or an uncertain input keeps the original, aligned signal and any selected EQ.
+3. The switches show the request. The [status bar and panel](docs/controls.md#read-the-top-bar-at-a-glance) show the active path. **EQ+A2** or **EQ+Film** means synthesis is happening now. **EQ** can mean Air 2 is waiting. Mixing two streams or an uncertain input keeps the original, aligned signal and any selected EQ.
 4. To stop the dashboard session, turn both switches off or run `~/.local/bin/hifi-control off`. Closing the tab leaves the effects running. An [upgrade](docs/controls.md#source-and-upgrades) can reuse a running preview's settings with `~/.local/bin/hifi-control reload`.
 
 For the optional Noctalia panel use `./install.sh --noctalia`. The [volume shortcut](docs/controls.md#noctalia-and-niri) and [JSON bar widget](docs/controls.md#read-the-top-bar-at-a-glance) are independent. Leave submodules uninitialized for normal use. [Dependabot](data/README.md#updates) tracks AutoEq separately.
@@ -69,13 +79,14 @@ In the table, use `target/release/` before a command to run it from the checkout
 | `hifi-curve run air-only` | Classic Air alone | 5 ms |
 | `hifi-curve run eq-air` | Classic Air followed by EQ | 5 ms |
 | `hifi-curve run air-only --adaptive` | Follow the live spectrum and output, leave EQ off | 5 ms |
+| `hifi-curve run eq-air --film` | Air 2 with the optional second model followed by EQ | 90.33 ms |
 | `hifi-curve run auto` | Adaptive Air, EQ and wired high-rate preference | 5 ms |
 | `hifi-curve run eq --high-rate` | Suggest up to 192 kHz on a capable wired device | 0 ms |
 | `hifi-curve run eq-air --high-rate` | Classic and EQ at supported rates, prefer high wired rates | 5 ms |
 
 The two switches cover normal stereo playback across applications. They use no fixed attenuation or lookahead limiter. If a stereo frame exceeds full scale, only that frame is scaled to fit. Large boosts can still cause distortion and intersample overs. The old `balanced`, `reference`, `game` and `air` commands keep their previous behavior for compatibility, including the older limiter where applicable.
 
-The command above includes both Air models. A plain `cargo build` omits them. The per-user installer includes both and leaves Air switched off. **Playback runs on the CPU**. No GPU, vendor runtime or model download is required. For unprocessed routing, exit the foreground program or stop the service.
+The neural build includes Classic, Air 2 and the optional Film stage. A plain `cargo build` omits them. A fresh per-user install includes the models and leaves Air switched off. **Playback runs on the CPU**. No GPU, vendor runtime or model download is required. For unprocessed routing, exit the foreground program or stop the service.
 
 [Adaptive Air](docs/adaptive.md) looks for missing upper bands in the decoded samples, even when the application reports 48 kHz. It accounts for a narrow output, wireless playback and simultaneous streams. The original Air model remains the default for `air-only` and `eq-air`. A 192 kHz graph creates more samples per second. Synthesizing plausible high frequencies cannot undo lossy encoding or reproduce the original master. The [separate Rust trainer](training/README.md) can compare CPU and Vulkan speed locally.
 
@@ -131,8 +142,9 @@ To remove the [optional controls](docs/controls.md#remove-the-integration), stop
 ## Evidence
 
 - **Ordinary playback.** [Air 2 results](docs/adaptive.md#final-87-recording-check) include 87 previously unused recordings. Of 855 degraded variants from the 57 with adequate reference treble, 392 reduced 12–20 kHz spectral magnitude error by at least one percentage point, 442 changed less and 21 worsened by that much. The mean improvement was 3.59 pp and the median was 0.42 pp. The strongest results were on low-bitrate MP3. Opus at 96 kb/s showed little change. This measures a spectral difference. Listener preference remains untested.
-- **Latency and reliability.** [Isolated tests](docs/integration.md) cover SDL, Firefox, AAC and Opus playback, routed ALSA, link failures, policy restarts and two ten-minute runs on virtual outputs. Both runs recorded zero tracked PipeWire errors. At 48 kHz Air adds 5 ms of DSP delay. Physical latency, individual commercial games and specific DAC or Bluetooth combinations need local verification.
+- **Latency and reliability.** [Isolated tests](docs/integration.md) cover SDL, Firefox, AAC and Opus playback, routed ALSA, link failures, policy restarts and two ten-minute runs on virtual outputs. Both runs recorded zero tracked PipeWire errors. At 48 kHz Air 2 adds 5 ms of DSP delay. [Film measurements](docs/integration.md#film-timing) cover the six supported graph rates. Physical latency, individual commercial games and specific DAC or Bluetooth combinations need local verification.
 - **More processing time.** [84 training runs](training/studies/README.md) explored different context lengths, features and widths. [Four later runs](training/studies/calibration.md) taught a second stage to shape the correction. Neither heavier approach passed its full screen. The [5 ms versus 65 ms listening lab](https://rexllz.github.io/hifi-curve/listening-lab.html?lang=en) lets you compare the two complete systems.
+- **Film trial.** [Eight further runs](training/studies/context.md) bring the search to 96 fits. On a separate 40-recording test, the selected second model reduced 12–20 kHz error by another 0.43 percentage points on average. Among 555 eligible degraded cases, 47 improved by at least a point over regular Air 2, 13 worsened by at least a point and the median difference was zero. The [live controls](docs/controls.md) keep this trial opt-in.
 - **Reproduce.** See the [Air 2 model card](model/adaptive/README.md), [training guide](training/README.md), [signal path](docs/design.md), [security notes](SECURITY.md) and earlier [0.2](docs/validation.md) and [0.1](docs/results.md) reports. The test sets and metrics differ between generations.
 
 ## License

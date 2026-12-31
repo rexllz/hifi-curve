@@ -2,7 +2,7 @@
 
 ## Independent effects
 
-The live controls select direct routing, `eq`, `air-only` or `eq-air`. Turning both effects off removes the filter. Synthesis runs first at 48 kHz and adds 240 model frames plus any [rate conversion delay](#multirate-air). Fixed EQ adds no buffering. With Air alone the tone stage is skipped. With both on the EQ runs even when the graph clock prevents synthesis. Only a stereo frame exceeding full scale is divided by its largest absolute sample. There is no gain envelope, fixed trim or oversampled peak detector on these paths. Peaks between samples remain possible.
+The live controls select direct routing, `eq`, `air-only` or `eq-air`. Turning both effects off removes the filter. Synthesis runs first at 48 kHz and adds 240 model frames (4,336 for Film) plus any [rate conversion delay](#multirate-air). Fixed EQ adds no buffering. With Air alone the tone stage is skipped. With both on the EQ runs even when the graph clock prevents synthesis. Only a stereo frame exceeding full scale is divided by its largest absolute sample. There is no gain envelope, fixed trim or oversampled peak detector on these paths. Peaks between samples remain possible.
 
 The older named profiles remain available to existing service files and the offline comparison player. The linked peak detector and variable tone correction below apply only to those legacy profiles. [Adaptive Air](adaptive.md) varies the synthesized contribution independently of EQ.
 
@@ -29,7 +29,8 @@ Air 2 recognizes [PipeWire playback roles](https://docs.pipewire.org/group__pw__
 | `rate_hz` | Device node's negotiated PCM format |
 | `filter_rate_hz`, `filter_rate_source` | Return or input format where specified. A rate-less adapter uses the scheduling driver's format, marked `driver`. Unknown values stay null. |
 | `air_model_rate_hz` | Air analysis rate when the effective mode includes the model. It can differ from both the graph and device rates. This does not indicate whether synthesis fired. |
-| `adaptive` | The worker has the Adaptive renderer selected. |
+| `adaptive` | The worker selected the Adaptive renderer, including Film. |
+| `film` | The worker selected the optional second network. Check `air_status` for activity. |
 | `air_status` | Recent detector and route snapshot for active Adaptive playback. Null when no report is available. |
 | `algorithmic_delay_frames` | Expected buffering from the selected DSP and the estimated graph rate |
 | `reported_delay_frames` | Frame component of the filter's SPA process latency. Excludes queueing, device and acoustic delay. |
@@ -59,7 +60,7 @@ The project installer does not install global client rules. See [PipeWire proper
 
 ## Multirate Air
 
-With `air-only` or `eq-air`, either `--adaptive` or `--high-rate` enables this path. Only `--high-rate` requests a different clock. The graph rate determines the conversion ratio. Both the neural network and the filters use portable CPU operations. No weights or external runtime need to be installed. At 48 kHz the conversion path is skipped.
+With `air-only` or `eq-air`, `--adaptive`, `--film` or `--high-rate` enables this path. Only `--high-rate` requests a different clock. The graph rate determines the conversion ratio. Both the neural network and the filters use portable CPU operations. No weights or external runtime need to be installed. At 48 kHz the conversion path is skipped.
 
 ```text
 graph PCM ─┬─ original at graph rate, delayed ───────────────────┐
@@ -74,6 +75,13 @@ The two polyphase windowed-sinc filters use a Kaiser window with beta 10. They s
 | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | Delay in graph frames | 368 | 240 | 588 | 640 | 1,176 | 1,280 |
 | Added milliseconds | 8.34 | 5.00 | 6.67 | 6.67 | 6.67 | 6.67 |
+
+| Film graph kHz | 44.1 | 48 | 88.2 | 96 | 176.4 | 192 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Delay in graph frames | 4,131 | 4,336 | 8,115 | 8,832 | 16,229 | 17,664 |
+| Added milliseconds | 93.67 | 90.33 | 92.01 | 92.00 | 92.00 | 92.00 |
+
+The [Film stage](../src/film.rs) adds a 2,048-frame window and four 512-frame hops at 48 kHz. It applies a shared stereo gain to the first stage's addition in each upper band before conversion to the graph rate. It keeps an independent queue of original samples. A route change drops queued edits and resets analysis without discarding the original. [Graph measurements](integration.md#film-timing) verify the extra delay.
 
 For other rates and for sessions without the option, the normal profile fallback applies. Direct, EQ-only and legacy modes keep their existing timing. The LADSPA latency port advertises graph frames at activation and during processing. These figures exclude queues, conversion outside the filter, Bluetooth and device latency.
 

@@ -18,8 +18,9 @@ Start a stereo stream in a browser, game or player using normal PipeWire routing
 | `run auto` | Selects `eq-air --adaptive --high-rate`. EQ uses a local device match when available and a mild five-band curve otherwise. |
 | `run air-only --adaptive` | Follows supported graph clocks without requesting a faster one. Leaves EQ off. |
 | `run eq-air --adaptive` | Runs Adaptive before EQ without a high-rate request. |
+| `run eq-air --film` | Uses the optional second model before EQ. All filtered applications gain 90–94 ms of total processing delay. |
 | `run air-only` or `run eq-air` | Uses Classic Air. Add `--high-rate` for Classic across supported rates. |
-| [Dashboard or Noctalia](controls.md) | Select **Auto setup** with Air off. With Air on, compare **Classic** and **Air 2**. EQ and Air can each be disabled. |
+| [Dashboard or Noctalia](controls.md) | Select **Auto setup** with Air off. With Air on, compare **Classic**, **Air 2** and **Film**. EQ and Air can each be disabled. |
 
 To compare the effect itself, keep volume, EQ and graph rate fixed. Use **Play 10 kHz cut** after each change. Every press restarts the same local passage. Compare with **Play original** through the same route. An ABX test can reveal an audible difference. Test preference separately. Changing the filter profile may briefly interrupt playback.
 

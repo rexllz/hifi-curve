@@ -30,7 +30,7 @@ The **six preference trials** answer which version you like better. The two butt
 
 Both tests require different audio and measurable loudness. They match the levels during the exercise and restore your previous setting afterward. Changing the input, route or pair cancels the run. All results last only in this page.
 
-The 12-trial ABX exercise requires two different renders and measurable loudness. It locks matching and hides levels, activity, processing labels and the original button. A and B are fixed. X is chosen independently as A or B on each trial. Play all three before guessing. The score appears only at the end. Changing the file, excerpt, processing pair, input condition or route resets the run.
+The **12-trial ABX exercise** hides levels, activity, processing labels and the original button. A and B are fixed. X is chosen independently as A or B on each trial. Play all three before guessing. The score appears only at the end.
 
 For one fixed, completed 12-trial test with independent fair guesses, 10 or more correct has probability 79/4096. Repeated attempts, practice, selective reporting and early stopping change that interpretation. Discrimination and preference answer different questions.
 

@@ -178,6 +178,9 @@
     idle: ["Paused","暂停播放"]
   };
   const reasons = {
+    film: ["Air 2 Film is active", "Air 2 Film 正在补高频",
+      "A second model uses the next few frames to refine the added treble. It can reduce it, leave it out or add a little more.",
+      "第二个模型会多听后面一小段，再决定哪些高频需要少补、不补，或者多补一点。"],
     direct: ["Direct playback", "系统直连",
       "Both switches are off. The session filters are removed. The operating system can still mix or resample audio.",
       "两个开关都关闭，移除本次会话的滤镜。操作系统仍可能进行混音或重采样。"],
@@ -217,10 +220,12 @@
   };
   function drawRoute() {
     const eq = $("toggleEQ").checked, air = $("toggleAir").checked;
-    const high = $("toggleHigh");
+    const high = $("toggleHigh"), film = $("toggleFilm");
+    if (!air) film.checked = false;
+    film.disabled = !air;
     if (!eq && !air) high.checked = false;
     high.disabled = !eq && !air;
-    const idx = Number(eq) + 2 * Number(air) + 4 * Number(high.checked);
+    const idx = Number(eq) + 2 * Number(air) + 4 * Number(high.checked) + 8 * Number(film.checked);
     const path = guide.routes[scene][idx];
     all("#scenes button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.scene === scene)));
     $("badge").textContent = path.badge;
@@ -232,7 +237,7 @@
       tr("DSP delay ", "处理延时 ") + Number(path.delay.toFixed(2)) + " ms";
     $("ceiling").textContent = path.ceiling ?
       tr("Treble ceiling ", "合成上限 ") + path.ceiling + " kHz" : "";
-    const [title, titleZh, why, whyZh] = reasons[path.state];
+    const [title, titleZh, why, whyZh] = reasons[film.checked && path.state === "extending" ? "film" : path.state];
     $("decision").querySelector("h3").textContent = tr(title,titleZh);
     $("decision").querySelector("p").textContent = tr(why,whyZh);
     let note = "";
@@ -240,7 +245,7 @@
       if (scene === "dac") note = tr(
         "Toggle High rates above. This example DAC accepts 192 kHz. The input stays at 48 kHz.",
         "试试切换上方的高采样率开关。此例假设耳放和系统接受 192 kHz 请求。应用仍然送来 48 kHz。");
-      else if (scene === "wireless") note = tr(
+      else if (scene === "wireless" && air) note = tr(
         "The wireless setting limits synthesis to 18 kHz and reduces its strength. High rates applies to wired devices.",
         "无线策略把合成上限设在 18 kHz 并减小补充量。高采样率偏好仅用于有线设备。");
       else if (["game","video"].includes(scene)) note = tr(
@@ -250,6 +255,9 @@
         eq ? tr("EQ remains on.", "EQ 继续工作。") :
           tr("Dry keeps the alignment delay. Switch Air 2 off to remove it.", "Dry 保留对齐延时。关闭 Air 2 可以移除这段缓冲。");
     }
+    if (film.checked && path.delay > 0) note = tr(
+      "Film buffers all apps on this path even when treble is unchanged. Switch Film off for less delay.",
+      "这条路径上的所有应用都会增加 Film 的缓冲，即使没有补高频。关闭 Film 可降低延时。");
     $("decision").querySelector(".explain").textContent = note;
   }
 
@@ -279,7 +287,7 @@
     });
   }
   function setupExamples() {
-    for (const id of ["toggleEQ", "toggleAir", "toggleHigh"]) $(id).onchange = drawRoute;
+    for (const id of ["toggleEQ", "toggleAir", "toggleFilm", "toggleHigh"]) $(id).onchange = drawRoute;
     for (const name of Object.keys(scenes)) {
       const b = document.createElement("button");
       b.type = "button";
@@ -310,7 +318,9 @@
     for (const e of all("[data-zh]")) e.textContent = tr(e.dataset.en,e.dataset.zh);
     for (const e of all("[data-label-zh]")) e.setAttribute("aria-label", tr(e.dataset.labelEn,e.dataset.labelZh));
     for (const e of all("[data-page]")) {
-      e.href = "https://rexllz.github.io/hifi-curve/" + e.dataset.page + ".html?lang=" + (zh ? "zh" : "en");
+      const link = new URL(e.href);
+      link.searchParams.set("lang", zh ? "zh" : "en");
+      e.href = link.href;
     }
     $("screen").alt = tr(alt,$("screen").dataset.altZh);
     if (guide.audio) {

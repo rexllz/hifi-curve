@@ -234,7 +234,7 @@ fn demo() -> Result<Value> {
     )
 }
 
-// These are illustrative input scenarios. Route::hold, Profile::plan and
+// These are illustrative input scenarios. Route::hold, Profile::plan_for and
 // playback::describe determine the path, delay and badge for each selection.
 const SCENES: [&str; 12] = [
     "video", "game", "music", "dac", "wireless", "mixed", "speech", "unknown", "call", "surround",
@@ -244,6 +244,7 @@ fn example(scene: &str, switches: u8) -> Value {
     let eq = switches & 1 != 0;
     let air = switches & 2 != 0;
     let high = switches & 4 != 0;
+    let film = air && switches & 8 != 0;
     let mut route = source();
     let mut expected = State::Extending;
     match scene {
@@ -286,7 +287,7 @@ fn example(scene: &str, switches: u8) -> Value {
         (false, true) => Profile::AirOnly,
         _ => Profile::Bypass,
     };
-    let (effective, delay) = profile.plan(clock, true);
+    let (effective, delay) = profile.plan_for(clock, true, film);
     let mut rates: Vec<_> = route.source_hz.into_iter().collect();
     if route.streams > 1 {
         rates = vec![44100, 48000];
@@ -295,7 +296,8 @@ fn example(scene: &str, switches: u8) -> Value {
         "id":1,"eligible":eligible,"call":scene=="call","running":route.streams>0,
         "streams_into_filter":if linked {route.streams}else{0},
         "direct_streams":if linked{0}else{route.streams},"active_filter_channels":if linked{2}else{0},
-        "filter_linked":linked, "adaptive":eligible&&air,"profile":(eligible&&(eq||air)).then(||profile.name()),
+        "filter_linked":linked, "adaptive":eligible&&air, "film":eligible&&film,
+        "profile":(eligible&&(eq||air)).then(||profile.name()),
         "effective_profile":effective.name(),"filter_rate_hz":clock,"rate_hz":clock,"stream_rates_hz":rates,
         "algorithmic_delay_frames":delay,"reported_delay_frames":delay,"air_model_rate_hz":effective.uses_air().then_some(RATE),
         "air_hold":if air {route.hold().map(State::name)} else {None},
@@ -318,7 +320,7 @@ fn data() -> Result<Value> {
         .map(|scene| {
             (
                 scene.to_owned(),
-                Value::Array((0..8).map(|s| example(scene, s)).collect()),
+                Value::Array((0..16).map(|s| example(scene, s)).collect()),
             )
         })
         .collect();
@@ -408,6 +410,29 @@ mod tests {
         assert_eq!(example("odd", 3)["badge"], "EQ");
         assert_eq!(example("odd", 3)["delay"], 0.);
         assert_eq!(example("video", 3)["badge"], "EQ+A2");
+    }
+    #[test]
+    fn film_only_changes_a_supported_air_path_and_keeps_its_delay_while_held() {
+        for s in SCENES {
+            for switches in 0..8 {
+                let normal = example(s, switches);
+                let longer = example(s, switches | 8);
+                if switches & 2 == 0 || matches!(s, "call" | "surround" | "odd" | "idle") {
+                    assert_eq!(normal, longer, "{s} {switches}");
+                } else {
+                    assert_eq!(normal["state"], longer["state"]);
+                    assert_eq!(normal["input"], longer["input"]);
+                    assert_eq!(normal["out"], longer["out"]);
+                    assert!((90.0..94.0).contains(&longer["delay"].as_f64().unwrap()));
+                    if normal["state"] != "extending" {
+                        assert_eq!(normal["badge"], longer["badge"]);
+                    }
+                }
+            }
+        }
+        assert_eq!(example("video", 11)["badge"], "EQ+Film");
+        assert_eq!(example("video", 10)["badge"], "Film");
+        assert_eq!(example("dac", 15)["delay"], 92.);
     }
     #[test]
     fn matched_comparison_keeps_the_actual_treble_correction() {

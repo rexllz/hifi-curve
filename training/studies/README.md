@@ -1,6 +1,6 @@
 # Does looking ahead help music playback?
 
-A movie can tolerate more buffering than a game. We tested whether the additional audio improves the estimated treble envelope. This directory is an offline experiment. The Linux installer uses the [causal model](../../model/adaptive/README.md), which runs on the CPU with a 5 ms DSP delay at 48 kHz. No playback code loads these study files.
+A movie can tolerate more buffering than a game. We tested whether the additional audio improves the estimated treble envelope. The 65 ms system described here is an offline experiment. The Linux installer uses the [causal model](../../model/adaptive/README.md), which runs on the CPU with a 5 ms DSP delay at 48 kHz. The installer omits the 65 ms candidate. It includes the [later Film checkpoint](context.md) for a separate optional listening trial.
 
 For a separate experiment that learns how much of the correction to keep, see [Gain calibration](calibration.md). It adds four fits to the 84 described here.
 
