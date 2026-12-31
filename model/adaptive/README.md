@@ -1,6 +1,6 @@
 # Adaptive Air model card
 
-Adaptive Air is an optional, causal stereo bandwidth estimator. The project trained both checkpoints here from scratch. The [MIT license](../../LICENSE) covers the original weights and code. The underlying recordings retain their respective terms. No audio from this data set, third-party weights or user recordings are bundled.
+Adaptive Air is an optional, causal stereo bandwidth estimator. The project trained both checkpoints here from scratch. The [MIT license](../../LICENSE) covers the original weights and code. The underlying recordings retain their respective terms. The weights contain no bundled recordings. A separate listening example uses an excerpt of “minifunk” by ADnova from the [Classic training list](../sources.txt). It is outside this adaptive manifest.
 
 | Item | Value |
 | --- | --- |
@@ -26,7 +26,7 @@ We favored files of 3–16 MB in Git blob order within the candidate pool, kept 
 | Train | 202 | Gradient updates only on train. About 61.7 minutes of source excerpts before derivatives. |
 | Dev | 29 | Checkpoint choice, renderer tuning and comparison of training options. |
 | Test | 26 | Held out until the checkpoint and renderer were selected. Reported in full. |
-| Reserve | 29 | Unscored. No gradient, validation or calibration use. |
+| Reserve | 29 | First scored after freezing the revised renderer. [Full comparison](../../docs/adaptive.md#independent-reserve-after-the-revision). |
 
 Decode the first 20 seconds or less of each file as stereo 48 kHz float PCM. The unencoded excerpt is the target. Each excerpt supplies 16 conditions including the control. The [training guide](../../training/README.md) describes the lossy and resampling pairs. The extractor uses a stride of ten hops for train and sixteen for dev, staggering offsets by condition. It skips very quiet frames and pairs with a detected offset over two samples or a correlation below 0.30. The reference run skipped the following pairs.
 

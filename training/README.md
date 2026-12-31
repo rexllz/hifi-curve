@@ -12,6 +12,8 @@ manifest=../model/adaptive/sources.txt
 scores=../docs/results/adaptive
 cargo run --locked --release --bin summarize -- "$manifest" test \
     "$scores/adaptive.csv" "$scores/linear.csv" "$scores/classic.csv"
+cargo run --locked --release --bin summarize -- "$manifest" reserve \
+    "$scores/original-reserve.csv" "$scores/revised-reserve.csv"
 ```
 
 The summary checks complete recording/condition keys and compares identical dry data. When comparing files, the first is the baseline. Positive paired differences indicate lower error in the later file. For a sensitivity check, the tool samples whole recordings with replacement 10,000 times using a fixed seed and reports the 2.5th and 97.5th percentiles of recording means. Conditions within a recording stay together. It reports median dry and processed error, median and mean paired reductions, worst individual change, and counts at a 1 percentage point threshold. The two band summaries use the same reference screen. The clean controls and variants of weak-treble references are retained.
@@ -64,6 +66,8 @@ The selected checkpoint from the original GPU run came from epoch 4. The GPU-ena
 
 ## Compare more training audio and a longer prediction window
 
+The [run table](../docs/results/adaptive/trials.csv) records all 29 additional GPU fits and the [per-epoch metrics](../docs/results/adaptive/epochs.csv) include every epoch. For a row, choose the 60 s training limit with `--extended` and 22 conditions with `--varied`. Use the `wide` fitter feature at 669,208 coefficients. Prefix each space-separated modifier with `--` for `fit --auto`. An empty field uses the plain model. Apply `--ahead` consistently to extraction and evaluation when listed. All render columns use the same [revised renderer](https://github.com/rexllz/hifi-curve/tree/881aced) and the dev set. A positive gain means lower magnitude error. The elapsed sum excludes backend selection, evaluation renders and setup. Each row trained for 16 epochs and used the lowest development score. The table includes hashes for the selected epoch of each run. Only the playback model and the linear control ship in the repository.
+
 The following switches are offline experiments. The ordinary live path stays causal. Start with a fresh work directory for each preparation recipe. The largest recipe needs about 100 GiB on disk and 10 GiB of free RAM. The extra files are training data only.
 
 ```sh
@@ -95,10 +99,11 @@ An improved fitting loss alone does not qualify a model for playback. Compare th
 
 ## Replay the frozen test
 
-Only use a held-out split for a frozen estimator and renderer. Keep the reserve for a later independent evaluation. The commands below replay the checked-in weights. They do not replace them.
+The test and reserve have both been scored. Future tuning needs new independent material. For historical results use checkout `db4d2d0` for the original test and original reserve renders, or `881aced` for the revised reserve. The commands below use the renderer from the current checkout. They leave the weights untouched.
 
 ```sh
 "$bin/evaluate" "$manifest" "$work" test bundled > "$work/adaptive.csv"
+"$bin/evaluate" "$manifest" "$work" reserve bundled > "$work/reserve.csv"
 "$bin/evaluate" "$manifest" "$work" test classic > "$work/classic.csv"
 "$bin/evaluate" "$manifest" "$work" test ../model/adaptive/linear.f32le --linear > "$work/linear.csv"
 "$bin/summarize" "$manifest" test "$work/adaptive.csv" "$work/linear.csv" "$work/classic.csv"

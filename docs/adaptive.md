@@ -63,7 +63,27 @@ The [development render](results/adaptive/revised-dev.csv) improved mean 12–20
 
 We also trained 29 predictors including a 669,208-parameter network and models with 20 ms of future context. The best delayed predictor by mean 12–20 kHz gain reached 4.4335 pp with this renderer. It dropped to 2.2591 pp on 8–20 kHz versus 2.2715 pp for the causal model. This small, inconsistent difference does not justify extra latency even for movies. We are keeping that experiment in the offline trainer.
 
+See the [training runs](results/adaptive/trials.csv), [epoch logs](results/adaptive/epochs.csv) and [replay guide](../training/README.md#compare-more-training-audio-and-a-longer-prediction-window). Each of the 29 fits used 16 epochs. All selected Vulkan on a measured batch comparison. Restoring each completed checkpoint reproduced its exported bytes. These are separate fits of correlated data, useful for model selection only.
+
 ## Held-out recordings
+
+### Independent reserve after the revision
+
+We froze the causal renderer at [881aced](https://github.com/rexllz/hifi-curve/tree/881aced) before scoring the reserve, using the same network as in the original test. This set has 29 different uploaders and 464 rows. The main comparison covers 20 treble-bearing references × 15 degraded versions. The nine weak-treble references and all 29 unencoded controls stay in both files. See [the definitions below](#original-air-2-evaluation). These data are now exposed.
+
+| Band | Renderer | Median dry → wet error | Mean paired gain | Improved / small / worse | Worst change |
+| --- | --- | ---: | ---: | ---: | ---: |
+| 12–20 kHz | [Original](results/adaptive/original-reserve.csv) | 72.91 → 69.18% | 2.99 pp | 136 / 151 / 13 | −21.21 pp |
+| 12–20 kHz | [Revised](results/adaptive/revised-reserve.csv) | 72.91 → 69.38% | 2.75 pp | 124 / 166 / 10 | −19.99 pp |
+| 8–20 kHz | Original | 50.71 → 49.89% | 1.79 pp | 119 / 174 / 7 | −8.41 pp |
+| 8–20 kHz | Revised | 50.71 → 50.38% | 1.67 pp | 98 / 195 / 7 | −8.55 pp |
+
+The revision reduced the number of 12–20 kHz regressions, with fewer improvements as well. Its average gain **fell** by 0.239 pp in that band and by 0.120 pp over 8–20 kHz. In 10,000 paired recording resamples, the middle 95% of differences ranged from −0.611 to +0.083 pp and −0.282 to +0.018 pp respectively. The development gain did not carry over reliably. These recordings cannot establish that the revision sounds better.
+
+- In 12–20 kHz, the revised renderer improved 19 of 20 recording means. All ten material regressions were variants of one recording (514674). Inspect the clean control as well as the coded versions. Air can add harmonics where a recording is naturally dark.
+- MP3 at 64 kb/s had 16 improvements and four small changes. Opus at 96 kb/s had 19 small changes and one regression. A sample rate or a codec name alone tells little about the likely benefit.
+- With the revised renderer, 23 of 29 unencoded controls stayed at the numerical floor. Two edits exceeded −60 dB relative RMS, with a largest edit of −50.57 dB. The largest edit on weak-treble degraded variants was −44.27 dB. Neither renderer introduced new above-full-scale samples before EQ in this panel.
+- Keep Air optional. Use EQ by itself when stable tonality matters and compare against the same passage with Air off.
 
 ### Original Air 2 evaluation
 
