@@ -1,0 +1,367 @@
+diff --git a/training/src/bin/calibrate.rs b/training/src/bin/calibrate.rs
+index 7a9ffe6..11119e8 100644
+--- a/training/src/bin/calibrate.rs
++++ b/training/src/bin/calibrate.rs
+@@ -1,8 +1,8 @@
+ //! Offline regression on the actual 5 ms renderer's correction. Keep the observed
+ //! spectrum untouched. Only a reference teacher can see the target spectrum.
+ use air_training::{
+-    CASES, CSV_HEADER, RATE, ROW, Track, alignment, calibration_path, measure::measure, pair_key,
+-    read, tracks,
++    CSV_HEADER, RATE, ROW, Track, alignment, calibration_path, measure::measure, pair_key, read,
++    tracks, variants,
+ };
+ use hifi_curve::adaptive::{
+     Features, Network, Predictions, TARGETS, WIDE, parameter_count, probability,
+@@ -131,58 +131,136 @@ impl History {
+     }
+ }
+
+-// Search scalar correction gains while holding the reference out of the input.
+-// Multiplying both channels of a band by the same factor preserves their phase.
+-fn teach(x: &Frame, r: &Frame, clean: &Frame, cap: usize) -> Predictions {
+-    let mut loss = [[0.; 9]; TARGETS];
+-    let mut dry = 0.;
+-    let mut added = [0.; TARGETS];
+-    let mut refpower = [0.; TARGETS];
+-    for k in 1..K {
+-        let b = band(k);
+-        if b >= B {
+-            break;
++// Four neighboring hops each way. Future inputs cost 42.67 ms in addition
++// to the 2048-sample analysis and the 5 ms first stage. The only quantities
++// available at inference are obtained from the input and its initial edit.
++const SIDE: usize = 4;
++const GRID: usize = 9;
++
++#[derive(Default, Clone)]
++struct Cost {
++    loss: [[f32; GRID]; TARGETS],
++    added: Gains,
++    reference: Gains,
++    dry: f32,
++}
++
++impl Cost {
++    fn measure(x: &Frame, r: &Frame, clean: &Frame) -> Self {
++        let mut cost = Self::default();
++        for k in 1..K {
++            let b = band(k);
++            if b >= B {
++                break;
++            }
++            for c in 0..2 {
++                let p = x[c][k];
++                cost.dry += p.norm_sqr();
++                if b < START {
++                    continue;
++                }
++                let i = b - START;
++                let t = clean[c][k].norm();
++                let v = r[c][k];
++                cost.added[i] += v.norm_sqr();
++                cost.reference[i] += t * t;
++                let dry_error = (p.norm() - t).powi(2);
++                for (j, loss) in cost.loss[i].iter_mut().enumerate().skip(1) {
++                    let scale = j as f32 * 0.25;
++                    *loss += ((p + v * scale).norm() - t).powi(2) - dry_error;
++                }
++            }
+         }
+-        for c in 0..2 {
+-            let p = x[c][k];
+-            dry += p.norm_sqr();
+-            if b < START {
+-                continue;
++        cost
++    }
++
++    fn labels(&self, cap: usize) -> Predictions {
++        let mut y = [0.; TARGETS * 2];
++        for i in 0..TARGETS {
++            let base = self.dry.max(1e-16);
++            let weight = self.added[i] / base;
++            let label = if weight < 1e-11 {
++                0.
++            } else {
++                self.loss[i][..=cap]
++                    .iter()
++                    .enumerate()
++                    .min_by(|(_, a), (_, b)| a.total_cmp(b))
++                    .unwrap()
++                    .0 as f32
++                    * 0.25
++            };
++            y[i] = label - 1.;
++            let denom = (self.added[i] + base * 1e-10).sqrt()
++                * (self.reference[i] + self.added[i] + base * 1e-10).sqrt();
++            // Ask whether a 1.5x edit would still help. A neutral or uncertain
++            // answer can reduce the addition before any boost is permitted.
++            y[i + TARGETS] =
++                (0.5 - self.loss[i][6] / denom).clamp(0., 1.) * (weight * 1e10).min(1.);
++        }
++        y
++    }
++
++    fn include(&mut self, other: &Self, w: f32) {
++        self.dry += other.dry * w;
++        for i in 0..TARGETS {
++            self.added[i] += other.added[i] * w;
++            self.reference[i] += other.reference[i] * w;
++            for j in 0..GRID {
++                self.loss[i][j] += other.loss[i][j] * w;
+             }
+-            let i = b - START;
+-            let t = clean[c][k].norm();
+-            let v = r[c][k];
+-            added[i] += v.norm_sqr();
+-            refpower[i] += t * t;
+-            for (j, cost) in loss[i][..=cap].iter_mut().enumerate() {
+-                let scale = j as f32 * 0.25;
+-                *cost += ((p + v * scale).norm() - t).powi(2);
++        }
++    }
++}
++
++#[derive(Clone)]
++struct Evidence {
++    local: Features,
++    motion: f32,
++}
++
++fn supported_features(signal: &[Option<Evidence>], center: usize) -> Features {
++    let mut features = signal[center].as_ref().unwrap().local;
++    // Reuse the last two history fields. The separate smoothed histories
++    // remain available. Pad a missing future edit with the current input and
++    // the power floor, including at the very end of a recording.
++    for b in 0..B {
++        let mut future = 0.;
++        let mut addition = 0.;
++        let mut total = 0.;
++        for offset in 1..=SIDE {
++            let w = (SIDE + 1 - offset) as f32;
++            if let Some(Some(row)) = signal.get(center + offset) {
++                future += w * row.local[b];
++                addition += w * row.local[7 * B + b];
++            } else {
++                future += w * features[b];
++                addition += w * level(0.);
+             }
++            total += w;
+         }
++        features[10 * B + b] = (2. * (future / total - features[b])).clamp(-1.5, 1.5);
++        features[11 * B + b] = addition / total;
+     }
+-    let mut y = [0.; TARGETS * 2];
+-    for i in 0..TARGETS {
+-        let base = dry.max(1e-16);
+-        let weight = added[i] / base;
+-        let label = if weight < 1e-11 {
+-            0.
+-        } else {
+-            loss[i][..=cap]
+-                .iter()
+-                .enumerate()
+-                .min_by(|(_, a), (_, b)| a.total_cmp(b))
+-                .unwrap()
+-                .0 as f32
+-                * 0.25
+-        };
+-        y[i] = label - 1.;
+-        let denom =
+-            (added[i] + base * 1e-10).sqrt() * (refpower[i] + added[i] + base * 1e-10).sqrt();
+-        y[i + TARGETS] = (0.50 + 1.5 * (loss[i][0] - loss[i][4]) / denom).clamp(0., 1.)
+-            * (weight * 1e10).min(1.);
++    features
++}
++
++fn pooled_cost(cost: &[Option<Cost>], center: usize) -> Cost {
++    let mut result = Cost::default();
++    for (index, entry) in cost
++        .iter()
++        .enumerate()
++        .take(center + SIDE + 1)
++        .skip(center.saturating_sub(SIDE))
++    {
++        if let Some(item) = entry {
++            let w = (SIDE + 1 - index.abs_diff(center)) as f32;
++            result.include(item, w);
++        }
+     }
+-    y
++    result
+ }
++
+ enum Mode<'a> {
+     Learn,
+     Ideal(usize),
+@@ -194,7 +272,7 @@ fn scaling(
+     mode: &Mode,
+     x: &Frame,
+     r: &Frame,
+-    clean: &Frame,
++    reference: Option<&Cost>,
+     feature: &Features,
+     motion: f32,
+ ) -> Gains {
+@@ -203,7 +281,7 @@ fn scaling(
+         Mode::Unity => [1.; TARGETS],
+         Mode::Limit(a) => [*a; TARGETS],
+         Mode::Ideal(cap) => {
+-            let y = teach(x, r, clean, *cap);
++            let y = reference.expect("teacher labels for oracle").labels(*cap);
+             std::array::from_fn(|i| y[i] + 1.)
+         }
+         Mode::Predict(net, cap, guard, budgeted) => {
+@@ -275,7 +353,7 @@ fn evaluate(root: &Path, cache: &Path, t: &Track, mode: &Mode) -> Vec<String> {
+     let window: [f32; N] = std::array::from_fn(|j| 0.5 - 0.5 * (TAU * j as f32 / N as f32).cos());
+     let clean = read(root, &t.id, "clean");
+     let mut count = 0;
+-    for &case in CASES {
++    for case in variants(pair_key(root, t).ends_with(" varied")) {
+         let dry = read(root, &t.id, case);
+         let correction = read(cache, &t.id, case);
+         let (lag, corr) = alignment(&clean, &dry);
+@@ -287,6 +365,8 @@ fn evaluate(root: &Path, cache: &Path, t: &Track, mode: &Mode) -> Vec<String> {
+         let mut wet = vec![[0.; 2]; size + 2 * N];
+         let mut hist = History::default();
+         let mut active = 0;
++        let mut evidence = Vec::new();
++        let mut teachers = Vec::new();
+         for start in (H..size + N).step_by(H) {
+             let left = N.saturating_sub(start);
+             let right = N.min(size + N - start);
+@@ -302,22 +382,33 @@ fn evaluate(root: &Path, cache: &Path, t: &Track, mode: &Mode) -> Vec<String> {
+                         .unwrap();
+                 }
+             }
+-            let Some(f) = hist.observe(&x, &r) else {
+-                continue;
+-            };
++            let row = hist.observe(&x, &r);
++            evidence.push(row.map(|local| Evidence {
++                local,
++                motion: hist.motion,
++            }));
++            // Inference never evaluates this branch and never sees the clean PCM.
+             if labeled {
+-                for (c, out) in z.iter_mut().enumerate() {
+-                    buf.fill(0.);
+-                    for j in left..right {
+-                        buf[j] = clean[input(j)][c] * window[j]
++                teachers.push(row.map(|_| {
++                    for (c, out) in z.iter_mut().enumerate() {
++                        buf.fill(0.);
++                        for j in left..right {
++                            buf[j] = clean[input(j)][c] * window[j]
++                        }
++                        forward
++                            .process_with_scratch(&mut buf, out, &mut scratch)
++                            .unwrap();
+                     }
+-                    forward
+-                        .process_with_scratch(&mut buf, out, &mut scratch)
+-                        .unwrap();
+-                }
++                    Cost::measure(&x, &r, &z)
++                }));
+             }
++        }
++        for (center, row) in evidence.iter().enumerate() {
++            let Some(context) = row else { continue };
++            let f = supported_features(&evidence, center);
++            let reference = labeled.then(|| pooled_cost(&teachers, center));
+             if let Some(out) = &mut labels {
+-                let y = teach(&x, &r, &z, 8);
++                let y = reference.unwrap().labels(8);
+                 let mut row = [0u8; ROW * 4];
+                 for (dst, v) in row
+                     .as_chunks_mut::<4>()
+@@ -331,7 +422,21 @@ fn evaluate(root: &Path, cache: &Path, t: &Track, mode: &Mode) -> Vec<String> {
+                 count += 1;
+                 continue;
+             }
+-            let gains = scaling(mode, &x, &r, &z, &f, hist.motion);
++            let start = (center + 1) * H;
++            let left = N.saturating_sub(start);
++            let right = N.min(size + N - start);
++            for (audio, frame) in [(&dry, &mut x), (&correction, &mut r)] {
++                for (c, out) in frame.iter_mut().enumerate() {
++                    buf.fill(0.);
++                    for j in left..right {
++                        buf[j] = audio[start + j - N][c] * window[j]
++                    }
++                    forward
++                        .process_with_scratch(&mut buf, out, &mut scratch)
++                        .unwrap();
++                }
++            }
++            let gains = scaling(mode, &x, &r, reference.as_ref(), &f, context.motion);
+             if gains.iter().any(|&v| v > 0.) {
+                 active += 1
+             }
+@@ -459,12 +564,40 @@ mod tests {
+             clean[c][bin] = r[c][bin] * 1.75;
+         }
+         let i = band(bin) - START;
+-        assert_eq!(teach(&x, &r, &clean, 8)[i], 0.75);
+-        assert_eq!(teach(&x, &r, &empty(), 8)[i], -1.);
+-        assert_eq!(teach(&x, &r, &clean, 4)[i], 0.);
++        assert_eq!(Cost::measure(&x, &r, &clean).labels(8)[i], 0.75);
++        assert_eq!(Cost::measure(&x, &r, &empty()).labels(8)[i], -1.);
++        assert_eq!(Cost::measure(&x, &r, &clean).labels(4)[i], 0.);
+         assert!(History::default().observe(&x, &empty()).is_none());
+     }
+     #[test]
++    fn lookahead_is_finite_and_never_uses_labels() {
++        let item = Evidence {
++            local: [0.25; 256],
++            motion: 0.,
++        };
++        let mut seq = vec![Some(item); 8];
++        let baseline = supported_features(&seq, 1);
++        seq[2 + SIDE] = None;
++        assert_eq!(baseline, supported_features(&seq, 1));
++        seq[1 + SIDE] = None;
++        assert_ne!(baseline, supported_features(&seq, 1));
++        assert!(supported_features(&seq, 7).iter().all(|x| x.is_finite()));
++    }
++    #[test]
++    fn center_weights_and_edge_padding() {
++        let mut item = Cost {
++            dry: 1.,
++            ..Default::default()
++        };
++        item.loss[0][3] = -0.5;
++        let mut inputs = vec![Some(item); SIDE * 2 + 1];
++        assert_eq!(pooled_cost(&inputs, SIDE).dry, 25.);
++        inputs[SIDE] = None;
++        assert_eq!(pooled_cost(&inputs, SIDE).dry, 20.);
++        assert_eq!(pooled_cost(&inputs, 0).dry, 14.);
++        assert_eq!(pooled_cost(&inputs, SIDE).loss[0][3], -10.);
++    }
++    #[test]
+     fn silence_clears_previous_audio() {
+         let mut h = History {
+             level: 1.,
+diff --git a/training/src/bin/correction.rs b/training/src/bin/correction.rs
+index 43d8bf4..5b0a25b 100644
+--- a/training/src/bin/correction.rs
++++ b/training/src/bin/correction.rs
+@@ -1,6 +1,6 @@
+ //! Offline only. Capture the frozen renderer for the training and development
+ //! sets and for blind rendering. Weights and every decoded condition must be fixed before this step.
+-use air_training::{CASES, Track, pair_key, read, tracks};
++use air_training::{Track, pair_key, read, tracks, variants};
+ use hifi_curve::{adaptive::Network, live::Route, neural::Stream};
+ use rayon::prelude::*;
+ use std::{env, fs, path::Path};
+@@ -17,7 +17,7 @@ fn build(root: &Path, t: &Track, cache: &Path) {
+     if marker.exists() {
+         fs::remove_file(&marker).unwrap();
+     }
+-    for &case in CASES {
++    for case in variants(key.ends_with(" varied")) {
+         let file = dir.join(format!("{case}.pcm"));
+         let damaged = read(root, id, case);
+         let size = damaged.len();

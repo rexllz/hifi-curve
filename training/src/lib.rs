@@ -208,8 +208,17 @@ mod recipe_tests {
         // Reject repeated file hashes, IDs and handles (both archive and
         // source page) across the original partitions and all later panels.
         let challenge = read("challenge.txt");
-        let all = parse_tracks(&[&base[..], &first, &last, &challenge].join("\n"));
-        assert_eq!(all.len(), 286 + 44 + 87 + 38);
+        let context = read("context.txt");
+        let all = parse_tracks(&[&base[..], &first, &last, &challenge, &context].join("\n"));
+        assert_eq!(all.len(), 286 + 44 + 87 + 38 + 40);
+        let fresh = parse_tracks(&context);
+        assert_eq!(fresh.len(), 40);
+        assert!(fresh.iter().all(|t| t.split == "audit"));
+        assert!(fresh.windows(2).all(|pair| pair[0].sha < pair[1].sha));
+        assert_eq!(
+            format!("{:x}", Sha256::digest(context.as_bytes())),
+            "b115bb2b2175dfd3fa346e4dea0243d63784d460cb8f1e4704a9b85bb9427873"
+        );
         assert!(parse_tracks(&challenge).iter().all(|t| t.split == "audit"));
         assert_eq!(
             format!("{:x}", Sha256::digest(challenge.as_bytes())),
