@@ -6,6 +6,8 @@ The [longer context study](studies/README.md), [two-stage experiment](studies/ca
 
 The [detailed spectrum study](studies/detailed.md) tested 24 further fits of the second model. Better development control scores failed to transfer consistently to other panels, so these weights are for research only.
 
+The [five-fold experiment](studies/crossfit.md) tested new first-stage corrections and low-pass training inputs. It reduced errors in the low-pass stress test but changed an original too much.
+
 The [continuous movie check](studies/soundtracks.md) evaluates two short films and a trailer with both fixed renderers. It does not train on them.
 
 The [ODAQ study](studies/odaq.md) asks how well the frequency metrics follow existing listening scores on other audio. The desktop outputs have no human ratings. Recompute the statistics from the [paired table](../docs/results/adaptive/odaq.csv) without downloading any recordings.
