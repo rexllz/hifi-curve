@@ -22,6 +22,10 @@ cargo run --release --locked --features neural --example session -- --browser --
 
 Run the integration test as a regular user with the dependencies in the report. It creates a private sound server, session bus and optional browser profile. The desktop filter can remain off. For compatibility changes, also run the relevant ALSA or Wine probe. For a model change, freeze a fresh holdout set and describe the data rights, separation, runtime, clean-signal effects, failures and listening protocol. Do not select parameters on published test results.
 
+## AutoEq data
+
+See [rebuilding and verifying the index](data/README.md#updates). The submodule is a dependency pin only. A normal build works without fetching the upstream tree.
+
 ## Release checks
 
 - Review changes to the locked dependency tree. Run `cargo audit` with a current RustSec database. Regenerate the notices using `cargo about generate --workspace --all-features --frozen docs/licenses.hbs -o THIRD_PARTY.txt`, normalize line endings to LF and trim trailing whitespace and empty lines. Review the licenses as well as the generated report.

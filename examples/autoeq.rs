@@ -1,5 +1,7 @@
 //! Offline compiler for an extracted AutoEq HeSuVi results directory.
 //! No archive parser, network client or fitting code ships in the playback process.
+#[path = "autoeq/refresh.rs"]
+mod refresh;
 use hifi_curve::{Engine, Profile};
 use std::{
     collections::BTreeMap,
@@ -19,6 +21,7 @@ fn fit(text: &str, bank: &[[f64; 5]]) -> [i8; 5] {
             let (hz, db) = pair.trim().split_once(' ')?;
             let hz = hz.parse::<usize>().ok()?;
             let db = db.parse::<f64>().ok()?;
+            assert!(db.is_finite());
             // Avoid extrapolating sub-bass and sharp high treble features.
             (60..=10500).contains(&hz).then(|| (bank[hz], db))
         })
@@ -68,13 +71,43 @@ fn bank() -> Vec<[f64; 5]> {
 }
 
 fn main() -> io::Result<()> {
-    let root = env::args().nth(1).expect("path to extracted eq directory");
+    let arg = env::args()
+        .nth(1)
+        .expect("use --check, --refresh or an extracted eq directory");
+    match arg.as_str() {
+        "--refresh" | "--check" => refresh::run(arg == "--check"),
+        _ => compile(Path::new(&arg), io::BufWriter::new(io::stdout().lock())),
+    }
+}
+
+fn compile(root: &Path, mut out: impl Write) -> io::Result<()> {
+    let valid = |path: &Path, is_dir: bool| -> io::Result<()> {
+        let meta = path.symlink_metadata()?;
+        let label = path
+            .file_name()
+            .and_then(|s| s.to_str())
+            .unwrap_or_default();
+        if label.is_empty()
+            || label.chars().any(char::is_control)
+            || (if is_dir {
+                !meta.is_dir()
+            } else {
+                !meta.is_file() || meta.len() > 65536 || !label.ends_with(".txt")
+            })
+        {
+            return Err(io::Error::other("unexpected archive entry"));
+        }
+        Ok(())
+    };
+    valid(root, true)?;
     let bank = bank();
     let mut index = BTreeMap::new();
-    for dir in fs::read_dir(Path::new(&root))? {
+    for dir in fs::read_dir(root)? {
         let dir = dir?;
+        valid(&dir.path(), true)?;
         for file in fs::read_dir(dir.path())? {
             let file = file?.path();
+            valid(&file, false)?;
             let brand = dir.file_name();
             let model = file.file_stem().unwrap().to_str().unwrap();
             let name = format!("{} {model}", brand.to_str().unwrap());
@@ -96,7 +129,6 @@ fn main() -> io::Result<()> {
             }
         }
     }
-    let mut out = io::BufWriter::new(io::stdout().lock());
     for (key, row) in index {
         if let Some((name, g)) = row {
             writeln!(

@@ -1,0 +1,5 @@
+[submodule "upstream/AutoEq"]
+	path = upstream/AutoEq
+	url = https://github.com/jaakkopasanen/AutoEq.git
+	branch = master
+	shallow = true

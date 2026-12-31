@@ -20,18 +20,20 @@ Native PipeWire / PulseAudio compatibility / routed ALSA
 
 ## Live dashboard and desktop controls
 
-The development build includes a [five-band EQ](docs/controls.md#session-equalizer) and removes fixed attenuation from every profile. Use the current source checkout and `./install.sh` for these features. The **0.3.0** download and tagged commands below still have the old Game curve and fixed −5 dB trim. Lower your listening level before comparing versions.
+The development build includes a [five-band EQ](docs/controls.md#session-equalizer) and removes fixed attenuation from every profile. Use the current source checkout and `./install.sh` for these features. The **0.3.0** binary download still has the old Game curve and fixed −5 dB trim. Lower your listening level before comparing versions.
 
 The [Web UI and Noctalia panel](docs/controls.md) provide independent EQ and Air switches and volume controls. Press **Play demo** to compare settings with a [local 37-second music demo](docs/controls.md#audition-a-preset) through `pw-play`. The dashboard shows the negotiated rate and DSP delay while audio is playing. Noctalia and Niri are optional.
 
 [Download the Linux x86-64 bundle](https://github.com/rexllz/hifi-curve/releases/download/v0.3.0/hifi-curve-0.3.0-linux-x86_64.tar.gz) for glibc 2.43+ and follow the [checksum and install instructions](docs/controls.md#prebuilt-bundle). To build from source with the prerequisites below, use the following commands.
 
 ```sh
-git clone --depth 1 --branch v0.3.0 https://github.com/rexllz/hifi-curve.git
+git clone --depth 1 https://github.com/rexllz/hifi-curve.git
 cd hifi-curve
 ./install.sh
 ~/.local/bin/hifi-control web
 ```
+
+The normal clone includes the generated EQ table. Leave submodules uninitialized. [Dependabot](data/README.md#updates) tracks AutoEq separately from playback.
 
 For Noctalia, use `./install.sh --bind-volume` to open the panel with a middle click on the volume icon. The controller uses systemd user services, wpctl and xdg-open. The installer leaves processing off on a fresh setup.
 
@@ -46,7 +48,7 @@ Download `listening-room.html` from the release, open it locally and choose a fi
 Use a current Linux session with PipeWire, its filter-chain and LADSPA support, WirePlumber smart filters and an active stereo sink. Tested with PipeWire 1.6.12 and WirePlumber 0.5.21. Build with stable Rust, Cargo, pkg-config, libclang and the PipeWire / SPA development headers. Arch provides them through its Rust toolchain, pkgconf, clang and PipeWire packages. On Debian-family distributions look for pkg-config, libclang-dev, libpipewire-0.3-dev and libspa-0.2-dev. The browser and SDL2 are optional integration-test clients.
 
 ```sh
-git clone --branch v0.3.0 https://github.com/rexllz/hifi-curve.git
+git clone https://github.com/rexllz/hifi-curve.git
 cd hifi-curve
 cargo build --release --locked
 ./target/release/hifi-curve status
