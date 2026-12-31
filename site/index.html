@@ -51,6 +51,17 @@
         <h2>minifunk <small>ADnova</small></h2>
         <button id="stop" class="minor" type="button" disabled><span aria-hidden="true">■</span> <span data-zh="停止">Stop</span></button>
       </div>
+      <div class="between sourceLine">
+        <label><span data-zh="音源">Source</span>
+          <select id="condition">
+            <option value="mp3">MP3 · 64 kb/s</option>
+            <option value="aac">AAC · 96 kb/s</option>
+            <option value="opus">Opus · 96 kb/s</option>
+            <option value="cut" data-zh="10 kHz 截频">10 kHz cut</option>
+          </select>
+        </label>
+        <small id="fraction" role="status"></small>
+      </div>
       <div class="plot">
         <svg id="spectrum" viewBox="0 0 540 206" role="img" aria-labelledby="plotTitle plotText">
           <title id="plotTitle" data-zh="三段试听音频实际测得的平均频谱">Measured average spectra of the three excerpts</title>
@@ -68,7 +79,7 @@
         </svg>
       </div>
       <div class="transport" role="group" aria-labelledby="listenNote">
-        <button data-clip="0" type="button"><b>A</b><span data-zh="截掉高频">10 kHz cut</span></button>
+        <button data-clip="0" type="button"><b>A</b><span id="inputLabel">Input</span></button>
         <button data-clip="1" type="button"><b>B</b><span data-zh="加上 Air 2">With Air 2</span></button>
         <button data-clip="2" type="button"><b>C</b><span data-zh="原片对照">Original</span></button>
       </div>
@@ -77,7 +88,7 @@
         <span role="status" id="playing" data-zh="每次点击都从头播放">Each click starts at zero</span>
         <label><span data-zh="音量">Level</span> <input type="range" min="0" max="100" step="1" value="35" id="level"> <output for="level">35%</output></label>
       </div>
-      <p class="caption" id="listenNote" data-zh="先听 A 和 B 的镲片尾音，再听 C。三段响度已匹配，图中是各段实际频谱，单位为相对 dB。听不出差异也很正常。">Compare the cymbal tails in A and B, then try C. Loudness is matched. The plot shows measured relative power in dB. The difference can be subtle.</p>
+      <p class="caption" id="listenNote" data-zh="先听 A 和 B 的镲片尾音，再听 C。响度已匹配。百分比是补高频的时间占比，图中是实测频谱。听不出差异也很正常。">Compare cymbal tails in A and B, then try C. Loudness is matched. The percentage is time spent adding treble. The chart shows measured power in dB.</p>
     </article>
     <p class="fallback" hidden data-zh="当前打开的是网页源码。请打开已生成的 GitHub 页面体验音频和模拟器。">This is the source template. Open the published GitHub page for the audio and simulator.</p>
   </section>
@@ -218,8 +229,8 @@ cd hifi-curve
     <a class="textlink" href="https://github.com/rexllz/hifi-curve/blob/main/docs/controls.md" data-zh="查看完整控制说明 ↗">All controls ↗</a></div>
     <div>
       <details><summary data-zh="页面上播放的 A、B、C 到底是什么？">What exactly are A, B and C?</summary>
-        <p data-zh="三段都来自 ADnova 的 CC0 作品 minifunk。A 人为截掉约 10 kHz 以上的高频，B 用桌面版相同的 Air 2 处理 A，C 是未做这次截频的原片。均为 48 kHz 双声道，保留前 5 秒，已对齐并匹配响度。示例用于试听，未参与 Air 2 的训练。">All three come from ADnova’s CC0 track minifunk. A has an artificial cutoff around 10 kHz. B is A rendered by the desktop Air 2 engine. C is the excerpt before that cutoff. These five-second, stereo 48 kHz clips are aligned and loudness matched. The track was outside Air 2 training.</p>
-        <p data-zh="这个网页不会控制桌面效果。如果电脑已经在开 EQ 或 Air，先关掉再比较，以免叠加。试听室可以选你熟悉的音乐，ABX 盲测让你判断 X 是 A 还是 B。">This page has no access to desktop effects. Turn other processing off before comparing. In the full listening room, load a familiar clip and use ABX to decide whether an unknown X is A or B.</p>
+        <p data-zh="三段都来自 ADnova 的 CC0 作品 minifunk。选择音源后，A 是实际经过这次压缩再解码的声音，或是人为截掉 10 kHz 以上高频的声音。B 用桌面版 Air 2 处理 A，C 是压缩或截频前的片段。所有版本都对齐到同样的 5 秒，以 48 kHz 双声道播放。原片前 5 秒左右声道相同，适合比较音色。这个示例未用于训练 Air 2。">All three come from ADnova’s CC0 track minifunk. A uses the selected codec, encoded and decoded once, or an artificial 10 kHz cutoff. B is A processed by the desktop Air 2 engine. C is the reference before that change. The first five seconds are aligned at 48 kHz. The original has identical channels here. Use it to compare tone. This track was outside Air 2 training.</p>
+        <p data-zh="图中横轴是频率，纵轴表示相对于最强频点的分贝值。这个网页不会控制桌面效果。如果电脑已经在开 EQ 或 Air，先关掉再比较，以免叠加。试听室可以选你熟悉的音乐，ABX 盲测让你判断 X 是 A 还是 B。">The chart plots frequency against dB relative to the strongest bin. This page has no access to desktop effects. Turn other processing off before comparing. In the full listening room, load a familiar clip and use ABX to decide whether an unknown X is A or B.</p>
         <a href="https://github.com/rexllz/hifi-curve/blob/main/control/assets/README.md" data-zh="曲目来源与使用说明 ↗">Track source and license ↗</a>
       </details>
       <details><summary data-zh="开着 Air，为什么顶栏只写 EQ 或 Dry？">Why does the badge say EQ or Dry with Air on?</summary>

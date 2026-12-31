@@ -15,8 +15,19 @@
   const playButtons = all("[data-clip]");
   const colors = ["var(--amber)", "var(--mint)", "var(--blue)"];
 
+  function sampleCase() {
+    return guide.audio.cases.find(v => v.id === $("condition").value);
+  }
+  function audioCaption() {
+    const example = sampleCase();
+    $("inputLabel").textContent = example.id === "cut" ? tr("10 kHz cut","截掉高频") : tr("Decoded","压缩后");
+    $("fraction").textContent = example.identical ? tr("A = B · unchanged","A = B · 原样通过") :
+      tr("Air 2 active ", "Air 2 参与 ") + example.activity.toFixed(1) + "%";
+  }
   function drawPlot() {
-    guide.audio.plots.forEach((plot, i) => {
+    audioCaption();
+    sampleCase().versions.forEach((index, i) => {
+      const plot = guide.audio.plots[index];
       const path = plot.map((v, k) => (k === 0 ? "M" : "L") +
         (35 + 492 * k / (plot.length - 1)).toFixed(2) + " " + (13 - 2 * Math.max(v,-80))).join("");
       $("plot" + i).setAttribute("d", path);
@@ -35,19 +46,20 @@
     });
   }
   function decoded(i) {
-    if (cache[i]) return cache[i];
-    const {pcm, rate, frames} = guide.audio;
-    const raw = atob(pcm[i]);
-    if (raw.length !== 4 * frames) throw new Error("Incomplete demo");
+    const index = sampleCase().versions[i];
+    if (cache[index]) return cache[index];
+    const {pcm, channels, rate, frames} = guide.audio;
     const buf = audio.createBuffer(2, frames, rate);
-    for (let c = 0; c < 2; c++) {
+    channels[index].forEach((part,c) => {
+      const raw = atob(pcm[part]);
+      if (raw.length !== 2 * frames) throw new Error("Incomplete demo");
       const channel = buf.getChannelData(c);
-      for (let j = 0, k = c * 2; j < frames; j++, k += 4) {
+      for (let j = 0, k = 0; j < frames; j++, k += 2) {
         const bits = raw.charCodeAt(k) | (raw.charCodeAt(k + 1) << 8);
         channel[j] = (bits << 16 >> 16) / 32768;
       }
-    }
-    cache[i] = buf;
+    });
+    cache[index] = buf;
     return buf;
   }
   function clock(seconds) {
@@ -137,6 +149,7 @@
   }
   function setupAudio() {
     drawPlot();
+    $("condition").onchange = () => { stop(); drawPlot(); };
     playButtons.forEach((button, i) => { button.onclick = () => play(i); });
     $("stop").onclick = stop;
     $("level").oninput = e => {
@@ -302,6 +315,7 @@
     $("screen").alt = tr(alt,$("screen").dataset.altZh);
     if (guide.audio) {
       for (const e of all("#scenes button")) e.textContent = tr(...scenes[e.dataset.scene]);
+      audioCaption();
       statusText();
       drawRoute();
       drawCurve();

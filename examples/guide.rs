@@ -17,7 +17,8 @@ use hifi_curve::{
 };
 use realfft::RealFftPlanner;
 use serde_json::{Value, json};
-use std::{env, f32::consts::TAU, fs, path::Path};
+use std::{env, f32::consts::TAU, fs, path::Path, process::Command};
+type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const RATE: u32 = 48000;
 const FRAMES: usize = 5 * RATE as usize;
@@ -42,8 +43,9 @@ fn loudness(y: &[Stereo]) -> (f64, f64) {
     (meter.loudness_global().unwrap(), 20. * peak.log10())
 }
 
-fn clips() -> [Vec<Stereo>; 3] {
-    let original: Vec<_> = DEMO
+fn samples(bytes: &[u8]) -> Vec<Stereo> {
+    assert!(bytes.len().is_multiple_of(4));
+    bytes
         .as_chunks::<4>()
         .0
         .iter()
@@ -52,27 +54,94 @@ fn clips() -> [Vec<Stereo>; 3] {
                 f32::from(i16::from_le_bytes([p[c * 2], p[c * 2 + 1]])) / 32768.
             })
         })
-        .collect();
-    let cut = audition::limit_10k(&original);
+        .collect()
+}
+
+fn encode_decode(codec: &str, bitrate: &str, extension: &str) -> Result<Vec<Stereo>> {
+    let tmp = tempfile::tempdir()?;
+    let source = tmp.path().join("source.pcm");
+    let file = tmp.path().join(format!("example.{extension}"));
+    let decoded = tmp.path().join("decoded.pcm");
+    fs::write(&source, DEMO)?;
+    let tool = || {
+        let mut cmd = Command::new("ffmpeg");
+        cmd.args([
+            "-nostdin",
+            "-loglevel",
+            "error",
+            "-protocol_whitelist",
+            "file",
+            "-threads",
+            "1",
+        ]);
+        cmd
+    };
+    let raw = ["-f", "s16le", "-ar", "48000", "-ac", "2"];
+    let encode = tool()
+        .args(raw)
+        .arg("-i")
+        .arg(&source)
+        .args([
+            "-map_metadata",
+            "-1",
+            "-threads",
+            "1",
+            "-c:a",
+            codec,
+            "-b:a",
+            bitrate,
+        ])
+        .arg(&file)
+        .status()?;
+    if !encode.success()
+        || !tool()
+            .arg("-i")
+            .arg(&file)
+            .args(raw)
+            .arg(&decoded)
+            .status()?
+            .success()
+    {
+        return Err(format!("FFmpeg must support {codec} to package the demo").into());
+    }
+    let clip = samples(&fs::read(decoded)?);
+    if clip.len() < FRAMES + hifi_curve::neural::N {
+        return Err("truncated demonstration audio".into());
+    }
+    Ok(clip)
+}
+
+fn render(cut: &[Stereo]) -> (Vec<Stereo>, f64) {
     let mut fx = Engine::new(RATE, Profile::AirOnly).with_adaptive(Network::bundled());
     fx.set_route(source());
     let delay = fx.latency();
-    let air: Vec<_> = cut
-        .iter()
-        .take(FRAMES + delay)
-        .map(|&x| fx.process(x))
-        .skip(delay)
-        .collect();
-    let mut audio = [cut[..FRAMES].to_vec(), air, original[..FRAMES].to_vec()];
-    // Give all three versions the same short fade at the excerpt boundary.
-    for clip in &mut audio {
+    let mut active = 0;
+    let mut air = Vec::with_capacity(FRAMES);
+    for (i, &frame) in cut.iter().take(FRAMES + delay).enumerate() {
+        let out = fx.process(frame);
+        if i >= delay {
+            air.push(out);
+        }
+        if i < FRAMES
+            && (i + 1).is_multiple_of(hifi_curve::neural::HOP)
+            && fx.report().is_some_and(|r| r.state == State::Extending)
+        {
+            active += hifi_curve::neural::HOP;
+        }
+    }
+    assert_eq!(air.len(), FRAMES);
+    (air, 100. * active as f64 / FRAMES as f64)
+}
+
+fn match_levels(audio: &mut [Vec<Stereo>]) {
+    for clip in audio.iter_mut() {
         for (i, v) in clip.iter_mut().rev().take(N).enumerate() {
             for s in v {
                 *s *= i as f32 / N as f32;
             }
         }
     }
-    let measures = audio.each_ref().map(|a| loudness(a));
+    let measures: Vec<_> = audio.iter().map(|a| loudness(a)).collect();
     let target = measures
         .iter()
         .map(|(l, pk)| l + (-1. - pk).min(0.))
@@ -86,7 +155,6 @@ fn clips() -> [Vec<Stereo>; 3] {
         let (l, pk) = loudness(clip);
         assert!((l - target).abs() < 0.05 && pk < -0.99);
     }
-    audio
 }
 
 fn spectrum(input: &[Stereo]) -> [f64; POINTS] {
@@ -111,24 +179,59 @@ fn spectrum(input: &[Stereo]) -> [f64; POINTS] {
     power
 }
 
-fn demo() -> Value {
-    let audio = clips();
-    let spectra = audio.each_ref().map(|a| spectrum(a));
+fn demo() -> Result<Value> {
+    let original = samples(DEMO);
+    let mut audio = vec![original[..FRAMES].to_vec()];
+    let mut cases = Vec::new();
+    for (name, cut) in [
+        ("mp3", encode_decode("libmp3lame", "64k", "mp3")?),
+        ("aac", encode_decode("aac", "96k", "m4a")?),
+        ("opus", encode_decode("libopus", "96k", "opus")?),
+        ("cut", audition::limit_10k(&original)),
+    ] {
+        let (air, active) = render(&cut);
+        let first = audio.len();
+        let same = cut[..FRAMES] == air;
+        println!("{name}: {active:.1}% of analysis hops active, identical output {same}");
+        cases.push(
+            json!({"id":name,"versions":[first,first+1,0],"activity":active,"identical":same}),
+        );
+        audio.push(cut[..FRAMES].to_vec());
+        audio.push(air);
+    }
+    match_levels(&mut audio);
+    let spectra: Vec<_> = audio.iter().map(|a| spectrum(a)).collect();
     let peak = spectra.as_flattened().iter().copied().fold(0., f64::max);
-    let plots = spectra.map(|s| {
-        s.iter()
-            .map(|v| (10. * (v / peak).max(1e-10).log10()).round() as i32)
-            .collect::<Vec<_>>()
-    });
-    let pcm = audio.map(|a| {
-        STANDARD.encode(
-            a.as_flattened()
-                .iter()
-                .flat_map(|v| ((v * 32768.) as i16).to_le_bytes())
-                .collect::<Vec<_>>(),
-        )
-    });
-    json!({"rate":RATE,"plots":plots,"pcm":pcm,"frames":FRAMES})
+    let plots: Vec<_> = spectra
+        .iter()
+        .map(|s| {
+            s.iter()
+                .map(|v| (10. * (v / peak).max(1e-10).log10()).round() as i32)
+                .collect::<Vec<_>>()
+        })
+        .collect();
+
+    // Preserve each channel exactly, sharing identical channels or renders.
+    let mut pcm: Vec<String> = Vec::new();
+    let channels: Vec<_> = audio
+        .iter()
+        .map(|clip| {
+            [0, 1].map(|c| {
+                let encoded = STANDARD.encode(
+                    clip.iter()
+                        .flat_map(|v| ((v[c] * 32768.) as i16).to_le_bytes())
+                        .collect::<Vec<_>>(),
+                );
+                pcm.iter().position(|s| s == &encoded).unwrap_or_else(|| {
+                    pcm.push(encoded);
+                    pcm.len() - 1
+                })
+            })
+        })
+        .collect();
+    Ok(
+        json!({"rate":RATE,"cases":cases,"plots":plots,"pcm":pcm,"channels":channels,"frames":FRAMES}),
+    )
 }
 
 // These are illustrative input scenarios. Route::hold, Profile::plan and
@@ -209,7 +312,7 @@ fn example(scene: &str, switches: u8) -> Value {
         "ceiling":(view["verified"]==true).then(||route.ceiling_hz()/1000)})
 }
 
-fn data() -> Value {
+fn data() -> Result<Value> {
     let paths: serde_json::Map<_, _> = SCENES
         .into_iter()
         .map(|scene| {
@@ -228,10 +331,10 @@ fn data() -> Value {
             json!([presets::describe(None, manual).0, values])
         })
         .collect();
-    json!({"audio":demo(),"routes":paths,"curves":curves,"bands":eq::CENTERS})
+    Ok(json!({"audio":demo()?,"routes":paths,"curves":curves,"bands":eq::CENTERS}))
 }
 
-fn main() -> Result<(), Box<dyn std::error::Error>> {
+fn main() -> Result<()> {
     let mut args = env::args_os().skip(1);
     let target = args.next().ok_or("usage: guide OUTPUT.html")?;
     if args.next().is_some()
@@ -241,7 +344,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     {
         return Err("use one generated output path outside site/".into());
     }
-    let encoded = data().to_string().replace('<', "\\u003c");
+    let encoded = data()?.to_string().replace('<', "\\u003c");
     let image = STANDARD.encode(fs::read("docs/control.png")?);
     let logo = STANDARD.encode(fs::read("site/logo.svg")?);
     let mut html = fs::read_to_string("site/index.html")?;
@@ -308,7 +411,12 @@ mod tests {
     }
     #[test]
     fn matched_comparison_keeps_the_actual_treble_correction() {
-        let audio = clips();
+        let clean = samples(DEMO);
+        let cut = audition::limit_10k(&clean);
+        let (air, active) = render(&cut);
+        assert!(active > 0. && active <= 100.);
+        let mut audio = [cut[..FRAMES].to_vec(), air, clean[..FRAMES].to_vec()];
+        match_levels(&mut audio);
         assert!(audio.iter().all(|a| a.len() == FRAMES));
         let [cut, air, original] = audio.each_ref().map(|a| spectrum(a));
         let high = |s: &[f64]| s[120..190].iter().sum::<f64>();

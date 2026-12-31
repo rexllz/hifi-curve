@@ -20,6 +20,8 @@ Native PipeWire / PulseAudio compatibility / routed ALSA
 
 ## Try it without installing
 
+[Listen to the same five seconds](https://rexllz.github.io/hifi-curve/?lang=en) through MP3, AAC, Opus or an artificial cutoff. Compare decoded input, Air 2 and the original. The [guide source](site/README.md) explains the plots and packaging.
+
 [Open the listening room](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en). Turn other audio effects off for the comparison. Press A to hear the deliberately bandwidth-limited loop, then B to hear Air 2 on the same input. Every play starts at the beginning. Choose **As recorded** or load a local clip and try the 12-trial ABX test. The [offline player](docs/browser.md) runs Rust in WebAssembly. Only the page's own clip is processed.
 
 [![Listening room with the waveform, comparison controls and route information](docs/listening-room.png)](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en)
