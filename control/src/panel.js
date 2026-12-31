@@ -106,7 +106,7 @@ function drawAir(s) {
   $("activity").firstChild.style.width = (report?.activity_percent || 0)+"%";
   $("analysis").textContent = p.analysis || (
     !choose ? "Auto setup selects EQ, Air 2 and a wired high-rate preference." :
-    !s.adaptive ? "Classic uses the original high-band model." :
+    p.state === "classic" ? p.reason :
     s.can_retry ? model+" is waiting for the filter. Use Retry session." :
     ["incomplete","timing","unavailable","checking"].includes(p.state) ? model+" selected. Check the playback path." :
     p.linked && p.delay_ms>0 ? model+" on hold. The alignment delay remains." :

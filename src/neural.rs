@@ -1,5 +1,6 @@
 //! Stereo envelope prediction and residual synthesis at 48 kHz.
 //! This is synthesis, never a reconstruction guarantee.
+use crate::live::{Report, Route, State};
 use realfft::{ComplexToReal, RealFftPlanner, RealToComplex, num_complex::Complex32 as C};
 use std::{array::from_fn, f32::consts::PI, sync::Arc};
 
@@ -211,6 +212,9 @@ impl<'a, P: Predictor> Processor<'a, P> {
     // The caller starts with a dry copy and overlaps consecutive residual frames.
     // No allocation or blocking I/O in this function.
     pub fn process(&mut self, input: &[Stereo], output: &mut [Stereo]) -> bool {
+        self.process_up_to(input, output, (LO + OUT) as u32 * 1000) == State::Extending
+    }
+    fn process_up_to(&mut self, input: &[Stereo], output: &mut [Stereo], ceiling_hz: u32) -> State {
         let z = self.stft.analyze(input);
         let p = band_energy(&z);
         let s = total(&p);
@@ -247,8 +251,11 @@ impl<'a, P: Predictor> Processor<'a, P> {
         } else {
             self.envelope = 1.;
         }
-        if s < FLOOR || self.envelope == 0. {
-            return false;
+        if s < FLOOR {
+            return State::Quiet;
+        }
+        if self.envelope == 0. {
+            return State::NoGap;
         }
         let db = relative(&p);
         let pred = self.model.predict(&x);
@@ -258,6 +265,9 @@ impl<'a, P: Predictor> Processor<'a, P> {
         // A single gain for both channels keeps the donor's interchannel phase.
         for (i, prediction) in pred.iter().enumerate() {
             let b = i + LO;
+            if (b + 1) as u32 * 1000 > ceiling_hz {
+                break;
+            }
             let donor = 6 + i % 6;
             let gap = prediction * 40.;
             if gap < 10. || db[b] > -41. || db[donor] < -64. {
@@ -278,9 +288,11 @@ impl<'a, P: Predictor> Processor<'a, P> {
             changed = true;
         }
         if changed {
-            self.stft.add_frame(&mut r, output)
+            self.stft.add_frame(&mut r, output);
+            State::Extending
+        } else {
+            State::Uncertain
         }
-        changed
     }
 }
 pub fn target(clean: &Energy, damaged: &Energy) -> Output {
@@ -300,8 +312,36 @@ struct Lookahead {
     dry: Vec<[Stereo; HOP]>,
 }
 
+// Standalone Classic remains usable without a graph. The desktop always
+// opts into routing and starts held until a complete signal path is known.
+struct ClassicRoute {
+    route: Route,
+    report: Report,
+    activity: f32,
+}
+
+impl ClassicRoute {
+    fn new(route: Route) -> Self {
+        Self {
+            route,
+            report: Report {
+                state: Self::hold(route).unwrap_or(State::Uncertain),
+                ceiling_hz: route.ceiling_hz(),
+                ..Report::default()
+            },
+            activity: 0.,
+        }
+    }
+    fn hold(route: Route) -> Option<State> {
+        route
+            .hold()
+            .or_else(|| (route.ceiling_hz() <= LO as u32 * 1000).then_some(State::DeviceLimit))
+    }
+}
+
 pub struct Stream {
     fx: Processor<'static>,
+    classic: Option<ClassicRoute>,
     adaptive: Option<crate::adaptive::Processor>,
     ahead: Option<Lookahead>,
     film: Option<Box<crate::film::Film>>,
@@ -318,6 +358,7 @@ impl Default for Stream {
     fn default() -> Self {
         Self {
             fx: Processor::new(WEIGHTS.get_or_init(Model::load)),
+            classic: None,
             adaptive: None,
             ahead: None,
             film: None,
@@ -332,6 +373,12 @@ impl Default for Stream {
     }
 }
 impl Stream {
+    pub(crate) fn managed_classic() -> Self {
+        Self {
+            classic: Some(ClassicRoute::new(Route::default())),
+            ..Self::default()
+        }
+    }
     /// Select the learned, content-aware renderer before the first sample.
     pub fn adaptive(network: Arc<crate::adaptive::Network>) -> Self {
         Self {
@@ -357,6 +404,9 @@ impl Stream {
             ..Self::adaptive(network)
         }
     }
+    pub(crate) fn is_adaptive(&self) -> bool {
+        self.adaptive.is_some()
+    }
     pub(crate) fn is_film(&self) -> bool {
         self.film.is_some()
     }
@@ -375,7 +425,10 @@ impl Stream {
         }
     }
     pub(crate) fn route(&self) -> Option<crate::live::Route> {
-        self.adaptive.as_ref().map(|p| p.route)
+        self.adaptive
+            .as_ref()
+            .map(|p| p.route)
+            .or_else(|| self.classic.as_ref().map(|p| p.route))
     }
     pub(crate) fn change_route(&mut self, route: crate::live::Route) {
         if let Some(p) = &mut self.adaptive {
@@ -385,19 +438,29 @@ impl Stream {
             }
             // Drop synthesized overlap immediately, never a queued dry frame.
             self.render.fill([0.; 2]);
-            self.out.fill([0.; 2]);
-            // A route can change between any two samples, even mid-window.
-            self.skip = if self.index == 0 { 0 } else { 2 };
-            if self.ahead.is_some() {
-                self.skip += Context::HOPS as u8;
-            }
+        } else if self.classic.is_some() {
+            self.classic = Some(ClassicRoute::new(route));
+            self.clear_predictor();
+            // The Classic overlap includes a copy of the input.
+            self.render.copy_from_slice(&self.frame);
+        } else {
+            return;
+        }
+        self.out.fill([0.; 2]);
+        // A route can change between any two samples, even mid-window.
+        self.skip = if self.index == 0 { 0 } else { 2 };
+        if self.ahead.is_some() {
+            self.skip += Context::HOPS as u8;
         }
     }
     pub fn report(&self) -> Option<crate::live::Report> {
+        if !self.ready {
+            return None;
+        }
         self.adaptive
             .as_ref()
-            .filter(|_| self.ready)
             .map(|p| self.film.as_ref().map_or(p.report, |film| film.report))
+            .or_else(|| self.classic.as_ref().map(|p| p.report))
     }
     /// Identical synthesis with the source-level gate disabled, for ablation.
     pub fn ungated() -> Self {
@@ -414,16 +477,22 @@ impl Stream {
             // All queued spectra get replaced during priming.
             self.skip = Context::HOPS as u8;
         }
-        self.fx.prev = None;
-        self.fx.smoothed.fill(0.);
-        self.fx.bins.fill(0.);
-        self.fx.envelope = 0.;
+        self.clear_predictor();
+        if let Some(p) = &mut self.classic {
+            *p = ClassicRoute::new(p.route);
+        }
         if let Some(p) = &mut self.adaptive {
             p.reset();
             if let Some(film) = &mut self.film {
                 film.reset(p.route);
             }
         }
+    }
+    fn clear_predictor(&mut self) {
+        self.fx.prev = None;
+        self.fx.smoothed.fill(0.);
+        self.fx.bins.fill(0.);
+        self.fx.envelope = 0.;
     }
     #[inline]
     pub fn push(&mut self, input: Stereo) -> Stereo {
@@ -448,6 +517,8 @@ impl Stream {
                 )
             } else if self.adaptive.is_some() && !residual_only {
                 crate::adaptive::mix(self.dry[i], self.out[i])
+            } else if !residual_only {
+                from_fn(|c| self.dry[i][c] + self.out[i][c])
             } else {
                 self.out[i]
             }
@@ -462,8 +533,8 @@ impl Stream {
         };
         self.index += 1;
         if self.index == N {
+            self.dry.copy_from_slice(&self.frame[..HOP]);
             if let Some(p) = &mut self.adaptive {
-                self.dry.copy_from_slice(&self.frame[..HOP]);
                 let held = p.held();
                 let mut spectrum = if held {
                     [[C::default(); BINS]; 2]
@@ -484,13 +555,23 @@ impl Stream {
                 }
                 self.out.copy_from_slice(&self.render[..HOP]);
             } else {
-                self.fx.process(&self.frame, &mut self.render);
+                if let Some(p) = &mut self.classic {
+                    if self.skip > 0 {
+                        self.skip -= 1;
+                    } else if ClassicRoute::hold(p.route).is_none() {
+                        p.report.state = self.fx.process_up_to(
+                            &self.frame,
+                            &mut self.render,
+                            p.report.ceiling_hz,
+                        );
+                        p.report.activity_percent =
+                            activity_percent(&mut p.activity, p.report.state == State::Extending);
+                    }
+                } else {
+                    self.fx.process(&self.frame, &mut self.render);
+                }
                 for i in 0..HOP {
-                    self.out[i] = from_fn(|c| {
-                        let x = self.frame[i][c];
-                        let delta = MIX * (self.render[i][c] - x);
-                        if residual_only { delta } else { x + delta }
-                    });
+                    self.out[i] = from_fn(|c| MIX * (self.render[i][c] - self.dry[i][c]));
                 }
             }
             self.frame.copy_within(HOP.., 0);

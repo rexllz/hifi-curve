@@ -3,6 +3,43 @@
 use super::{Result, Rig, Task, ensure, wait_for};
 use serde_json::Value;
 use std::fs::File;
+use std::io::{Seek, Write};
+
+// Classic checks edges above 12 kHz. Use the 14 kHz test signal instead
+// of the 10 kHz Air 2 demo, and route it through a normal player.
+fn stimulus(rig: &Rig) -> Result<Task> {
+    if rig.adaptive {
+        return Ok(Task(
+            rig.cmd(rig.bin.with_file_name("hifi-control"))
+                .arg("demo-limited-worker")
+                .spawn()?,
+        ));
+    }
+    let period: Vec<_> = (0..480)
+        .flat_map(|i| {
+            let level = 0.03 * super::transfer::probe::carriers(i, 48000);
+            [level, -level].into_iter().flat_map(f32::to_le_bytes)
+        })
+        .collect();
+    let mut file = tempfile::tempfile_in(rig.home.path())?;
+    for _ in 0..2000 {
+        file.write_all(&period)?;
+    }
+    file.rewind()?;
+    Ok(Task(
+        rig.cmd("pw-play")
+            .args([
+                "--raw",
+                "--rate=48000",
+                "--channels=2",
+                "--format=f32",
+                "--media-role=Music",
+                "-",
+            ])
+            .stdin(file)
+            .spawn()?,
+    ))
+}
 
 // Keep two live, distinct ports on each side, but connect each to
 // the other channel. Count-only checks would incorrectly approve this.
@@ -28,13 +65,13 @@ fn cross_pair(rig: &Rig, inlet: bool) -> Result<()> {
 }
 
 pub fn run(rig: &Rig) -> Result<()> {
-    ensure(rig.adaptive, "use --adaptive --controls")?;
     let control = rig.bin.with_file_name("hifi-control");
-    let active_badge = if rig.film { "EQ+Film" } else { "EQ+A2" };
-    let selected = if rig.film {
-        "EQ + Air 2 Film"
+    let (active_badge, selected) = if rig.film {
+        ("EQ+Film", "EQ + Air 2 Film")
+    } else if rig.adaptive {
+        ("EQ+A2", "EQ + Air 2")
     } else {
-        "EQ + Air 2"
+        ("EQ+A1", "EQ + Classic")
     };
     let read = |command: &str| -> Result<Value> {
         let output = rig.cmd(&control).arg(command).output()?;
@@ -48,10 +85,23 @@ pub fn run(rig: &Rig) -> Result<()> {
         Ok(serde_json::from_slice(&output.stdout)?)
     };
     let expect = |state: &str, text: &str| -> Result<()> {
+        let mut last = None;
         wait_for(state, || {
             let view = read("status")?;
             let bar = read("bar")?;
-            Ok(view["playback"]["state"] == state && bar["class"] == state && bar["text"] == text)
+            let matched =
+                view["playback"]["state"] == state && bar["class"] == state && bar["text"] == text;
+            if !matched {
+                last = Some((
+                    view["playback"].clone(),
+                    bar["text"].clone(),
+                    view["sink"]["air_hold"].clone(),
+                ));
+            }
+            Ok(matched)
+        })
+        .inspect_err(|_| {
+            eprintln!("expected {state} / {text}, last playback, badge and hold {last:?}")
         })
     };
     let mut filter = rig.run("eq-air", false)?;
@@ -70,12 +120,14 @@ pub fn run(rig: &Rig) -> Result<()> {
                 .as_str()
                 .is_some_and(|s| s.contains(selected) && !s.contains("% active")))
     })?;
-    let mut demo = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
+    let mut demo = stimulus(rig)?;
     expect("extending", active_badge)?;
     wait_for("renderer and confirmed delay", || {
         let view = read("status")?;
         let expected = if rig.film { 4336 } else { 240 };
         Ok(view["film"] == rig.film
+            && view["sink"]["classic_meter"] == !rig.adaptive
+            && view["playback"]["classic_meter"] == !rig.adaptive
             && view["playback"]["film"] == rig.film
             && view["sink"]["reported_delay_frames"] == expected
             && view["playback"]["delay_confirmed"] == true)
@@ -110,6 +162,26 @@ pub fn run(rig: &Rig) -> Result<()> {
     expect("communication", "EQ")?;
     drop(talk);
     expect("idle", "Idle")?;
+    if !rig.adaptive {
+        // The independent Classic switch without a rate bridge deliberately
+        // falls back to EQ at 44.1 kHz. Verify this separately from a hold.
+        rig.metadata("clock.force-rate", 44_100)?;
+        let player = Task(
+            rig.cmd("pw-play")
+                .args(["--raw", "--rate=44100", "--channels=2", "--format=s16", "-"])
+                .stdin(File::open("/dev/zero")?)
+                .spawn()?,
+        );
+        expect("unsupported", "EQ")?;
+        let view = read("status")?;
+        ensure(
+            view["playback"]["delay_ms"] == 0.0 && view["playback"]["analysis"].is_null(),
+            "Classic clock fallback retained latency or activity",
+        )?;
+        drop(player);
+        expect("idle", "Idle")?;
+        rig.metadata("clock.force-rate", 48_000)?;
+    }
     for (channels, role) in [("1", "Music"), ("2", "Production")] {
         let ambiguous = Task(
             rig.cmd("pw-play")
@@ -159,7 +231,7 @@ pub fn run(rig: &Rig) -> Result<()> {
         drop(relay);
         expect("idle", "Idle")?;
     }
-    let mut replay = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
+    let mut replay = stimulus(rig)?;
     expect("extending", active_badge)?;
     // Interrupt one side of the return on the isolated server.
     let ports = rig.output("pw-link", &["-o"])?;
@@ -361,7 +433,9 @@ pub fn run(rig: &Rig) -> Result<()> {
 }
 
 pub fn policy_restart(rig: &mut Rig) -> Result<()> {
-    ensure(rig.adaptive, "use --adaptive --policy-restart")?;
+    if !rig.adaptive {
+        rig.metadata("clock.force-rate", 48_000)?;
+    }
     let mut filter = rig.run("eq-air", false)?;
     let _player = Task(
         rig.cmd("pw-play")

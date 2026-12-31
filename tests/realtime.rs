@@ -78,15 +78,15 @@ fn multirate_is_allocation_free_even_on_fractional_clocks() {
 
 #[cfg(feature = "neural")]
 #[test]
-fn adaptive_route_changes_and_meter_do_no_heap_work() {
+fn managed_route_changes_and_meter_do_no_heap_work() {
     use hifi_curve::{adaptive::Network, live::Route};
-    for film in [false, true] {
+    for model in ["classic", "adaptive", "film"] {
         for rate in [44100, 48000, 88200, 96000, 176400, 192000] {
             let fx = Engine::for_graph(rate, Profile::EqAir, true);
-            let mut fx = if film {
-                fx.with_film()
-            } else {
-                fx.with_adaptive(Network::bundled())
+            let mut fx = match model {
+                "classic" => fx.with_routed_classic(),
+                "film" => fx.with_film(),
+                _ => fx.with_adaptive(Network::bundled()),
             };
             let period: Vec<_> = (0..rate as usize / 100)
                 .map(|i| 0.04 * probe::carriers(i, rate as usize))
@@ -110,11 +110,11 @@ fn adaptive_route_changes_and_meter_do_no_heap_work() {
             assert_eq!(
                 COUNT.replace(None),
                 Some(0),
-                "adaptive allocation at {rate}, film {film}"
+                "adaptive allocation at {rate}, renderer {model}"
             );
             assert!(
                 active,
-                "allocation test never engaged at {rate}, film {film}"
+                "allocation test never engaged at {rate}, renderer {model}"
             );
             assert_eq!(fx.report(), None);
         }

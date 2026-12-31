@@ -49,7 +49,9 @@ Enable **High rates** while EQ or Air is active to suggest a higher graph rate f
 
 With Air off, **Auto setup** enables EQ, [Adaptive Air](adaptive.md) and high rates. It keeps the session's EQ choice. Use **Use auto** under Equalizer to clear a manual curve. With Air on, select **Classic**, **Air 2** or **Film**. The Air switch starts with the route-aware Air 2 renderer and remembers Classic or regular Air 2 for this login in `$XDG_RUNTIME_DIR/hifi-control.air`. The explicit `air-only` and `eq-air` commands select Classic for compatibility.
 
-Air 2 shows a recent activity bar, an estimated spectral edge when available, and a synthesis ceiling. The ceiling describes the highest band the processor can add on this route. The percentage shows how often synthesis ran over roughly 200 ms. Neither value measures hearing, quality or volume. Regular Air 2 updates every 2.5 ms. Film evaluates a second stage roughly every 10.7 ms and reports the surviving edits on the delayed output. The panels sample status periodically.
+Every current Air renderer shows an activity bar and a synthesis ceiling. Air 2 and Film can also estimate a spectral edge. Classic reports its gate activity without estimating a cutoff. The ceiling describes the highest band the processor can add on this route. The percentage shows how often synthesis ran over roughly 200 ms. Neither value measures hearing, quality or volume. Regular Air 2 updates every 2.5 ms. Film evaluates a second stage roughly every 10.7 ms and reports the surviving edits on the delayed output. The panels sample status periodically.
+
+![Classic active on a single 48 kHz stream with EQ](control-classic.png)
 
 **Film is a listening trial.** Its second model can soften, omit or strengthen an Air 2 addition. Select it only if you can accept **90–94 ms of DSP buffering in every filtered app**, even when the model is waiting or several streams are playing. A movie player may compensate. Check speech against the picture. Use **Air 2** for interactive playback or if speech lags. The [listening room](https://rexllz.github.io/hifi-curve/listening-room.html?compare=film) aligns the alternatives for a listening test. It cannot demonstrate lip sync.
 
@@ -117,10 +119,10 @@ All three displays use one Rust implementation. The two switches say what you se
 | --- | --- |
 | `EQ+Film` or `Film` | The optional second stage is contributing to this stream. |
 | `EQ+A2` or `A2` | Air 2 is adding high frequencies to this stereo stream. |
-| `EQ` | The equalizer is active. Air 2 may be waiting for evidence, a complete route or a single source. |
+| `EQ` | The equalizer is active. Air may be waiting for evidence, a complete route or a single source. |
 | `Dry` | The filter retains its delay but is adding no treble or EQ. |
 | `Direct` | Playback bypasses this filter. Call and unsupported output layouts stay direct. |
-| `A1` or `EQ+A1` | Classic is in the path. This older renderer has no synthesis meter. |
+| `A1` or `EQ+A1` | Classic is adding high frequencies on a verified stereo route. Older workers must restart before they can report activity. |
 | `Idle` or `?` | No active playback or insufficient routing information. |
 
 Running `hifi-control bar` prints one JSON object with a short label and tooltip. For a Noctalia installation with the optional `tordex/stdout` plugin, add the following widget to your configuration and include `"hifi-status"` beside `"volume"` in the appropriate bar group. The normal volume shortcut and Web UI work without this widget.
@@ -150,9 +152,9 @@ The device name, main path and volume follow the default output. Other active ou
 
 The desktop controls compare both the PipeWire node number and its per-session object serial. A stale volume or mute command is rejected if the default changed. Wait for the current device and try again. The dashboard clears an unfinished EQ draft when the output changes.
 
-When a playback stream identifies itself as a virtual mixer or part of a linked processing chain, Air 2 waits. The original signal continues through the selected EQ or the dry path. You can leave Air 2 on for the next ordinary player. This applies to both Air 2 and Film.
+When a playback stream identifies itself as a virtual mixer or part of a linked processing chain, Air waits. The original signal continues through the selected EQ or the dry path. You can leave Air on for the next ordinary player. This applies to Classic, Air 2 and Film.
 
-If either stereo pair is missing or has the left and right channels crossed, the controls show a link problem. A persistent fault withdraws the filter on that output. Unknown channel positions alone hold Air 2 and still allow EQ. If a service is running and an eligible default output has no filter, **Retry session** starts a new preview with the same effects, curve and rate preference. When the default is an eligible output, the controller checks its node, serial, profile and selected Air renderer. A second device attaching first cannot confirm a successful retry. This manual restart can briefly interrupt other outputs. It leaves login settings untouched. A call, an unknown source format or an unsupported layout does not require a retry.
+If either stereo pair is missing or has the left and right channels crossed, the controls show a link problem. A persistent fault withdraws the filter on that output. Unknown channel positions alone hold Air and still allow EQ. If a service is running and an eligible default output has no filter, **Retry session** starts a new preview with the same effects, curve and rate preference. When the default is an eligible output, the controller checks its node, serial, profile and selected Air renderer. A second device attaching first cannot confirm a successful retry. This manual restart can briefly interrupt other outputs. It leaves login settings untouched. A call, an unknown source format or an unsupported layout does not require a retry.
 
 ## Command reference
 

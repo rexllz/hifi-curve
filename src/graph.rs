@@ -531,7 +531,7 @@ impl Graph {
                 self.retire(id);
                 continue;
             }
-            let (route, source) = if host.adaptive {
+            let (route, source) = if host.profile.uses_air() {
                 let wireless = matches!(self.nodes[&id].kind, Kind::Output { wireless: true, .. });
                 (self.route(id, &path, wireless), path.source())
             } else {
@@ -612,6 +612,7 @@ impl Graph {
             let rate = filter_rate.or(output.current_rate);
             let name = inlet.and_then(|n| n.meter.as_deref());
             let film = name.is_some_and(meter::is_film);
+            let classic_meter = name.is_some_and(meter::is_classic);
             let plan = input
                 .zip(rate)
                 .map(|((_, mode, multi), rate)| mode.plan_for(rate, multi, film));
@@ -631,7 +632,8 @@ impl Graph {
                     }))
                 });
             outputs.push(json!({
-                "adaptive":name.is_some(),
+                "adaptive":name.is_some() && !classic_meter,
+                "classic_meter":classic_meter,
                 "film":film,
                 "filter_linked":linked,
                 "air_hold":name.and_then(|_| route.hold().map(|s| s.name())),
@@ -1333,9 +1335,17 @@ mod tests {
             assert_eq!(out["air_model_rate_hz"], 48000);
             assert_eq!(out["algorithmic_delay_frames"], 1280);
             assert_eq!(out["film"], false);
+            graph.nodes.get_mut(&2).unwrap().meter = Some("air1-aaaaaaaaaaaaaa".into());
+            let status = graph.snapshot();
+            let classic = &status["outputs"][0];
+            assert_eq!(classic["classic_meter"], true);
+            assert_eq!(classic["adaptive"], false);
+            assert_eq!(classic["film"], false);
+            assert_eq!(classic["algorithmic_delay_frames"], 1280);
             graph.nodes.get_mut(&2).unwrap().meter = Some("film-aaaaaaaaaaaaaa".into());
             let status = graph.snapshot();
             let film = &status["outputs"][0];
+            assert_eq!(film["classic_meter"], false);
             assert_eq!(film["film"], true);
             assert_eq!(film["algorithmic_delay_frames"], 17664);
             assert_eq!(film["air_status"], Value::Null);

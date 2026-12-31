@@ -43,7 +43,7 @@ To compare the effect itself, keep volume, EQ and graph rate fixed. Use **Play 1
 
 ### Reading the live status
 
-The top-level `stream_rates_hz`, `filter_rate_hz`, `rate_hz` and `air_model_rate_hz` refer to the application formats, estimated processing clock, device PCM rate and analysis rate respectively. `adaptive` reports selection. `air_status` is null while unavailable, including when the route is idle. During playback it includes the following fields.
+The top-level `stream_rates_hz`, `filter_rate_hz`, `rate_hz` and `air_model_rate_hz` refer to the application formats, estimated processing clock, device PCM rate and analysis rate respectively. `adaptive` reports selection of Air 2 or Film. `classic_meter` identifies a route-aware Classic session. All three use the same checks for playback roles, a single stereo source and a complete signal path. Classic keeps its original gate and predictions, subject to the device ceiling. It reports a null `edge_hz`. Standalone Classic processing without the desktop controller has no graph to check. `air_status` is null while unavailable, including when the route is idle. During playback it includes the following fields.
 
 | Field | Interpretation |
 | --- | --- |

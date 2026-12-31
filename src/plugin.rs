@@ -60,9 +60,11 @@ impl Plugin for Curve {
         let (engine, meter) = match std::env::var(crate::meter::ENV) {
             Ok(name) => {
                 let meter = crate::meter::Meter::connect(&name)
-                    .map_err(|_| InstantiateError::Other("adaptive route unavailable"))?;
+                    .map_err(|_| InstantiateError::Other("playback route unavailable"))?;
                 (
-                    if film() {
+                    if crate::meter::is_classic(&name) {
+                        engine.with_routed_classic()
+                    } else if film() {
                         engine.with_film()
                     } else {
                         engine.with_adaptive(crate::adaptive::Network::bundled())

@@ -5,7 +5,7 @@ use hifi_curve::{Engine, Profile, Stereo};
 use std::fs;
 
 #[path = "../../tests/fixtures/air.rs"]
-mod probe;
+pub(super) mod probe;
 
 // The impulse/noise transfer test exercises a closed gate. Follow it with
 // a separate sustained probe so a silent or missing neural branch fails too.
@@ -157,7 +157,7 @@ fn measure(
                 n["running"] == true
                     && n["profile"] == profile.name()
                     && n["filter_rate_hz"] == rate
-                    && (!rig.adaptive || n["air_status"]["tracked_streams"] == 1)
+                    && (n["air_model_rate_hz"] != 48000 || n["air_status"]["tracked_streams"] == 1)
                     && (!multi
                         || (n["air_model_rate_hz"] == 48000
                             && n["effective_profile"] == profile.name()))
@@ -166,8 +166,8 @@ fn measure(
             }))
         })?;
     }
-    if probe && rig.adaptive {
-        wait_for("adaptive meter on the limited probe", || {
+    if probe {
+        wait_for("live meter on the limited probe", || {
             let outputs = rig.status()?;
             if play.0.try_wait()?.is_some() {
                 return Err(format!("no correction observed {outputs:?}").into());
@@ -176,9 +176,13 @@ fn measure(
                 n["air_status"]["activity_percent"]
                     .as_u64()
                     .is_some_and(|p| p > 10)
-                    && n["air_status"]["edge_hz"]
-                        .as_u64()
-                        .is_some_and(|edge| (12000..=16000).contains(&edge))
+                    && (if rig.adaptive {
+                        n["air_status"]["edge_hz"]
+                            .as_u64()
+                            .is_some_and(|edge| (12000..=16000).contains(&edge))
+                    } else {
+                        n["classic_meter"] == true && n["air_status"]["edge_hz"].is_null()
+                    })
             }))
         })?;
     }

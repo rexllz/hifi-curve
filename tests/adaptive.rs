@@ -26,6 +26,75 @@ fn tone(t: usize) -> [f32; 2] {
 }
 
 #[test]
+fn classic_reports_real_edits_and_keeps_the_original_verified_wired_mix() {
+    for rate in [44100, 48000, 96000, 192000] {
+        let create = || Engine::for_graph(rate, Profile::AirOnly, true);
+        let mut original = create();
+        let mut managed = create().with_routed_classic();
+        let stimulus = |i: usize| {
+            let x = 0.036 * probe::carriers(i % (rate as usize / 10), rate as usize);
+            [x, -x]
+        };
+        managed.set_route(route(rate));
+        let delay = managed.latency();
+        assert_eq!(delay, original.latency());
+        let mut active = false;
+        for i in 0..rate as usize / 4 + 13 {
+            let x = stimulus(i);
+            let y = managed.process(x);
+            assert_eq!(y, original.process(x));
+            if i >= delay {
+                active |= y != stimulus(i - delay);
+            }
+        }
+        let report = managed.report().unwrap();
+        assert!(active && report.activity_percent > 0, "{rate} {report:?}");
+        assert_eq!(report.edge_hz, None);
+        assert_eq!(report.ceiling_hz, 20000);
+        assert_eq!(original.report(), None);
+        managed.set_route(Route {
+            wireless: true,
+            ..route(rate)
+        });
+        assert_eq!(managed.report().unwrap().ceiling_hz, 18000);
+        managed.set_route(route(28000));
+        assert_eq!(managed.report().unwrap().state, State::DeviceLimit);
+        managed.reset();
+        assert!(managed.report().is_none());
+        for i in 0..(rate as usize / 8 + 37) {
+            let y = managed.process(stimulus(i));
+            assert_eq!(
+                y,
+                if i < delay {
+                    [0.; 2]
+                } else {
+                    stimulus(i - delay)
+                }
+            );
+        }
+        assert_eq!(managed.report().unwrap().activity_percent, 0);
+    }
+}
+
+#[test]
+fn classic_waits_for_a_route_and_ignores_an_unconfirmed_first_stream() {
+    let mut fx = Engine::new(48000, Profile::AirOnly).with_routed_classic();
+    for i in 0..N * 33 + 79 {
+        assert_eq!(
+            fx.process(tone(i)),
+            if i < N { [0.; 2] } else { tone(i - N) }
+        );
+    }
+    assert_eq!(fx.report().unwrap().state, State::NoRoute);
+    fx.set_route(route(48000));
+    for _ in 0..N * 5 {
+        fx.process([0.; 2]);
+    }
+    assert_eq!(fx.report().unwrap().state, State::Quiet);
+    assert_eq!(fx.report().unwrap().activity_percent, 0);
+}
+
+#[test]
 fn a_nominally_identical_stream_changes_with_content_and_output() {
     let mut fx = processor();
     assert_eq!(fx.latency(), N);
@@ -158,15 +227,15 @@ fn opt_in_preserves_profile_and_delay_contracts() {
 #[test]
 fn unverified_routes_clear_overlap_immediately_without_losing_dry_or_eq() {
     use hifi_curve::live::Guard;
-    for film in [false, true] {
+    for model in ["classic", "adaptive", "film"] {
         for rate in [44100u32, 48000, 88200, 96000, 176400, 192000] {
             let verified = route(rate);
             let renderer = |profile| {
                 let fx = Engine::for_graph(rate, profile, true);
-                if film {
-                    fx.with_film()
-                } else {
-                    fx.with_adaptive(Network::bundled())
+                match model {
+                    "classic" => fx.with_routed_classic(),
+                    "film" => fx.with_film(),
+                    _ => fx.with_adaptive(Network::bundled()),
                 }
             };
             let mut fx = renderer(Profile::AirOnly);
@@ -252,7 +321,10 @@ fn unverified_routes_clear_overlap_immediately_without_losing_dry_or_eq() {
                     });
                     i += 1;
                 }
-                assert!(active, "never extended after recovery at {rate}");
+                assert!(
+                    active,
+                    "never extended after recovery at {rate} with {model}"
+                );
                 fx.set_route(r);
                 both.set_route(r);
                 assert_eq!(fx.report().unwrap().state, reason);

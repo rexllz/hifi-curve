@@ -21,6 +21,7 @@ const PREFIX: &str = "air2-";
 // One renderer per private meter. An old worker rejects this prefix rather
 // than silently running the five-millisecond model under a long-delay label.
 const FILM_PREFIX: &str = "film-";
+const CLASSIC_PREFIX: &str = "air1-";
 const RANDOM: usize = 14;
 const REV: u32 = 54;
 const DATA: u64 = (1 << REV) - 1;
@@ -61,8 +62,12 @@ pub fn is_film(name: &str) -> bool {
     valid(name, FILM_PREFIX)
 }
 
+pub fn is_classic(name: &str) -> bool {
+    valid(name, CLASSIC_PREFIX)
+}
+
 fn open(dir: &Path, name: &str, write: bool) -> io::Result<File> {
-    if !valid(name, PREFIX) && !is_film(name) {
+    if !valid(name, PREFIX) && !is_film(name) && !is_classic(name) {
         return Err(io::Error::other("invalid meter name"));
     }
     let file = OpenOptions::new()
@@ -117,8 +122,14 @@ impl Meter {
         Self::create_for(dir, route, false)
     }
     pub fn create_for(dir: &Path, route: Route, film: bool) -> io::Result<(NamedTempFile, Self)> {
+        Self::create_named(dir, route, if film { FILM_PREFIX } else { PREFIX })
+    }
+    pub fn create_classic(dir: &Path, route: Route) -> io::Result<(NamedTempFile, Self)> {
+        Self::create_named(dir, route, CLASSIC_PREFIX)
+    }
+    fn create_named(dir: &Path, route: Route, prefix: &str) -> io::Result<(NamedTempFile, Self)> {
         let file = tempfile::Builder::new()
-            .prefix(if film { FILM_PREFIX } else { PREFIX })
+            .prefix(prefix)
             .rand_bytes(RANDOM)
             .tempfile_in(dir)?;
         file.as_file().set_len(SIZE as u64)?;
@@ -183,6 +194,27 @@ impl Drop for Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn classic_meter_never_implies_an_adaptive_renderer() {
+        let temp = tempfile::tempdir().unwrap();
+        let dir = temp.path();
+        let (file, meter) = Meter::create_classic(dir, Route::default()).unwrap();
+        let name = file.path().file_name().unwrap().to_str().unwrap();
+        assert!(is_classic(name));
+        assert!(!is_film(name) && !valid(name, PREFIX));
+        for bad in [
+            format!("../{name}"),
+            format!("{name}x"),
+            "air1-aaaaaaaaaaaaa/".into(),
+        ] {
+            assert!(!is_classic(&bad));
+            assert!(Meter::snapshot(dir, &bad).is_err());
+        }
+        assert_eq!(
+            Meter::snapshot(dir, name).unwrap(),
+            (meter.ticket().route(), None)
+        );
+    }
     #[test]
     fn film_uses_a_distinct_strictly_validated_meter() {
         let temp = tempfile::tempdir().unwrap();

@@ -117,6 +117,7 @@ pub fn describe(node: &Value) -> Value {
     let renderer = Renderer::from_status(node);
     let adaptive = renderer.adaptive();
     let film = renderer == Renderer::Film;
+    let classic_meter = node["classic_meter"] == true;
     let known = linked && hz.is_some() && effective.is_some();
     let eq = known && effects(effective.unwrap()).0;
     let air = known && effects(effective.unwrap()).1;
@@ -133,7 +134,7 @@ pub fn describe(node: &Value) -> Value {
         && hold.is_none()
         && air
         && model
-        && adaptive
+        && (adaptive != classic_meter)
         && !mixed
         && report["tracked_streams"] == 1
         && report["mixed"] == false
@@ -166,7 +167,7 @@ pub fn describe(node: &Value) -> Value {
         if eq { "eq" } else { "bypass" }
     } else if mismatch {
         "timing"
-    } else if !adaptive {
+    } else if !adaptive && !classic_meter {
         "classic"
     } else if mixed {
         "mixed"
@@ -178,18 +179,17 @@ pub fn describe(node: &Value) -> Value {
         "checking"
     };
     let adding = state == "extending" && verified && hold.is_none();
-    let classic = state == "classic";
     let chain = match state {
-        "unavailable" | "incomplete" | "checking" if !eq => "Checking",
+        "unavailable" | "incomplete" | "checking" | "classic" if !eq => "Checking",
         "idle" => "Idle",
         "call" | "excluded" | "direct" => "Direct",
         _ if matches!(effective, Some("reference" | "balanced" | "game" | "air")) => "Legacy",
         _ if adding && eq && film => "EQ + Film",
         _ if adding && film => "Film",
+        _ if adding && eq && classic_meter => "EQ + Classic",
+        _ if adding && classic_meter => "Classic",
         _ if adding && eq => "EQ + Air 2",
         _ if adding => "Air 2",
-        _ if classic && eq => "EQ + Classic",
-        _ if classic => "Classic",
         _ if eq => "EQ",
         _ => "Dry",
     };
@@ -205,18 +205,19 @@ pub fn describe(node: &Value) -> Value {
         "unsupported" => "Air is unavailable at this processing rate.",
         "eq" => "The equalizer is processing playback.",
         "bypass" => "The filter is passing audio through.",
-        "classic" => "Classic Air is selected. Live activity is unavailable.",
-        "mixed" => "Multiple streams. Air 2 is waiting for a single source.",
-        "communication" => "Communication or notification audio. Air 2 is on hold.",
-        "indirect" => "Another audio processor may combine sources. Air 2 is on hold.",
-        "route-unknown" => "Unconfirmed source or output. Air 2 is on hold.",
+        "classic" => "Older Classic session. Restart the filter to check activity.",
+        "mixed" => "Multiple streams. Air is waiting for a single source.",
+        "communication" => "Communication or notification audio. Air is on hold.",
+        "indirect" => "Another audio processor may combine sources. Air is on hold.",
+        "route-unknown" => "Unconfirmed source or output. Air is on hold.",
         "device-limit" => "The missing band is outside the output range.",
         "quiet" => "Quiet passage. No added treble.",
         "no-gap" => "No clear cutoff. No added treble.",
         "uncertain" => "Low confidence. No added treble.",
         "extending" if adding && film => "Air 2 Film is adding high frequencies.",
+        "extending" if adding && classic_meter => "Classic is adding high frequencies.",
         "extending" if adding => "Air 2 is adding high frequencies.",
-        _ => "No verified Air 2 activity.",
+        _ => "No verified Air activity.",
     };
     let delay_ms = if linked {
         node["algorithmic_delay_frames"]
@@ -283,7 +284,7 @@ pub fn describe(node: &Value) -> Value {
         .then(|| super::presets::describe(node["autoeq"].as_str(), node["manual_eq"].as_str()).1);
     let eq_detail = eq_setting.as_ref().filter(|_| eq);
     let analysis = verified.then(|| analysis(report)).flatten();
-    json!({"state":state,"film":film,"live":live,"linked":linked,"eq":eq,"eq_detail":eq_detail,"adding":adding,"verified":verified,
+    json!({"state":state,"film":film,"classic_meter":classic_meter,"live":live,"linked":linked,"eq":eq,"eq_detail":eq_detail,"adding":adding,"verified":verified,
       "selection":selection(node),"eq_setting":eq_setting,"analysis":analysis,
       "chain":chain,"label":label,"detail":detail,"reason":explanation,"badge":badge,
       "source_rates":sources,"delay_ms":delay_ms,"delay_confirmed":delay_confirmed,"input_streams":incoming,
@@ -308,6 +309,8 @@ pub fn bar(play: &Value, others: &[Value]) -> Value {
         tips.push(json!([
             if play["film"] == true {
                 "Air 2 Film"
+            } else if play["classic_meter"] == true {
+                "Classic"
             } else {
                 "Air 2"
             },
@@ -340,6 +343,39 @@ mod tests {
         "adaptive":true,"filter_linked":true,"stream_rates_hz":[44100],
         "air_status":{"tracked_streams":1,"mixed":false,"state":"extending","device_hz":192000,"source_hz":44100}})
     }
+    #[test]
+    fn classic_needs_a_current_meter_and_the_same_verified_route() {
+        let mut n = fixture();
+        n["adaptive"] = json!(false);
+        n["air_status"]["activity_percent"] = json!(52);
+        assert_eq!(describe(&n)["badge"], "EQ");
+        n["classic_meter"] = json!(true);
+        let active = describe(&n);
+        assert_eq!(active["chain"], "EQ + Classic");
+        assert_eq!(active["adding"], true);
+        let tip = bar(&active, &[]);
+        assert_eq!(tip["text"], "EQ+A1");
+        assert!(tip["tooltip"].as_str().unwrap().contains("Classic  52%"));
+        n["air_hold"] = json!("indirect");
+        assert_eq!(describe(&n)["badge"], "EQ");
+        assert!(describe(&n)["analysis"].is_null());
+        n["air_hold"] = Value::Null;
+        n["effective_profile"] = json!("air-only");
+        n["profile"] = json!("air-only");
+        assert_eq!(describe(&n)["badge"], "A1");
+        n["air_status"]["state"] = json!("no-gap");
+        assert_eq!(describe(&n)["badge"], "Dry");
+        n["air_status"]["state"] = json!("extending");
+        n["streams_into_filter"] = json!(2);
+        assert_eq!(describe(&n)["badge"], "Dry");
+        n["streams_into_filter"] = json!(1);
+        n["rate_hz"] = json!(176400);
+        assert_eq!(describe(&n)["adding"], false);
+        n["rate_hz"] = json!(192000);
+        n["adaptive"] = json!(true);
+        assert_eq!(describe(&n)["verified"], false);
+    }
+
     #[test]
     fn film_selection_and_actual_activity_remain_distinct() {
         let mut n = fixture();

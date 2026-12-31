@@ -271,7 +271,7 @@ fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
                 && n["active_filter_channels"] == 2
                 && n["streams_into_filter"] == clients
                 && n["direct_streams"] == 0
-                && (!rig.adaptive
+                && (!multirate
                     || (n["air_status"]["tracked_streams"] == clients
                         && n["air_status"]["mixed"] == web
                         && n["air_status"]["device_hz"] == 192000
@@ -328,7 +328,7 @@ fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
         "unexpected wireless rate request",
     )?;
     println!("PASS  simulated Bluetooth stereo without rate request and skipped call profile");
-    if rig.adaptive {
+    if multirate {
         let id = rig
             .status()?
             .iter()
@@ -384,7 +384,7 @@ fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
                     && n["air_status"]["state"] == "quiet"
             }))
         })?;
-        println!("PASS  live adaptive route, stream-count and 22.05 kHz source updates");
+        println!("PASS  live route, stream-count and 22.05 kHz source updates");
     }
     engine.stop()?;
     Ok(())

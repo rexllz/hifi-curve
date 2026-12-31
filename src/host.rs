@@ -164,10 +164,13 @@ impl Host {
             .tempfile_in(&self.runtime)?;
         let multirate = (self.high || self.adaptive)
             && matches!(self.profile, Profile::AirOnly | Profile::EqAir);
-        let meter = self
-            .adaptive
-            .then(|| Meter::create_for(&self.runtime, route, self.film))
-            .transpose()?;
+        let meter = if self.adaptive {
+            Some(Meter::create_for(&self.runtime, route, self.film)?)
+        } else if self.profile.uses_air() {
+            Some(Meter::create_classic(&self.runtime, route)?)
+        } else {
+            None
+        };
         let name = meter
             .as_ref()
             .map(|(file, _)| file.path().file_name().unwrap().to_str().unwrap());

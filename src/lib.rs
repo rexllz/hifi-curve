@@ -195,6 +195,13 @@ impl Engine {
         self.with_renderer(|| neural::Stream::adaptive(network))
     }
 
+    /// Use the original Classic weights with desktop route checks and metering.
+    /// Until a route is supplied, only the delayed input and optional EQ play.
+    #[cfg(feature = "neural")]
+    pub fn with_routed_classic(self) -> Self {
+        self.with_renderer(neural::Stream::managed_classic)
+    }
+
     /// Opt into the two-stage listening trial. Adds 4096 model frames.
     /// Configure this before playback and explicitly supply the live route.
     #[cfg(feature = "neural")]
@@ -210,7 +217,7 @@ impl Engine {
                 if current.latency() != next.latency() {
                     *bridge = air_rate::Bridge::new(self.rate, next.latency());
                 }
-                bridge.adaptive = true;
+                bridge.adaptive = next.is_adaptive();
             }
             *current = next;
         }
