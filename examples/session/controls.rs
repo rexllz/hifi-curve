@@ -203,3 +203,51 @@ pub fn run(rig: &Rig) -> Result<()> {
     );
     Ok(())
 }
+
+pub fn policy_restart(rig: &mut Rig) -> Result<()> {
+    ensure(rig.adaptive, "use --adaptive --policy-restart")?;
+    let mut filter = rig.run("eq-air", false)?;
+    let _player = Task(
+        rig.cmd("pw-play")
+            .args(["--raw", "--rate=32000", "--channels=2", "--format=s16", "-"])
+            .stdin(File::open("/dev/zero")?)
+            .spawn()?,
+    );
+    let active = |rig: &Rig| -> Result<bool> {
+        let nodes = rig.status()?;
+        Ok(nodes.len() == 1
+            && nodes[0]["filter_linked"] == true
+            && nodes[0]["streams_into_filter"] == 1
+            && nodes[0]["direct_streams"] == 0
+            && nodes[0]["air_status"]["tracked_streams"] == 1
+            && nodes[0]["air_status"]["source_hz"] == 32000
+            && nodes[0]["air_status"]["state"] == "quiet")
+    };
+    wait_for("initial filter before policy restart", || active(rig))?;
+    for _ in 0..3 {
+        rig.stop_policy()?;
+        wait_for("withdraw filters when the policy manager leaves", || {
+            let nodes = rig.status()?;
+            Ok(nodes.len() == 1
+                && nodes[0]["profile"].is_null()
+                && nodes[0]["air_status"].is_null())
+        })?;
+        ensure(
+            filter.0.try_wait()?.is_none(),
+            "controller exited during policy restart",
+        )?;
+        rig.start_policy()?;
+        wait_for("recover active playback after policy restart", || {
+            active(rig)
+        })?;
+    }
+    filter.stop()?;
+    wait_for("direct playback after recovery", || {
+        Ok(rig
+            .status()?
+            .iter()
+            .any(|n| n["profile"].is_null() && n["direct_streams"] == 1))
+    })?;
+    println!("PASS  three policy restarts with the same 32 kHz client and controller");
+    Ok(())
+}

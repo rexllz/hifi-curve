@@ -231,6 +231,10 @@ struct Graph {
 // give policy a chance to relink playback before disconnecting the client.
 const DISABLED: &str = "filter.smart.disabled";
 const SETTLE: Duration = Duration::from_millis(400);
+// A node removal can leave a WirePlumber session item without properties
+// until its removal hook runs. A filters metadata write immediately rescans
+// those items. Give policy a separate turn before requesting that rescan.
+const POLICY_GRACE: Duration = Duration::from_millis(25);
 const RELINK: Duration = Duration::from_millis(120);
 
 /// One view of the graph for both route policy and the public snapshot.
@@ -355,7 +359,9 @@ impl Graph {
     fn configure(&mut self, metadata: &Metadata, enable: bool) -> bool {
         let mut changed = false;
         for (&id, node) in &self.nodes {
-            if self.workers.values().any(|w| node.owned_by(w)) {
+            if self.workers.values().any(|w| node.owned_by(w))
+                || (!enable && self.draining.iter().any(|(_, w)| node.owned_by(w)))
+            {
                 if enable && self.armed.insert(id) {
                     metadata.set_property(id, DISABLED, Some("Spa:String:JSON"), Some("false"));
                 } else if !enable && self.armed.remove(&id) {
@@ -367,19 +373,39 @@ impl Graph {
         changed
     }
 
-    fn retire(&mut self, id: u32, metadata: Option<&Metadata>) {
+    fn retire(&mut self, id: u32) {
         self.suspect.remove(&id);
         let Some(mut worker) = self.workers.remove(&id) else {
             return;
         };
         worker.set_route(Route::default(), None);
-        if let Some(m) = metadata
-            && let Some((&input, _)) = self.nodes.iter().find(|(_, n)| n.owned_by(&worker))
-            && self.armed.remove(&input)
+        if self
+            .nodes
+            .iter()
+            .any(|(id, n)| self.armed.contains(id) && n.owned_by(&worker))
         {
-            m.set_property(input, DISABLED, None, None);
-            self.draining.push((Instant::now() + RELINK, worker));
+            self.draining.push((Instant::now() + POLICY_GRACE, worker));
         }
+    }
+
+    fn drain_due(&mut self, now: Instant, policy: Option<&Metadata>) {
+        self.draining.retain_mut(|(due, worker)| {
+            if now < *due {
+                return true;
+            }
+            // First deadline clears only this instance's override. Check
+            // ownership again since PipeWire can reuse a removed node id.
+            // On the second deadline the override is gone, so drop the worker.
+            if let Some(m) = policy
+                && let Some((&id, _)) = self.nodes.iter().find(|(_, n)| n.owned_by(worker))
+                && self.armed.remove(&id)
+            {
+                m.set_property(id, DISABLED, None, None);
+                *due = now + RELINK;
+                return true;
+            }
+            false
+        });
     }
 
     fn failed_return(&mut self, id: u32, broken: bool, now: Instant) -> bool {
@@ -405,7 +431,7 @@ impl Graph {
 
     fn reconcile(&mut self, host: &Host, policy: Option<&Metadata>) -> Option<Duration> {
         let now = Instant::now();
-        self.draining.retain(|(due, _)| *due > now);
+        self.drain_due(now, policy);
         self.suspect.retain(|id, _| self.workers.contains_key(id));
         let mut desired = BTreeMap::new();
         for (id, output) in &self.nodes {
@@ -438,7 +464,7 @@ impl Graph {
             })
             .collect();
         for id in stale {
-            self.retire(id, policy);
+            self.retire(id);
         }
         for (id, (target, hint, auto)) in desired {
             if self.draining.iter().any(|(_, w)| w.target == target) {
@@ -448,7 +474,7 @@ impl Graph {
             if self.workers.contains_key(&id) && self.failed_return(id, path.broken_path(), now) {
                 eprintln!("Incomplete stereo link. Returning this output to WirePlumber.");
                 self.failed.insert(id);
-                self.retire(id, policy);
+                self.retire(id);
                 continue;
             }
             let (route, source) = if host.adaptive {
@@ -904,7 +930,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 }
                 state.ports.remove(&id);
                 let removed_link = state.links.remove(&id).is_some();
-                state.retire(id, remove_policy.borrow().as_ref().map(|(_, m)| m));
+                state.retire(id);
                 state.failed.remove(&id);
                 state.armed.remove(&id);
                 if follow && (removed_node || removed_link || removed_monitor) {
@@ -923,6 +949,22 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
         let _ = recheck.update_timer(Some(wait), None);
     }
     stopping.set(true);
+    // Continue dispatching removals while policy settles. Neither timer
+    // blocks the worker audio callbacks or runs on an inspection request.
+    let dispatch = |duration| {
+        let loop_ = main.clone();
+        let timer = main.loop_().add_timer(move |_| loop_.quit());
+        if timer
+            .update_timer(Some(duration), None)
+            .into_result()
+            .is_ok()
+        {
+            main.run();
+        }
+    };
+    if problem.borrow().is_none() && !graph.borrow().armed.is_empty() {
+        dispatch(POLICY_GRACE);
+    }
     let drain = problem.borrow().is_none()
         && policy
             .borrow()
@@ -931,10 +973,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
     if drain {
         // Bound shutdown even on a nonresponsive policy manager. Keep the
         // connection alive for linking policy and client notifications.
-        let loop_ = main.clone();
-        let timer = main.loop_().add_timer(move |_| loop_.quit());
-        let _ = timer.update_timer(Some(RELINK), None);
-        main.run();
+        dispatch(RELINK);
     }
     graph.borrow_mut().workers.clear();
     if let Some(e) = problem.take() {

@@ -40,6 +40,7 @@ impl Drop for Task {
 pub struct Rig {
     pub adaptive: bool,
     children: Vec<Task>,
+    policy: Option<Task>,
     pub home: tempfile::TempDir,
     pub bin: PathBuf,
 }
@@ -61,6 +62,7 @@ impl Rig {
             home,
             bin,
             children: vec![],
+            policy: None,
         };
         let path = rig.home.path().to_owned();
         let bus = format!("unix:path={}/bus", path.display());
@@ -88,8 +90,7 @@ impl Rig {
         wait_for("private bus and server", || {
             Ok(path.join("pipewire-0").exists() && path.join("bus").exists())
         })?;
-        let wp = rig.cmd("wireplumber").args(["-p", "policy"]).spawn()?;
-        rig.children.push(Task(wp));
+        rig.start_policy()?;
         let pulse = rig.cmd("pipewire-pulse").spawn()?;
         rig.children.push(Task(pulse));
         wait_for("private Pulse socket", || {
@@ -106,6 +107,19 @@ impl Rig {
         })?;
         rig.ports("fixture.main:playback_FR")?;
         Ok(rig)
+    }
+
+    pub fn start_policy(&mut self) -> Result<()> {
+        if self.policy.is_some() {
+            return Err("policy manager is already running".into());
+        }
+        let wp = self.cmd("wireplumber").args(["-p", "policy"]).spawn()?;
+        self.policy = Some(Task(wp));
+        Ok(())
+    }
+
+    pub fn stop_policy(&mut self) -> Result<()> {
+        self.policy.take().ok_or("policy manager is absent")?.stop()
     }
 
     pub fn cmd(&self, name: impl AsRef<OsStr>) -> Command {
@@ -281,6 +295,7 @@ impl Rig {
 
 impl Drop for Rig {
     fn drop(&mut self) {
+        drop(self.policy.take());
         while let Some(task) = self.children.pop() {
             drop(task);
         }

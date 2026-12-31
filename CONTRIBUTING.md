@@ -20,6 +20,7 @@ noctalia plugins lint noctalia
 cargo run --release --locked --features neural --example session -- --browser --matrix
 target/release/examples/session --adaptive --browser --matrix
 target/release/examples/session --adaptive --controls
+target/release/examples/session --adaptive --policy-restart
 target/release/examples/session --adaptive --media
 target/release/examples/session --adaptive --demo
 target/release/examples/session --adaptive --live-soak 12 --high-rate

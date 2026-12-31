@@ -6,6 +6,7 @@ Run from the project root as a normal user. Use a local PipeWire and WirePlumber
 cargo build --release --locked --features neural --workspace --lib --bins --example session --example bench
 probe=target/release/examples/session
 "$probe" --adaptive --controls
+"$probe" --adaptive --policy-restart
 "$probe" --adaptive --media
 "$probe" --adaptive --demo
 "$probe" --autoeq
@@ -18,6 +19,7 @@ probe=target/release/examples/session
 ## What to verify
 
 - **Controls** compares JSON status with the bar command on the same graph. Exercise active synthesis, a second player, speech, mono, production audio, missing input and return channels, direct playback, EQ and a call layout. Change the default 36 times while reading 90 snapshots. A stale mute or volume request must leave the new output untouched.
+- **Policy restart** keeps a single silent 32 kHz stereo client and the controller running across three stops and starts of the private WirePlumber process. Each stop must remove the filter and meter. Each restart must restore the verified route. Stopping the controller must leave the same client playing directly. Sound can be interrupted until a session manager returns.
 - **HTML media** plays a local 96 kb/s AAC or Opus clip in Firefox. It compares normal routing with a filtered route. Change the default output three times. Stop and reattach the filter three times while playback continues. Removing the current device is a separate check. The browser may pause when a headset disappears. Compare with direct playback and check a fresh client on the surviving device. No command tries to resume the user's player.
 - **Demo** checks both versions of the shared [CC0 clip](../control/assets/README.md) and automatic stop. **AutoEq** checks matching on hotplug, unknown devices and manual override.
 - **ALSA** sends aplay through the PipeWire PCM plugin while Firefox is playing. Three stereo taps check both channels on input, return and output. A monitor of the filter must leave the playback route intact. An application holding an exclusive ALSA hardware device bypasses this test.
@@ -37,4 +39,6 @@ The first two stream a 10 kHz low-pass copy of the demo at 48 kHz. The probe wai
 
 A 48 kHz input or a 192 kHz virtual output describes PCM clocks in the graph. These tests do not identify the original compressed file, verify a DAC display or measure headphones, Bluetooth transport, acoustic delay or quality preference. A game may use a different API, layout or policy. Use the optional [Wine probe](results.md#additional-compatibility-probes) with an isolated, trusted runtime for additional coverage.
 
-WirePlumber 0.5.21 sometimes logs a `wp_properties_get` assertion with a null properties object when a smart-filter override and its node disappear, particularly during forced unplug and process termination. In the virtual fixture playback recovered. Ordinary filter removal in the media test kept Firefox playing. Completely removing the selected virtual device paused Firefox both directly and with Hi-Fi Curve. Press Play again after checking the new destination. A later playback stream must work without restarting WirePlumber.
+Removing a stream and changing a smart-filter override together could trigger a `wp_properties_get` assertion in WirePlumber 0.5.21 during its filter rescan. A 25 ms policy grace period before removing the override brought the count from 60 to zero across 15 repetitions each of `--adaptive --routes-only` on this machine. The worker stops adding treble on retirement and remains available for reconnection. See the [shutdown sequence](design.md#routing). Killing a process with SIGKILL prevents a graceful shutdown and can still trigger a policy warning. Check for restored playback and a working subsequent session.
+
+In the media probe, ordinary filter removal kept Firefox playing. Completely removing the selected virtual device paused Firefox both directly and with Hi-Fi Curve. Press Play again after checking the new destination. A later playback stream must work without restarting WirePlumber.

@@ -538,6 +538,9 @@ fn main() -> Result<()> {
         return client::worker(side == "play", rate, q);
     }
     let has = |arg: &str| opts.iter().any(|s| s == arg);
+    if has("--policy-restart") {
+        return controls::policy_restart(&mut Rig::new()?);
+    }
     if has("--controls") {
         return controls::run(&Rig::new()?);
     }
