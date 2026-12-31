@@ -1,6 +1,6 @@
 # Do neighboring frames help a second stage?
 
-This offline experiment tests whether a second network can reduce mistakes in [Air 2](../../docs/adaptive.md) by consulting the next few frames. The Linux player and browser builds keep the same 5 ms model. Use a separate checkout for this experiment. Substituting these weights in either player would give the network the wrong input and output meanings.
+This study tests whether a second network can reduce mistakes in [Air 2](../../docs/adaptive.md) by consulting the next few frames. The optional Film trial uses both networks. The regular model keeps its 5 ms delay. Use the pinned checkout below only to reproduce the study. The second stage needs its own features and labels. Never substitute these weights for the first stage.
 
 ## Method
 
@@ -10,7 +10,7 @@ Keep the first-stage 5 ms result and save just its difference from the time-alig
 2. A teacher with the clean reference scores gain factors between zero and two in steps of 0.25. Pool each gain's change in squared spectral magnitude error across nine frames, with triangular weights from one to five and back. Use the minimum-cost factor per 1 kHz band from 8 to 20 kHz. A second target estimates the benefit of scaling the correction by 1.5, relative to leaving the input alone.
 3. Use the frozen first-stage output to test both the standard and [extended, varied training recipes](../README.md). The loss multiplier for `--weighted` in this study is `1 + 0.75 × helpfulness × (target_gain − 1)`. The network estimates 12 gains and 12 confidence values. A cap, confidence penalty and the existing `--bounded` energy checks affect the addition only.
 
-A straightforward streaming version would cost 240 + 2,048 + 4 × 512 = 4,336 frames, or **about 90.33 ms** at 48 kHz. This is a buffering estimate. The research tool works on files. No real-time performance or lip sync has been measured for it.
+The [streaming renderer](../../src/film.rs) buffers 240 + 2,048 + 4 × 512 = 4,336 frames, or **about 90.33 ms** at 48 kHz. The dry path keeps this delay even while the prediction is held. A route change clears pending edits, history and activity immediately. A separate delay line preserves every queued original sample. Lip sync depends on the player and the rest of the path.
 
 ## Model selection on development audio
 
@@ -91,4 +91,17 @@ panel="$root/model/adaptive/context.txt"
 "$bin/evaluate" "$panel" "$box/new" audit bundled > "$box/first.csv"
 "$bin/calibrate" "$panel" "$box/new" "$box/edits" audit "$study/context.f32le" 1.5 1 --bounded > "$box/second.csv"
 "$bin/summarize" "$panel" audit "$box/first.csv" "$box/second.csv"
+```
+
+## Check the streaming implementation
+
+The frozen reference ran on whole files. For verification a separate build also drove the streaming renderer one frame at a time, draining its delay and zero-padding the second stage at the known end. The two implementations produced equal floating-point stereo samples for all 585,495,503 aligned frames across 640 inputs on the test host. This check precedes EQ and the shared sample-overflow guard. The desktop treats audio as a continuous signal, so it does not know a file's end in advance.
+
+After the commands above, use the unpatched current checkout for the following independent check. Fields 7 and 8 differ by design. The streaming meter tracks the delayed edge estimate and complete output hops with a surviving edit. The offline study counts candidate windows. The command compares all other columns in Bash. Toolchain or platform differences can affect the last decimal places.
+
+```sh
+cd "$root/training"
+CARGO_TARGET_DIR="$box/live" cargo build --locked --release --bin evaluate
+"$box/live/release/evaluate" "$panel" "$box/new" audit film > "$box/stream.csv"
+cmp <(cut -d, -f1-6,9- "$box/stream.csv") <(cut -d, -f1-6,9- "$box/second.csv")
 ```

@@ -6,6 +6,8 @@ mod air_rate;
 #[cfg(all(feature = "neural", any(test, target_arch = "wasm32")))]
 mod audition;
 pub mod eq;
+#[cfg(feature = "neural")]
+mod film;
 pub mod live;
 #[cfg(target_os = "linux")]
 pub mod meter;
@@ -35,6 +37,8 @@ fn air_bridge(rate: u32) -> bool {
 pub const START_PROFILE: &str = "HIFI_CURVE_INITIAL_PROFILE";
 #[cfg(target_os = "linux")]
 pub const AIR_BRIDGE_ENV: &str = "HIFI_CURVE_AIR_BRIDGE";
+#[cfg(target_os = "linux")]
+pub const FILM_ENV: &str = "HIFI_CURVE_FILM";
 pub const EQ_ENV: &str = "HIFI_CURVE_EQ"; // Private controller-to-DSP startup weights.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -119,12 +123,24 @@ impl Profile {
     /// Effective processing and graph-frame delay. The alternate Air path
     /// is explicit so existing sessions retain their previous timing.
     pub fn plan(self, rate: u32, multirate: bool) -> (Self, usize) {
-        if multirate && matches!(self, Self::EqAir | Self::AirOnly) {
-            #[cfg(feature = "neural")]
-            if air_bridge(rate) {
-                return (self, air_rate::delay(rate));
+        self.plan_for(rate, multirate, false)
+    }
+
+    /// Include the second stage only when Air actually runs on this clock.
+    /// Both the device monitor and the LADSPA adapter use this plan.
+    pub fn plan_for(self, rate: u32, multirate: bool, film: bool) -> (Self, usize) {
+        #[cfg(feature = "neural")]
+        {
+            let extra = if film { film::EXTRA } else { 0 };
+            if multirate && matches!(self, Self::EqAir | Self::AirOnly) && air_bridge(rate) {
+                return (self, air_rate::delay(rate, neural::N + extra));
+            }
+            if rate == 48_000 && self.uses_air() {
+                return (self, self.delay_frames(rate) + extra);
             }
         }
+        #[cfg(not(feature = "neural"))]
+        let _ = (multirate, film);
         (self.effective(rate), self.delay_frames(rate))
     }
 }
@@ -162,7 +178,7 @@ impl Engine {
             #[cfg(feature = "neural")]
             air: (rate == 48000 || (multirate && air_bridge(rate))).then(neural::Stream::default),
             #[cfg(feature = "neural")]
-            bridge: (multirate && air_bridge(rate)).then(|| air_rate::Bridge::new(rate)),
+            bridge: (multirate && air_bridge(rate)).then(|| air_rate::Bridge::new(rate, neural::N)),
         }
     }
 
@@ -177,12 +193,28 @@ impl Engine {
     /// Select the adaptive renderer during construction. Old Air sessions
     /// retain their original gate and weights. Both paths have the same delay.
     #[cfg(feature = "neural")]
-    pub fn with_adaptive(mut self, network: std::sync::Arc<adaptive::Network>) -> Self {
-        if self.air.is_some() {
-            self.air = Some(neural::Stream::adaptive(network));
-        }
-        if let Some(bridge) = &mut self.bridge {
-            bridge.adaptive = true;
+    pub fn with_adaptive(self, network: std::sync::Arc<adaptive::Network>) -> Self {
+        self.with_renderer(|| neural::Stream::adaptive(network))
+    }
+
+    /// Opt into the two-stage listening trial. Adds 4096 model frames.
+    /// Configure this before playback and explicitly supply the live route.
+    #[cfg(feature = "neural")]
+    pub fn with_film(self) -> Self {
+        self.with_renderer(|| neural::Stream::film(None))
+    }
+
+    #[cfg(feature = "neural")]
+    fn with_renderer(mut self, build: impl FnOnce() -> neural::Stream) -> Self {
+        if let Some(current) = &mut self.air {
+            let next = build();
+            if let Some(bridge) = &mut self.bridge {
+                if current.latency() != next.latency() {
+                    *bridge = air_rate::Bridge::new(self.rate, next.latency());
+                }
+                bridge.adaptive = true;
+            }
+            *current = next;
         }
         self
     }
@@ -214,7 +246,11 @@ impl Engine {
     }
 
     pub fn latency(&self) -> usize {
-        self.profile.plan(self.rate, self.multirate).1
+        #[cfg(feature = "neural")]
+        let film = self.air.as_ref().is_some_and(neural::Stream::is_film);
+        #[cfg(not(feature = "neural"))]
+        let film = false;
+        self.profile.plan_for(self.rate, self.multirate, film).1
     }
 
     pub fn adjustment(&self) -> [f64; 5] {

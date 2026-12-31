@@ -21,6 +21,16 @@ fn multirate() -> bool {
     std::env::var(crate::AIR_BRIDGE_ENV).as_deref() == Ok("1")
 }
 
+fn film() -> bool {
+    cfg!(feature = "neural")
+        && std::env::var(crate::FILM_ENV).as_deref() == Ok("1")
+        && std::env::var(crate::meter::ENV).is_ok()
+        && matches!(
+            std::env::var(START_PROFILE).as_deref(),
+            Ok("eq-air" | "air-only")
+        )
+}
+
 impl Plugin for Curve {
     // Private development range. The launcher always selects by explicit path and label.
     const UNIQUE_ID: u32 = 0x48f1c802;
@@ -40,7 +50,8 @@ impl Plugin for Curve {
                 .with_bounds(0., (Profile::ALL.len() - 1) as f32),
             PortDescriptor::control_output("latency")
                 .integer()
-                .with_bounds(0., 2048.),
+                // The longest supported plan uses 17,664 frames at 192 kHz.
+                .with_bounds(0., 17664.),
         ];
         PORTS
     }
@@ -52,7 +63,11 @@ impl Plugin for Curve {
                 let meter = crate::meter::Meter::connect(&name)
                     .map_err(|_| InstantiateError::Other("adaptive route unavailable"))?;
                 (
-                    engine.with_adaptive(crate::adaptive::Network::bundled()),
+                    if film() {
+                        engine.with_film()
+                    } else {
+                        engine.with_adaptive(crate::adaptive::Network::bundled())
+                    },
                     Some(meter),
                 )
             }
@@ -125,7 +140,7 @@ unsafe extern "C" fn create(desc: *const Descriptor, rate: c_ulong) -> Handle {
         Profile::ALL
             .into_iter()
             .find(|p| p.name() == mode)
-            .map(|p| p.plan(rate as u32, multirate()).1 as f32)
+            .map(|p| p.plan_for(rate as u32, multirate(), film()).1 as f32)
     });
     Box::into_raw(Box::new(Binding {
         inner,

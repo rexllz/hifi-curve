@@ -48,6 +48,8 @@ pub extern "C" fn render_audio(mode: usize, limited: bool, route: usize) -> *con
         2 => (Profile::Eq, false),
         3 => (Profile::EqAir, true),
         4 => (Profile::AirOnly, false),
+        5 => (Profile::AirOnly, true),
+        6 => (Profile::EqAir, true),
         _ => return std::ptr::null(),
     };
     if route > 3 {
@@ -62,8 +64,13 @@ pub extern "C" fn render_audio(mode: usize, limited: bool, route: usize) -> *con
         }
         let source = if limited { &lab.limited } else { &lab.source };
         let mut fx = Engine::new(RATE, profile);
+        let film = matches!(mode, 5 | 6);
         if adaptive {
-            fx = fx.with_adaptive(Network::bundled());
+            fx = if film {
+                fx.with_renderer(|| crate::neural::Stream::film(Some(source.len())))
+            } else {
+                fx.with_adaptive(Network::bundled())
+            };
             fx.set_route(Route {
                 source_hz: (route != 3).then_some(RATE),
                 device_hz: Some(RATE),
@@ -85,8 +92,9 @@ pub extern "C" fn render_audio(mode: usize, limited: bool, route: usize) -> *con
             if i >= delay {
                 lab.rendered.push(y);
             }
-            if (i + 1).is_multiple_of(HOP)
-                && i < source.len()
+            let start = if film { delay } else { 0 };
+            if (start..source.len() + start).contains(&i)
+                && (i + 1 - start).is_multiple_of(HOP)
                 && fx.report().is_some_and(|r| r.state == State::Extending)
             {
                 active += HOP;
@@ -137,7 +145,7 @@ mod tests {
                 *sample = f32::from(i16::from_le_bytes(*bits)) / 32768.;
             }
         });
-        assert!(render_audio(5, true, 0).is_null());
+        assert!(render_audio(7, true, 0).is_null());
         assert!(render_audio(3, true, 4).is_null());
         render_audio(0, true, 0);
         let (dry, stats) = result();
@@ -149,6 +157,13 @@ mod tests {
         assert!(stats[2] > 0. && stats[2] <= 100.);
         assert_eq!(stats[3], 240.);
         assert_ne!(wet, dry);
+        render_audio(5, true, 0);
+        let (film, stats) = result();
+        assert_eq!(film.len(), dry.len());
+        assert!(stats[2] > 0. && stats[2] <= 100.);
+        assert_eq!(stats[3], 4336.);
+        assert_ne!(film, dry);
+        assert_ne!(film, wet);
         for route in [2, 3] {
             render_audio(1, true, route);
             assert_eq!(result().0, dry);
@@ -158,6 +173,11 @@ mod tests {
             render_audio(3, true, route);
             assert_eq!(result().0, eq);
             assert_ne!(eq, dry);
+            render_audio(5, true, route);
+            assert_eq!(result().0, dry);
+            assert_eq!(result().1[2], 0.);
+            render_audio(6, true, route);
+            assert_eq!(result().0, eq);
         }
         render_audio(1, true, 0);
         assert_eq!(result().0, wet);

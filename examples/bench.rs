@@ -10,10 +10,15 @@ mod probe;
 fn exercise(rate: u32, block: usize, mode: Profile) {
     let multi = mode == Profile::EqAir;
     let mut fx = Engine::for_graph(rate, mode, multi);
-    let adaptive = std::env::args().any(|s| s == "--adaptive");
+    let film = std::env::args().any(|s| s == "--film");
+    let adaptive = film || std::env::args().any(|s| s == "--adaptive");
     #[cfg(feature = "neural")]
     if adaptive {
-        fx = fx.with_adaptive(hifi_curve::adaptive::Network::bundled());
+        fx = if film {
+            fx.with_film()
+        } else {
+            fx.with_adaptive(hifi_curve::adaptive::Network::bundled())
+        };
         fx.set_route(hifi_curve::live::Route {
             source_hz: Some(rate),
             device_hz: Some(rate),
@@ -92,7 +97,9 @@ fn exercise(rate: u32, block: usize, mode: Profile) {
     let missed = times.iter().filter(|t| **t as f64 >= deadline).count();
     println!(
         "{},{rate},{block},{count},{:.3},{:.3},{:.3},{:.3},{:.3},{:.4},{missed},{dbtp:.3}",
-        if adaptive {
+        if film {
+            "film-eq-air"
+        } else if adaptive {
             "adaptive-eq-air"
         } else {
             mode.name()
@@ -110,7 +117,7 @@ fn main() {
     println!(
         "profile,rate_hz,block,blocks,budget_us,mean_us,p99_us,p999_us,max_us,mean_budget_pct,late,estimated_output_dbtp"
     );
-    if std::env::args().any(|s| matches!(s.as_str(), "--multirate" | "--adaptive")) {
+    if std::env::args().any(|s| matches!(s.as_str(), "--multirate" | "--adaptive" | "--film")) {
         assert!(Profile::EqAir.available(), "Build with --features neural");
         for (rate, block) in [
             (44100, 128),

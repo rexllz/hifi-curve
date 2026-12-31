@@ -84,7 +84,13 @@ fn measure(reference: &[Stereo], dry: &[Stereo], wet: &[Stereo]) -> String {
     )
 }
 
-fn evaluate(root: &Path, t: &Track, model: Option<&Arc<Network>>, ahead: bool) -> Vec<String> {
+fn evaluate(
+    root: &Path,
+    t: &Track,
+    model: Option<&Arc<Network>>,
+    ahead: bool,
+    film: bool,
+) -> Vec<String> {
     air_training::pair_key(root, t);
     let clean = read(root, &t.id, "clean");
     let mut rows = Vec::new();
@@ -93,7 +99,9 @@ fn evaluate(root: &Path, t: &Track, model: Option<&Arc<Network>>, ahead: bool) -
         let (lag, corr) = alignment(&clean, &damaged);
         let size = damaged.len().min(clean.len());
         let mut stream = model.map_or_else(Stream::default, |m| {
-            if ahead {
+            if film {
+                Stream::film(Some(size))
+            } else if ahead {
                 Stream::lookahead(m.clone())
             } else {
                 Stream::adaptive(m.clone())
@@ -110,18 +118,25 @@ fn evaluate(root: &Path, t: &Track, model: Option<&Arc<Network>>, ahead: bool) -
         let mut wet = Vec::with_capacity(size);
         let mut active = 0;
         let mut edges = Vec::new();
-        for (i, x) in damaged[..size]
+        // A file's decoded tail may outlast the reference. Keep it for
+        // first-stage analysis, then pad the second stage at the common end.
+        let input = if film { &damaged[..] } else { &damaged[..size] };
+        for (i, x) in input
             .iter()
             .copied()
             .chain(std::iter::repeat_n([0.; 2], delay))
+            .take(size + delay)
             .enumerate()
         {
             let v = stream.push(x);
             if i >= delay {
                 wet.push(v);
             }
-            if (i + 1).is_multiple_of(HOP)
-                && (delay - N..size + delay - N).contains(&i)
+            // Film counts complete output hops. Other renderers report
+            // activity while calculating the next output.
+            let start = if film { delay } else { delay - N };
+            if (start..size + start).contains(&i)
+                && (i + 1 - start).is_multiple_of(HOP)
                 && let Some(report) = stream.report()
             {
                 active += usize::from(report.state == State::Extending);
@@ -150,15 +165,15 @@ fn main() {
         (args.len() == 5
             || (args.len() == 6
                 && matches!(args[5].as_str(), "--linear" | "--ahead")
-                && !matches!(args[4].as_str(), "bundled" | "classic")))
+                && !matches!(args[4].as_str(), "bundled" | "classic" | "film")))
             && matches!(args[3].as_str(), "dev" | "test" | "reserve" | "audit"),
-        "evaluate MANIFEST WORKDIR SPLIT bundled|classic|CHECKPOINT [--linear|--ahead]"
+        "evaluate MANIFEST WORKDIR SPLIT bundled|classic|film|CHECKPOINT [--linear|--ahead]"
     );
     let manifest = tracks(Path::new(&args[1]));
     let root = Path::new(&args[2]);
     let model = match args[4].as_str() {
         "classic" => None,
-        "bundled" => Some(Network::bundled()),
+        "bundled" | "film" => Some(Network::bundled()),
         file => {
             let bytes = fs::read(file).unwrap();
             let weights = if args.get(5).is_some_and(|s| s == "--linear") {
@@ -177,7 +192,7 @@ fn main() {
     println!("{}", air_training::CSV_HEADER);
     let rows: Vec<_> = items
         .par_iter()
-        .map(|t| evaluate(root, t, model.as_ref(), ahead))
+        .map(|t| evaluate(root, t, model.as_ref(), ahead, args[4] == "film"))
         .collect();
     for row in rows.into_iter().flatten() {
         println!("{row}");

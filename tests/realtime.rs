@@ -80,34 +80,43 @@ fn multirate_is_allocation_free_even_on_fractional_clocks() {
 #[test]
 fn adaptive_route_changes_and_meter_do_no_heap_work() {
     use hifi_curve::{adaptive::Network, live::Route};
-    for rate in [44100, 48000, 192000] {
-        let mut fx =
-            Engine::for_graph(rate, Profile::EqAir, true).with_adaptive(Network::bundled());
-        let period: Vec<_> = (0..rate as usize / 100)
-            .map(|i| 0.04 * probe::carriers(i, rate as usize))
-            .collect();
-        COUNT.set(Some(0));
-        let mut active = false;
-        for (i, &x) in period.iter().cycle().take(period.len() * 16).enumerate() {
-            if i % period.len() == 0 {
-                fx.set_route(Route {
-                    wireless: i > period.len() * 8,
-                    streams: 1,
-                    device_hz: Some(rate),
-                    source_hz: Some(48000),
-                    ..Route::default()
-                });
+    for film in [false, true] {
+        for rate in [44100, 48000, 88200, 96000, 176400, 192000] {
+            let fx = Engine::for_graph(rate, Profile::EqAir, true);
+            let mut fx = if film {
+                fx.with_film()
+            } else {
+                fx.with_adaptive(Network::bundled())
+            };
+            let period: Vec<_> = (0..rate as usize / 100)
+                .map(|i| 0.04 * probe::carriers(i, rate as usize))
+                .collect();
+            COUNT.set(Some(0));
+            let mut active = false;
+            for (i, &x) in period.iter().cycle().take(period.len() * 32).enumerate() {
+                if i % period.len() == 0 {
+                    fx.set_route(Route {
+                        wireless: i > period.len() * 16,
+                        streams: 1,
+                        device_hz: Some(rate),
+                        source_hz: Some(48000),
+                        ..Route::default()
+                    });
+                }
+                std::hint::black_box(fx.process([x, -x]));
+                active |= fx.report().is_some_and(|r| r.activity_percent > 0);
             }
-            std::hint::black_box(fx.process([x, -x]));
-            active |= fx.report().is_some_and(|r| r.activity_percent > 0);
+            fx.reset();
+            assert_eq!(
+                COUNT.replace(None),
+                Some(0),
+                "adaptive allocation at {rate}, film {film}"
+            );
+            assert!(
+                active,
+                "allocation test never engaged at {rate}, film {film}"
+            );
+            assert_eq!(fx.report(), None);
         }
-        fx.reset();
-        assert_eq!(
-            COUNT.replace(None),
-            Some(0),
-            "adaptive allocation at {rate}"
-        );
-        assert!(active, "allocation test never engaged at {rate}");
-        assert_eq!(fx.report(), None);
     }
 }

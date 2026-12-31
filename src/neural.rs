@@ -7,6 +7,11 @@ pub const N: usize = 240;
 pub const FLOOR: f32 = 0.02 / 16.;
 const BAND: usize = N / 48;
 pub const HOP: usize = N / 2;
+/// Approximately 200 ms of recent activity, updated once per model hop.
+pub(crate) fn activity_percent(activity: &mut f32, active: bool) -> u8 {
+    *activity += (u8::from(active) as f32 - *activity) * 0.012_422_2;
+    (*activity * 100.).round() as u8
+}
 pub const BINS: usize = HOP + 1;
 pub const BANDS: usize = 22;
 pub const LO: usize = 12;
@@ -299,6 +304,7 @@ pub struct Stream {
     fx: Processor<'static>,
     adaptive: Option<crate::adaptive::Processor>,
     ahead: Option<Lookahead>,
+    film: Option<Box<crate::film::Film>>,
     frame: [Stereo; N],
     render: [Stereo; N],
     out: [Stereo; HOP],
@@ -314,6 +320,7 @@ impl Default for Stream {
             fx: Processor::new(WEIGHTS.get_or_init(Model::load)),
             adaptive: None,
             ahead: None,
+            film: None,
             frame: [[0.; 2]; N],
             render: [[0.; 2]; N],
             out: [[0.; 2]; HOP],
@@ -332,6 +339,14 @@ impl Stream {
             ..Self::default()
         }
     }
+    /// Experimental two-stage renderer. Use a frame count to zero-pad
+    /// the end of a finite 48 kHz audition, or None for a continuous stream.
+    pub fn film(frames: Option<usize>) -> Self {
+        Self {
+            film: Some(Box::new(crate::film::Film::new(frames))),
+            ..Self::adaptive(crate::adaptive::Network::bundled())
+        }
+    }
     pub fn lookahead(network: Arc<crate::adaptive::Network>) -> Self {
         Self {
             ahead: Some(Lookahead {
@@ -342,8 +357,13 @@ impl Stream {
             ..Self::adaptive(network)
         }
     }
+    pub(crate) fn is_film(&self) -> bool {
+        self.film.is_some()
+    }
     pub fn latency(&self) -> usize {
-        if self.ahead.is_some() {
+        if self.is_film() {
+            N + crate::film::EXTRA
+        } else if self.ahead.is_some() {
             N + Context::DELAY
         } else {
             N
@@ -360,6 +380,9 @@ impl Stream {
     pub(crate) fn change_route(&mut self, route: crate::live::Route) {
         if let Some(p) = &mut self.adaptive {
             p.change_route(route);
+            if let Some(film) = &mut self.film {
+                film.change_route(route, self.ready || self.index != 0);
+            }
             // Drop synthesized overlap immediately, never a queued dry frame.
             self.render.fill([0.; 2]);
             self.out.fill([0.; 2]);
@@ -374,7 +397,7 @@ impl Stream {
         self.adaptive
             .as_ref()
             .filter(|_| self.ready)
-            .map(|p| p.report)
+            .map(|p| self.film.as_ref().map_or(p.report, |film| film.report))
     }
     /// Identical synthesis with the source-level gate disabled, for ablation.
     pub fn ungated() -> Self {
@@ -397,6 +420,9 @@ impl Stream {
         self.fx.envelope = 0.;
         if let Some(p) = &mut self.adaptive {
             p.reset();
+            if let Some(film) = &mut self.film {
+                film.reset(p.route);
+            }
         }
     }
     #[inline]
@@ -411,7 +437,16 @@ impl Stream {
     fn advance(&mut self, input: Stereo, residual_only: bool) -> Stereo {
         let y = if self.ready {
             let i = self.index - HOP;
-            if self.adaptive.is_some() && !residual_only {
+            if let (Some(film), Some(processor)) = (&mut self.film, &self.adaptive) {
+                let dry = self.dry[i];
+                let y = crate::adaptive::mix(dry, self.out[i]);
+                film.push(
+                    dry,
+                    [y[0] - dry[0], y[1] - dry[1]],
+                    processor.report,
+                    residual_only,
+                )
+            } else if self.adaptive.is_some() && !residual_only {
                 crate::adaptive::mix(self.dry[i], self.out[i])
             } else {
                 self.out[i]
