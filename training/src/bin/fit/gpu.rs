@@ -124,7 +124,11 @@ fn gpu_device() -> Result<(Device, Queue), String> {
 
 impl Trainer {
     pub fn new(model: &Fit, options: Modifiers) -> Result<Self, String> {
-        let Modifiers { dropout, augment } = options;
+        let Modifiers {
+            dropout,
+            augment,
+            weighted,
+        } = options;
         let (device, queue) = gpu_device()?;
         let buffer = |count: usize| {
             device.create_buffer(&wgpu::BufferDescriptor {
@@ -178,7 +182,9 @@ impl Trainer {
         }
         passes.push(Dispatch::new(
             &device,
-            &include_str!("loss.wgsl").replace("$BANDS", &TARGETS.to_string()),
+            &include_str!("loss.wgsl")
+                .replace("$BANDS", &TARGETS.to_string())
+                .replace("$WEIGHTED", &weighted.to_string()),
             &[
                 states.last().unwrap(),
                 &labels,
@@ -374,10 +380,17 @@ mod tests {
             Modifiers {
                 dropout: true,
                 augment: false,
+                weighted: false,
             },
             Modifiers {
                 dropout: true,
                 augment: true,
+                weighted: false,
+            },
+            Modifiers {
+                dropout: true,
+                augment: true,
+                weighted: true,
             },
         ] {
             let mut cpu = Fit::new(false);

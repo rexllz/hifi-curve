@@ -18,5 +18,8 @@ fn main(@builtin(global_invocation_id) t: vec3u) {
     let need = expected[j];
     let p = 1. / (1. + exp(-clamp(output[j], -24., 24.)));
     delta[i] = clamp(output[i] - expected[i], -0.25, 0.25) * (1. + 1.5 * need);
+    if $WEIGHTED {
+        delta[i] *= 1. + 0.75 * need * clamp(expected[i], -1., 1.);
+    }
     delta[j] = 0.18 * (p - need);
 }

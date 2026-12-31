@@ -9,6 +9,7 @@ publish = false
 [workspace]
 
 [features]
+wide = []
 gpu = ["dep:wgpu", "dep:bytemuck"]
 
 [dependencies]

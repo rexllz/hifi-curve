@@ -1,6 +1,10 @@
 //! Offline, deterministic-order fitting. Playback needs neither GEMM nor Rayon.
 use air_training::{ROW, Track, feature_path, tracks};
-use hifi_curve::adaptive::{INPUT, OUTPUT, TARGETS, WIDTH, probability};
+#[cfg(feature = "wide")]
+use hifi_curve::adaptive::WIDE as WIDTH;
+#[cfg(not(feature = "wide"))]
+use hifi_curve::adaptive::WIDTH;
+use hifi_curve::adaptive::{INPUT, OUTPUT, TARGETS, probability};
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use std::{env, fs, path::Path, time::Instant};
@@ -269,6 +273,11 @@ impl Fit {
                 let b = a + TARGETS;
                 let need = self.expected[b];
                 grad[a] = (pred[a] - self.expected[a]).clamp(-0.25, 0.25) * (1. + 1.5 * need);
+                if options.weighted {
+                    // Give larger deficits in energetic bands more influence.
+                    // Limit the weight to keep quiet missing bands in the loss.
+                    grad[a] *= 1. + 0.75 * need * self.expected[a].clamp(-1., 1.);
+                }
                 grad[b] = 0.18 * (probability(pred[b]) - need);
             }
         }
@@ -411,8 +420,9 @@ fn main() {
                     | "--ahead"
                     | "--balanced"
                     | "--guarded"
+                    | "--weighted"
             )),
-        "fit MANIFEST WORKDIR RUN_DIR [--linear] [--pilot] [--resume] [--auto|--cpu|--gpu] [--dropout] [--augment] [--ahead] [--balanced] [--guarded]"
+        "fit MANIFEST WORKDIR RUN_DIR [--linear] [--pilot] [--resume] [--auto|--cpu|--gpu] [--dropout] [--augment] [--ahead] [--balanced] [--guarded] [--weighted]"
     );
     let linear = args.iter().any(|s| s == "--linear");
     let pilot = args.iter().any(|s| s == "--pilot");
@@ -425,7 +435,12 @@ fn main() {
     assert!(backends.next().is_none(), "select one training backend");
     let dropout = args.iter().any(|s| s == "--dropout");
     let augment = args.iter().any(|s| s == "--augment");
-    let options = Modifiers { dropout, augment };
+    let weighted = args[4..].iter().any(|s| s == "--weighted");
+    let options = Modifiers {
+        dropout,
+        augment,
+        weighted,
+    };
     assert!(!dropout || !linear, "dropout requires hidden layers");
     assert!(
         backend != "--gpu" || cfg!(feature = "gpu"),
@@ -458,6 +473,12 @@ fn main() {
     key.update(b"air-fit-v2");
     key.update(fs::read(&args[1]).unwrap());
     key.update([linear as u8, pilot as u8]);
+    if !linear && cfg!(feature = "wide") {
+        key.update(b"wide-512");
+    }
+    if weighted {
+        key.update(b"weighted");
+    }
     if dropout {
         key.update(b"dropout");
     }
@@ -572,7 +593,7 @@ fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use hifi_curve::adaptive::{Network, PARAMS};
+    use hifi_curve::adaptive::{Network, parameter_count};
     #[test]
     fn training_matches_playback_layout() {
         let mut fit = Fit::new(false);
@@ -580,8 +601,14 @@ mod tests {
         fit.states[0][..INPUT].copy_from_slice(&x);
         fit.forward(1, None);
         let bytes = fit.bytes();
-        assert_eq!(bytes.len(), PARAMS * 4);
-        let y = Network::decode(&bytes).unwrap().predict(&x);
+        assert_eq!(bytes.len(), parameter_count(WIDTH) * 4);
+        let y = if cfg!(feature = "wide") {
+            Network::decode_wide(&bytes)
+        } else {
+            Network::decode(&bytes)
+        }
+        .unwrap()
+        .predict(&x);
         for (a, b) in fit.states.last().unwrap().iter().zip(y) {
             assert!((a - b).abs() < 1e-4);
         }

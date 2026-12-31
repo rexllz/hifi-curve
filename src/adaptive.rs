@@ -8,10 +8,15 @@ pub(crate) use render::Processor;
 
 pub const INPUT: usize = 256;
 pub const WIDTH: usize = 320;
+/// Larger offline comparison with the same feature and prediction interface.
+pub const WIDE: usize = 512;
 pub const START: usize = 8;
 pub const TARGETS: usize = 12;
 pub const OUTPUT: usize = TARGETS * 2;
-pub const PARAMS: usize = (INPUT + 1) * WIDTH + 2 * (WIDTH + 1) * WIDTH + (WIDTH + 1) * OUTPUT;
+pub const fn parameter_count(width: usize) -> usize {
+    (INPUT + 1) * width + 2 * (width + 1) * width + (width + 1) * OUTPUT
+}
+pub const PARAMS: usize = parameter_count(WIDTH);
 pub const BINS: usize = 110; // 0 to 22 kHz, 200 Hz per bin
 pub const PER_BAND: usize = 5;
 pub type Features = [f32; INPUT];
@@ -171,6 +176,10 @@ impl Network {
     pub fn decode(bytes: &[u8]) -> Result<Self, &'static str> {
         Self::decode_size(bytes, PARAMS)
     }
+    /// The wider research checkpoint cannot be mistaken for the bundled model.
+    pub fn decode_wide(bytes: &[u8]) -> Result<Self, &'static str> {
+        Self::decode_size(bytes, parameter_count(WIDE))
+    }
     /// The smaller model is an offline control for the same renderer.
     pub fn decode_linear(bytes: &[u8]) -> Result<Self, &'static str> {
         Self::decode_size(bytes, (INPUT + 1) * OUTPUT)
@@ -192,12 +201,19 @@ impl Network {
     }
     pub fn predict(&self, x: &Features) -> Predictions {
         let mut w = &self.0[..];
-        if w.len() != PARAMS {
-            return layer(x, &mut w, false);
+        if w.len() == PARAMS {
+            self.hidden::<WIDTH>(x)
+        } else if w.len() == parameter_count(WIDE) {
+            self.hidden::<WIDE>(x)
+        } else {
+            layer(x, &mut w, false)
         }
-        let a: [f32; WIDTH] = layer(x, &mut w, true);
-        let b: [f32; WIDTH] = layer(&a, &mut w, true);
-        let c: [f32; WIDTH] = layer(&b, &mut w, true);
+    }
+    fn hidden<const W: usize>(&self, x: &Features) -> Predictions {
+        let mut w = &self.0[..];
+        let a: [f32; W] = layer(x, &mut w, true);
+        let b: [f32; W] = layer(&a, &mut w, true);
+        let c: [f32; W] = layer(&b, &mut w, true);
         let y = layer(&c, &mut w, false);
         debug_assert!(w.is_empty());
         y

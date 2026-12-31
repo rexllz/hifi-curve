@@ -7,6 +7,7 @@ use rayon::prelude::*;
 pub struct Modifiers {
     pub dropout: bool,
     pub augment: bool,
+    pub weighted: bool,
 }
 
 fn mix(mut v: u32) -> u32 {

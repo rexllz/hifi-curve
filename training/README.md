@@ -78,6 +78,18 @@ The following switches are offline experiments. The ordinary live path stays cau
 - `--varied` adds MP3 and AAC at 80 kb/s, Opus at 32 kb/s, two resampling cutoffs spread across recordings using their checksums, and an AAC pass on the higher cutoff. Evaluation always uses the same 16 conditions.
 - `--balanced` caps each training recording at eight batches of evenly spaced examples. `--guarded` softens the deficit label for target bands between −64 and −46 dB relative to the clean frame. Both leave validation examples untouched.
 - `--ahead` uses eight future hops (20 ms) when estimating the band envelope. Use this flag consistently for extraction, fitting and evaluation. The shared context keeps the same feature width, blending 25% trailing and 75% upcoming log power in the second set of spectral bins. The two checkpoint layouts have the same number of coefficients but different feature semantics. The evaluator compensates for the extra delay and flushes the tail before scoring.
+- `--weighted` multiplies the envelope loss by `1 + 0.75 × deficit × clamp((clean_dB + 42) / 24, −1, 1)`. This gives more weight to louder missing bands. The probability loss and checkpoint scoring stay unchanged. Both CPU and Vulkan implement the same multiplier.
+
+### Test a wider network
+
+The optional training feature `wide` changes the fitter's hidden width from 320 to 512. It does not select a different model for desktop playback. Both widths accept the same input rows. Use a separate run directory for each configuration. The evaluator recognizes the wider checkpoint by size. It still needs `--ahead` for a model trained with future context.
+
+```sh
+cargo run --locked --release --features gpu,wide --bin fit -- \
+    "$manifest" "$work" "$work/wider" --auto --dropout --weighted --ahead
+"$bin/evaluate" "$manifest" "$work" dev "$work/wider/best.f32le" --ahead > "$work/wider.csv"
+"$bin/summarize" "$manifest" dev "$work/wider.csv"
+```
 
 An improved fitting loss alone does not qualify a model for playback. Compare the complete development renders, edits to clean inputs and weak-treble material, large regressions and processing time before freezing a candidate.
 
@@ -100,9 +112,12 @@ Each output includes alignment diagnostics, median estimated edge, fraction of a
 ```sh
 cargo fmt --all --check
 cargo clippy --release --locked --all-targets -- -D warnings
+cargo clippy --release --locked --all-targets --features gpu -- -D warnings
 cargo clippy --release --locked --all-targets --all-features -- -D warnings
+cargo test --release --locked --all-targets --features gpu
 cargo test --release --locked --all-targets --all-features
 cargo test --release --locked --features gpu --bin fit -- --ignored --test-threads=1 --nocapture
+cargo test --release --locked --features gpu,wide --bin fit -- --ignored --test-threads=1 --nocapture
 ```
 
 The final command needs a hardware Vulkan adapter. It compares optimizer state on full batches and tails of 403 and 1 examples, including dropout and augmentation. The separate inference test submits one live-sized feature vector at a time and waits for all 24 predictions. Run it on an idle machine with `cargo test --release --locked --features gpu --bin fit single_hop_latency -- --ignored --nocapture`. The [timing comparison](../docs/adaptive.md#training-throughput-and-playback-latency) explains why the playback callback remains CPU-only.

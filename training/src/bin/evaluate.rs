@@ -3,7 +3,7 @@
 use air_training::{CASES, RATE, Track, alignment, read, tracks};
 use hifi_curve::{
     Stereo,
-    adaptive::Network,
+    adaptive::{Network, WIDE, parameter_count},
     live::{Route, State},
     neural::{HOP, N, Stream},
 };
@@ -163,6 +163,8 @@ fn main() {
             let bytes = fs::read(file).unwrap();
             let weights = if args.get(5).is_some_and(|s| s == "--linear") {
                 Network::decode_linear(&bytes)
+            } else if bytes.len() == 4 * parameter_count(WIDE) {
+                Network::decode_wide(&bytes)
             } else {
                 Network::decode(&bytes)
             };
