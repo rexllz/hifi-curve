@@ -84,11 +84,11 @@ impl History {
         let mut f = [0.; 256];
         let quick = if initial { 1. } else { alpha(65.) };
         let slow = if initial { 1. } else { alpha(490.) };
-        self.level += quick * (total - self.level);
+        neural::smooth(&mut self.level, total, quick);
         for b in 0..B {
-            self.fast[b] += quick * (dry[b] - self.fast[b]);
-            self.slow[b] += slow * (dry[b] - self.slow[b]);
-            self.generated[b] += quick * (added[b] - self.generated[b]);
+            neural::smooth(&mut self.fast[b], dry[b], quick);
+            neural::smooth(&mut self.slow[b], dry[b], slow);
+            neural::smooth(&mut self.generated[b], added[b], quick);
         }
         let history = self.fast.iter().sum::<f32>().max(1e-19);
         let background = self.slow.iter().sum::<f32>().max(1e-19);
@@ -112,7 +112,7 @@ impl History {
             f[250 + i] = level(added[s].iter().sum::<f32>() / total);
         }
         f[255] = ((total / self.level).log10()).clamp(-2., 2.);
-        self.motion += alpha(220.) * (f[255].abs().min(0.6) - self.motion);
+        neural::smooth(&mut self.motion, f[255].abs().min(0.6), alpha(220.));
         if added[START..].iter().sum::<f32>() > total * 1e-10 {
             Some(f)
         } else {
@@ -134,8 +134,7 @@ struct Evidence {
     motion: f32,
 }
 
-fn supported_features(signal: &[Option<Evidence>]) -> Features {
-    let mut features = signal[0].as_ref().unwrap().local;
+fn supported_features(mut features: Features, signal: &[Option<Evidence>]) -> Features {
     // Reuse the last two history fields. The separate smoothed histories
     // remain available. Pad a missing future edit with the current input and
     // the power floor, including at the very end of a recording.
@@ -166,7 +165,7 @@ struct Window {
 }
 
 impl Window {
-    fn shape(&mut self, network: &Network, features: &Features, motion: f32) {
+    fn shape(&mut self, network: &Network, features: &Features, motion: f32, ceiling: u32) -> bool {
         let predictions = network.predict(features);
         // The frozen study permits amplification only for changing, diffuse
         // donor bands. The model can also remove the whole proposed edit.
@@ -174,24 +173,33 @@ impl Window {
         let support =
             ((flat - 0.32) / 0.36).clamp(0., 1.) * ((motion - 0.095) / 0.21).clamp(0., 1.);
         let allowed = 1. + (CAP - 1.) * support;
-        let mut gains: Gains = std::array::from_fn(|i| {
+        let gains = std::array::from_fn(|i| {
             let gain = (1. + predictions[i]).clamp(0., allowed);
             let p = probability(predictions[i + TARGETS]);
             // Preserve the confidence penalty's rounding in the offline tool.
             gain * (1. - (1. - p)).max(0.)
         });
+        self.apply(gains, ceiling)
+    }
+
+    fn apply(&mut self, mut gains: Gains, ceiling: u32) -> bool {
+        // The short first-stage window and its sample mix can leave
+        // sidebands. A rejected proposal must contribute no samples.
+        const FIRST: usize = (START * 1000 * N).div_ceil(RATE);
+        let bands = (ceiling as usize / 1000).min(B);
+        if bands <= START || gains[..bands - START].iter().all(|&g| g == 0.) {
+            return false;
+        }
+        let end = (bands * 1000 * N).div_ceil(RATE);
         let mut energy = 0.;
-        for k in 1..K {
-            let b = band(k);
-            if b >= B {
-                break;
-            }
-            if b >= START {
-                energy += (self.edit[0][k].norm_sqr() + self.edit[1][k].norm_sqr())
-                    * gains[b - START].powi(2);
-            }
+        for k in FIRST..end {
+            energy += (self.edit[0][k].norm_sqr() + self.edit[1][k].norm_sqr())
+                * gains[band(k) - START].powi(2);
         }
         let room = self.power * MAX_POWER_FRACTION;
+        if !energy.is_normal() || !room.is_normal() || room <= 0. {
+            return false;
+        }
         if energy > room {
             let scale = (room / energy).sqrt();
             for gain in &mut gains {
@@ -199,13 +207,15 @@ impl Window {
             }
         }
         for spectrum in &mut self.edit {
-            for (k, sample) in spectrum.iter_mut().enumerate() {
-                let b = band(k);
-                if (START..B).contains(&b) {
-                    *sample *= gains[b - START];
-                }
+            // Clear both real-FFT endpoints and all non-target bins,
+            // including bands above a lower device or wireless ceiling.
+            spectrum[..FIRST].fill(C::default());
+            spectrum[end..].fill(C::default());
+            for k in FIRST..end {
+                spectrum[k] *= gains[band(k) - START];
             }
         }
+        true
     }
 }
 
@@ -232,6 +242,7 @@ pub(crate) struct Film {
     valid: usize,
     skip: usize,
     hold: Option<State>,
+    ceiling_hz: u32,
     history: History,
     evidence: Vec<Option<Evidence>>,
     frames: Vec<Window>,
@@ -240,7 +251,7 @@ pub(crate) struct Film {
     inverse: Arc<dyn ComplexToReal<f32>>,
     window: Vec<f32>,
     scratch: Vec<C>,
-    tmp: Vec<f32>,
+    tmp: [Vec<f32>; 2],
     pub(crate) report: Report,
     activity: f32,
     active: bool,
@@ -268,6 +279,7 @@ impl Film {
             valid: 0,
             skip: 0,
             hold: Some(State::NoRoute),
+            ceiling_hz: 0,
             history: History::default(),
             evidence: vec![None; QUEUED],
             frames: (0..QUEUED)
@@ -283,7 +295,7 @@ impl Film {
                 .map(|j| 0.5 - 0.5 * (TAU * j as f32 / N as f32).cos())
                 .collect(),
             scratch: vec![C::default(); size],
-            tmp: vec![0.; N],
+            tmp: std::array::from_fn(|_| vec![0.; N]),
             report: Report::default(),
             activity: 0.,
             active: false,
@@ -306,13 +318,14 @@ impl Film {
         self.evidence.fill(None);
         self.valid = 0;
         self.hold = route.hold();
+        self.ceiling_hz = route.ceiling_hz();
         self.activity = 0.;
         self.active = false;
         self.samples = 0;
         self.report = Report {
             state: self.hold.unwrap_or(State::Uncertain),
             edge_hz: None,
-            ceiling_hz: route.ceiling_hz(),
+            ceiling_hz: self.ceiling_hz,
             activity_percent: 0,
         };
         self.reports.fill(self.report);
@@ -325,20 +338,26 @@ impl Film {
         self.frames.rotate_left(1);
         self.evidence.rotate_left(1);
         let newest = &mut self.frames[SIDE];
+        self.evidence[SIDE] = None;
         for (audio, frame) in [
             (&self.dry, &mut self.input),
             (&self.proposal, &mut newest.edit),
         ] {
             for (ch, out) in frame.iter_mut().enumerate() {
+                let tmp = &mut self.tmp[ch];
                 let left = N.saturating_sub(self.valid);
-                self.tmp[..left].fill(0.);
-                for j in left..N {
+                tmp[..left].fill(0.);
+                for (j, sample) in tmp.iter_mut().enumerate().skip(left) {
                     let i = (self.clock + EXTRA - N + j) % EXTRA;
-                    self.tmp[j] = audio[i][ch] * self.window[j];
+                    *sample = audio[i][ch] * self.window[j];
                 }
-                self.forward
-                    .process_with_scratch(&mut self.tmp, out, &mut self.scratch)
-                    .expect("preallocated film analysis");
+                if self
+                    .forward
+                    .process_with_scratch(tmp, out, &mut self.scratch)
+                    .is_err()
+                {
+                    return;
+                }
             }
         }
         self.evidence[SIDE] = self
@@ -360,19 +379,29 @@ impl Film {
         let Some(center) = &self.evidence[0] else {
             return;
         };
-        let features = supported_features(&self.evidence);
+        let features = supported_features(center.local, &self.evidence);
         let oldest = &mut self.frames[0];
-        oldest.shape(&self.model, &features, center.motion);
+        if !oldest.shape(&self.model, &features, center.motion, self.ceiling_hz) {
+            return;
+        }
+        // Commit both sides together. A failed transform leaves all prior
+        // overlap and the independently delayed original intact.
+        for (spec, tmp) in oldest.edit.iter_mut().zip(&mut self.tmp) {
+            if self
+                .inverse
+                .process_with_scratch(spec, tmp, &mut self.scratch)
+                .is_err()
+            {
+                return;
+            }
+        }
         // The first valid position can be part way through a window
         // following a start or graph change. Never add pre-roll to it.
         let left = EXTRA - self.valid;
-        for (c, spec) in oldest.edit.iter_mut().enumerate() {
-            self.inverse
-                .process_with_scratch(spec, &mut self.tmp, &mut self.scratch)
-                .expect("preallocated film synthesis");
-            for j in left..N {
-                self.synthesis[(self.clock + j) % EXTRA][c] +=
-                    self.tmp[j] * self.window[j] / (1.5 * N as f32);
+        for j in left..N {
+            let output = &mut self.synthesis[(self.clock + j) % EXTRA];
+            for (sample, tmp) in output.iter_mut().zip(&self.tmp) {
+                *sample += tmp[j] * self.window[j] / (1.5 * N as f32);
             }
         }
     }
@@ -439,5 +468,73 @@ impl Film {
         } else {
             y
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::adaptive::{INPUT, OUTPUT};
+
+    #[test]
+    fn only_complete_allowed_bands_reach_the_inverse_transform() {
+        for ceiling in [8000, 14000, 18000, 20000, 96000] {
+            let mut frame = Window {
+                edit: std::array::from_fn(|_| vec![C::new(1., 1.); K]),
+                power: 1e9,
+            };
+            let mut gains = [1.; TARGETS];
+            gains[1] = 0.;
+            assert_eq!(frame.apply(gains, ceiling), ceiling > 8000);
+            if ceiling <= 8000 {
+                continue;
+            }
+            for spectrum in frame.edit {
+                for (i, v) in spectrum.iter().enumerate() {
+                    let b = band(i);
+                    let allowed = (START..B).contains(&b)
+                        && b != START + 1
+                        && (b + 1) * 1000 <= ceiling as usize;
+                    assert_eq!(v.norm_sqr() > 0., allowed, "ceiling {ceiling}, bin {i}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rejected_edits_are_exactly_dry_even_with_out_of_band_energy() {
+        // An otherwise valid network with every gain output biased to -1
+        // rejects every proposed window, whatever its spectral features.
+        let mut params = vec![0f32; (INPUT + 1) * OUTPUT];
+        params[INPUT * OUTPUT..][..TARGETS].fill(-1.);
+        let bytes = params
+            .into_iter()
+            .flat_map(f32::to_le_bytes)
+            .collect::<Vec<_>>();
+        let mut film = Film::new(None);
+        film.model = Arc::new(Network::decode_linear(&bytes).unwrap());
+        film.reset(Route {
+            source_hz: Some(48000),
+            device_hz: Some(48000),
+            streams: 1,
+            ..Route::default()
+        });
+        let input = Report {
+            state: State::Extending,
+            ceiling_hz: 20000,
+            activity_percent: 100,
+            ..Report::default()
+        };
+        let mut saw_evidence = false;
+        let dry = [0.07, -0.05];
+        for i in 0..EXTRA * 3 {
+            let proposal = 0.005 * ((TAU * 0.25 * i as f32).sin() + 0.5);
+            let output = film.push(dry, [proposal, -proposal], input, false);
+            saw_evidence |= film.evidence[0].is_some();
+            assert_eq!(output, if i < EXTRA { [0.; 2] } else { dry });
+            assert_ne!(film.report.state, State::Extending);
+            assert_eq!(film.report.activity_percent, 0);
+        }
+        assert!(saw_evidence);
     }
 }

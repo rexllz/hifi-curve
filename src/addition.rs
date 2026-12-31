@@ -86,13 +86,31 @@ impl Window {
 }
 
 #[cfg(test)]
-#[path = "../tests/fixtures/air.rs"]
-mod probe;
-
-#[cfg(test)]
 mod tests {
     use super::*;
+    use crate::probe;
     use crate::{Engine, Profile, adaptive::Network, live::Route};
+
+    #[test]
+    fn profile_changes_only_measure_the_current_air_delay() {
+        let mut fx = Engine::for_graph(48000, Profile::EqAir, true).with_film();
+        let route = Route {
+            device_hz: Some(48000),
+            source_hz: Some(44100),
+            streams: 1,
+            ..Route::default()
+        };
+        fx.set_route(route);
+        assert_eq!(fx.addition.as_ref().unwrap().skip, fx.latency());
+        fx.set_profile(Profile::Eq);
+        assert!(fx.addition.is_none());
+        fx.set_profile(Profile::AirOnly);
+        assert_eq!(fx.addition.as_ref().unwrap().skip, 4336);
+        fx.set_route(Route::default());
+        fx.set_profile(Profile::Bypass);
+        fx.set_profile(Profile::EqAir);
+        assert!(fx.addition.is_none());
+    }
 
     #[test]
     fn added_power_matches_the_actual_stereo_edit_before_eq_on_every_clock() {

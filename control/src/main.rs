@@ -53,18 +53,46 @@ fn active(unit: &str) -> bool {
     run("systemctl", &["--user", "is-active", unit]).is_ok()
 }
 
-// During RestartSec an installed service may have no MainPID. An explicit
-// session stop must cancel the pending restart without changing enablement.
+// During RestartSec an installed service may have no MainPID. Cancel pending
+// starts before replacing a session, including while rolling back a preview.
 fn stopping_target(unit: &str) -> bool {
     active(unit)
         || run(
             "systemctl",
             &["--user", "show", "-p", "ActiveState", "--value", unit],
         )
-        .is_ok_and(|s| matches!(s.as_str(), "activating" | "reloading" | "refreshing"))
+        .is_ok_and(|s| {
+            matches!(
+                s.as_str(),
+                "active" | "activating" | "reloading" | "refreshing" | "deactivating"
+            )
+        })
+}
+
+fn managed_units() -> Vec<&'static str> {
+    [PREVIEW, SERVICE]
+        .into_iter()
+        .filter(|u| stopping_target(u))
+        .collect()
 }
 
 impl Renderer {
+    // Both interfaces send one explicit command per click. A refresh or
+    // a repeated request for the same renderer cannot toggle it back off.
+    const OPTIONS: [(&'static str, &'static str, Self); 3] = [
+        ("classic", "air-classic", Self::Classic),
+        ("adaptive", "air-plus", Self::Adaptive),
+        ("film", "air-film", Self::Film),
+    ];
+
+    fn choices(self, enabled: bool) -> [Value; 3] {
+        Self::OPTIONS.map(|(id, command, renderer)| {
+            let selected = enabled && renderer == self;
+            json!({"id":id, "label":renderer.label(false), "selected":selected,
+                "command":if selected { "air-off" } else { command }})
+        })
+    }
+
     fn from_flags<'a>(args: impl Iterator<Item = &'a str>) -> Self {
         let mut result = Self::Classic;
         for arg in args {
@@ -242,6 +270,20 @@ fn other_output(o: &Value) -> Option<Value> {
     Some(json!({"id":o["id"],"title":title,"line":line,"summary":summary,"playback":view}))
 }
 
+fn rate_note(sink: &Value, available: bool) -> String {
+    if !available {
+        "Enable EQ or Air first".into()
+    } else if sink["wireless"] == true {
+        "Wired devices only".into()
+    } else if let Some(hz) = sink["best_high_rate_hz"].as_u64().filter(|&hz| hz > 0) {
+        format!("Wired · up to {} kHz", hz as f64 / 1000.)
+    } else if sink.is_null() {
+        "No matching output".into()
+    } else {
+        "No higher rate advertised".into()
+    }
+}
+
 fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
     let outputs = graph["outputs"].as_array().ok_or("Missing outputs")?;
     let output = Output::parse(inspect);
@@ -319,6 +361,8 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
         json!({"codec":codec,"output_ref":output.map(|n|n.reference()),
         "eq_model":{"centers_hz":eq::CENTERS,"q":eq::Q,"default_db":eq::BASE_DB},
         "eq_detail":eq_detail,"foreground":foreground,
+        "air_choices":renderer.choices(air_on && !legacy),
+        "rate_note":rate_note(sink, profile != "off" && !legacy),
         "can_retry":configured.is_some() && (unreadable || (sink["eligible"]==true && sink["profile"].is_null())),
         "eq_readable":!unreadable,
         "demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
@@ -423,6 +467,16 @@ fn effects_selection<'a>(
     mode: &'a str,
     curve: bool,
 ) -> Result<(&'a str, bool, Renderer)> {
+    if let Some((_, _, next)) = Renderer::OPTIONS
+        .into_iter()
+        .find(|(_, cmd, _)| mode == *cmd)
+    {
+        if curve || !matches!(prior, "off" | "eq" | "air-only" | "eq-air") {
+            return Err("Choose a renderer separately from legacy modes and EQ presets.".into());
+        }
+        let (profile, high) = selection(prior, high, "air-on", false)?;
+        return Ok((profile, high, next));
+    }
     match mode {
         "auto" => Ok(("eq-air", true, Renderer::Adaptive)),
         "adaptive-on" | "adaptive-off" | "film-on" | "film-off" => {
@@ -605,10 +659,13 @@ fn switch(command: &str) -> Result<()> {
         // The user can still turn a managed session off while the sound
         // server is unavailable. Never infer a route or start a replacement.
         Err(error) if command == "off" => {
-            let Some(unit) = [PREVIEW, SERVICE].into_iter().find(|u| stopping_target(u)) else {
+            let units = managed_units();
+            if units.is_empty() {
                 return Err(error);
-            };
-            run("systemctl", &["--user", "stop", unit])?;
+            }
+            for unit in units {
+                run("systemctl", &["--user", "stop", unit])?;
+            }
             return Ok(());
         }
         result => result?,
@@ -677,20 +734,21 @@ fn switch(command: &str) -> Result<()> {
         None if matches!(profile, "eq" | "eq-air") => before["saved_eq"].as_str(),
         values => values,
     };
-    let old = [PREVIEW, SERVICE].into_iter().find(|u| {
-        if command == "off" {
-            stopping_target(u)
-        } else {
-            active(u)
-        }
-    });
-    if reload && (old != Some(PREVIEW) || prior == "off" || before["foreground"] == true) {
+    let units = managed_units();
+    let old = units.first().copied();
+    if reload
+        && (old != Some(PREVIEW)
+            || !active(PREVIEW)
+            || prior == "off"
+            || before["foreground"] == true)
+    {
         return Err("Reload requires a running dashboard preview.".into());
     }
     if old.is_none() && (prior != "off" || before["attached"] == true) {
         return Err("Stop the foreground hifi-curve process first.".into());
     }
     if !reload
+        && units.len() <= 1
         && curve == previous_eq
         && profile == prior
         && high == old_high
@@ -704,6 +762,7 @@ fn switch(command: &str) -> Result<()> {
         && !retry
         && before["can_retry"] != true
         && old == Some(PREVIEW)
+        && units.len() == 1
         && matches!(profile, "eq" | "eq-air")
         && profile == prior
         && high == old_high
@@ -713,13 +772,13 @@ fn switch(command: &str) -> Result<()> {
     {
         return Ok(());
     }
-    if let Some(unit) = old {
+    for unit in units {
         run("systemctl", &["--user", "stop", unit])?;
     }
     if profile != "off"
         && let Err(error) = preview(profile, high, curve, renderer)
     {
-        if active(PREVIEW) {
+        if stopping_target(PREVIEW) {
             run("systemctl", &["--user", "stop", PREVIEW])?;
         }
         match old {
@@ -816,7 +875,7 @@ fn main() -> Result<()> {
         "demo-worker" => demo::worker(false)?,
         "demo-limited-worker" => demo::worker(true)?,
         "help" | "--help" | "-h" => println!(
-            "hifi-control web | status | bar | auto | retry | reload | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | adaptive-on | adaptive-off | film-on | film-off | high-on | high-off | off | mute | volume/0..100\nUse auto for EQ, Air 2 and wired high rates. air-on recalls your session choice, initially Air 2. With Air enabled, film-on selects the 90–94 ms trial until Air stops. film-off returns to Air 2. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
+            "hifi-control web | status | bar | auto | retry | reload | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | air-classic | air-plus | air-film | adaptive-on | adaptive-off | film-on | film-off | high-on | high-off | off | mute | volume/0..100\nSelect Air (air-classic), Air+ (air-plus) or Film (air-film) in one step. air-off leaves EQ unchanged. Use auto for EQ, Air+ and wired high rates. air-on recalls your session choice, initially Air+. With Air enabled, film-on selects the 90–94 ms trial until Air stops. film-off returns to Air 2. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
         ),
         cmd => println!("{}", action(cmd)?),
     }
@@ -971,6 +1030,51 @@ mod tests {
         let tooltip = bar["tooltip"].as_str().unwrap();
         assert!(tooltip.contains("Output 305") && tooltip.contains("Direct · Out 16 kHz"));
         assert!(!tooltip.contains("421"));
+    }
+
+    #[test]
+    fn renderer_buttons_preserve_eq_and_rate_and_allow_no_selection() {
+        use Renderer::*;
+        for prior in ["off", "eq", "air-only", "eq-air"] {
+            let (eq, air) = effects(prior);
+            for current in [Classic, Adaptive, Film] {
+                let choices = current.choices(air);
+                assert_eq!(
+                    choices.iter().filter(|c| c["selected"] == true).count(),
+                    usize::from(air)
+                );
+                for (choice, (_, cmd, target)) in choices.iter().zip(Renderer::OPTIONS) {
+                    let deselect = air && target == current;
+                    assert_eq!(choice["label"], target.label(false));
+                    let action = choice["command"].as_str().unwrap();
+                    assert_eq!(action, if deselect { "air-off" } else { cmd });
+                    for high in [false, true] {
+                        let result =
+                            effects_selection(prior, high, current, action, false).unwrap();
+                        assert_eq!(effects(result.0), (eq, !deselect));
+                        assert_eq!(result.1, high && result.0 != "off");
+                        assert_eq!(result.2, if deselect { Classic } else { target });
+                        assert_eq!(
+                            effects_selection(result.0, result.1, result.2, action, false).unwrap(),
+                            result
+                        );
+                    }
+                    assert!(effects_selection(prior, false, current, cmd, true).is_err());
+                    assert!(effects_selection("balanced", false, current, cmd, false).is_err());
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn rate_notes_distinguish_wired_limits_from_wireless_transport() {
+        let mut sink = json!({"wireless":false});
+        assert_eq!(rate_note(&sink, true), "No higher rate advertised");
+        sink["best_high_rate_hz"] = json!(176400);
+        assert_eq!(rate_note(&sink, true), "Wired · up to 176.4 kHz");
+        sink["wireless"] = true.into();
+        assert_eq!(rate_note(&sink, true), "Wired devices only");
+        assert_eq!(rate_note(&sink, false), "Enable EQ or Air first");
     }
 
     #[test]

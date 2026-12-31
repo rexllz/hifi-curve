@@ -20,9 +20,9 @@ Start a stereo stream in a browser, game or player using normal PipeWire routing
 | `run eq-air --adaptive` | Runs Adaptive before EQ without a high-rate request. |
 | `run eq-air --film` | Uses the optional second model before EQ. All filtered applications gain 90–94 ms of total processing delay. |
 | `run air-only` or `run eq-air` | Uses Classic Air. Add `--high-rate` for Classic across supported rates. |
-| [Dashboard or Noctalia](controls.md) | Select **Auto setup** with Air off. With Air on, compare **Classic**, **Air 2** and **Film**. EQ and Air can each be disabled. |
+| [Dashboard or Noctalia](controls.md) | Select **Air** (Classic), **Air+** (Air 2) or **Film**. Select the same button again to turn off Air. EQ stays independent. |
 
-To compare the effect itself, keep volume, EQ and graph rate fixed. Use **Play 10 kHz cut** after each change. Every press restarts the same local passage. Compare with **Play original** through the same route. An ABX test can reveal an audible difference. Test preference separately. Changing the filter profile may briefly interrupt playback.
+To compare the effect itself, keep volume, EQ and graph rate fixed. Expand **Demo** and press **Play 10 kHz cut** after each change. Every press restarts the same local passage. Compare with **Play original** through the same route. An ABX test can reveal an audible difference. Test preference separately. Changing the filter profile may briefly interrupt playback.
 
 ## How the decision is made
 
@@ -56,6 +56,8 @@ The top-level `stream_rates_hz`, `filter_rate_hz`, `rate_hz` and `air_model_rate
 | `wireless`, `device_hz` | Transport flag and negotiated output format observed by the worker |
 
 The Linux adapter measures `10 log10(Σ(wet − dry)² / Σdry²)` across both channels after Air's output conversion, before EQ or the final overflow guard. It reads the existing dry delay, never subtracting signals at different timestamps. Ten 20 ms energy bins cover 200 ms. After a new route it skips the alignment delay and waits for a full window. Dry RMS below −90 dBFS or a difference below −120 dB relative to dry yields no number. The existing report word has room for the high 20 bits of a positive floating-point power ratio. Truncation costs under 0.003 dB. The status reader converts to decibels, rounded to tenths for JSON and whole dB for display.
+
+After 60 ms of silence, Air 2 discards its spectral history. The activity display keeps fading over the usual 200 ms. A change of route or mode clears the reading immediately. When switching back from EQ alone, measurement waits for the new mode’s full delay.
 
 `hifi-curve status --json` preserves the latest detector hop. `hifi-control status` describes recent playback. It can show `extending` through a short quiet or uncertain hop when a current verified route has both recent activity and a measured edit. It never carries a measurement across a hold, timing conflict, idle player or route revision. The two windows advance in different steps, so a boundary can differ by one update.
 
@@ -97,6 +99,10 @@ On the 87 unencoded controls, Air 2 left 70 at the numerical floor. Three edits 
 ### Film
 
 Film adds a second model to Air 2. It can attenuate a proposed addition or strengthen it using upcoming audio. Its total DSP delay is 90.33 ms at 48 kHz and remains on the filtered path while synthesis waits. Use regular Air 2 for games and for any video where the sound lags.
+
+Film can reject the entire proposal for a window. A rejected window contributes exactly zero, while neighboring accepted windows can still overlap it. For accepted proposals, only the 8–20 kHz synthesis bins below the route ceiling enter the inverse transform. The delayed original has its own buffer.
+
+The results below describe the published 0.4.0 renderer. The stricter handling of rejected windows and out-of-band bins in the source build uses the same weights. Its listening effect has not been measured separately.
 
 Among [40 additional recordings](../model/adaptive/context.txt), 37 supplied 555 eligible damaged versions. Mean 12–20 kHz improvement over the decoded input was 2.287 pp with [Air 2](results/adaptive/live-context.csv) and 2.716 pp with [Film](results/adaptive/centered-context.csv). Film gained 0.429 pp on average relative to Air 2, with a 95% recording bootstrap interval of +0.132 to +0.823. The median difference was zero. At a one-point threshold, 47 versions improved, 495 changed little and 13 got worse.
 

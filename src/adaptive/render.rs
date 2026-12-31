@@ -60,12 +60,15 @@ impl Processor {
             quiet: 0,
         }
     }
-    pub fn reset(&mut self) {
+    fn clear_evidence(&mut self) {
         self.history = History::default();
         self.gains.fill(0.);
+        self.motion = 0.;
+    }
+    pub fn reset(&mut self) {
+        self.clear_evidence();
         self.report = Report::default();
         self.activity = 0.;
-        self.motion = 0.;
         self.quiet = 0;
     }
     pub fn change_route(&mut self, route: Route) {
@@ -98,11 +101,19 @@ impl Processor {
         out: &mut Frame,
         future: Option<&super::Context>,
     ) -> bool {
+        // Stay reset across a long pause. Only measure the energy until
+        // there is enough signal to initialize a fresh history.
+        const SILENT_HOPS: u8 = 24;
+        if self.quiet == SILENT_HOPS && super::total(&super::band_energy(z)) < FLOOR {
+            return self.finish(State::Quiet, None);
+        }
         let mut obs = self.history.observe(z);
         if obs.level < FLOOR {
-            self.quiet = self.quiet.saturating_add(1);
-            if self.quiet >= 24 {
-                self.reset();
+            // Forget donor history after 60 ms, while the same 200 ms
+            // activity reading as the other renderers continues to decay.
+            self.quiet += 1;
+            if self.quiet == SILENT_HOPS {
+                self.clear_evidence();
             }
             return self.finish(State::Quiet, None);
         }
@@ -110,7 +121,7 @@ impl Processor {
         // Stationary noise and sustained tones provide weaker evidence than
         // fluctuating, broadband events. Track level contrast for 100 ms.
         let contrast = obs.input[super::INPUT - 1].abs().min(0.4);
-        self.motion += 0.024_69 * (contrast - self.motion);
+        crate::neural::smooth(&mut self.motion, contrast, 0.024_69);
         let (bin, evidence) = edge(&self.history.bins);
         // An already wide spectrum gets priority over adding a faint final
         // octave. Taper toward bypass from 15 to 16 kHz.
@@ -168,7 +179,8 @@ impl Processor {
             let desired = evidence * confidence * missing * transport * dynamics;
             // At 2.5 ms per hop the time constants are about 4.2 ms and
             // 15.4 ms. These change the residual, never the dry signal.
-            *gain += (desired - *gain) * if desired > *gain { 0.45 } else { 0.15 };
+            let weight = if desired > *gain { 0.45 } else { 0.15 };
+            crate::neural::smooth(gain, desired, weight);
             if *gain < 0.025 || missing <= 0. || obs.db[donor] < -62. || obs.db[b] > -38. {
                 continue;
             }
@@ -211,5 +223,38 @@ impl Processor {
             },
             Some(hz),
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn silence_expires_the_detector_without_resetting_recent_activity() {
+        let mut p = Processor::new(Network::bundled());
+        let empty = [[Default::default(); crate::neural::BINS]; 2];
+        let mut edit = [[Default::default(); crate::neural::BINS]; 2];
+        p.activity = 1.;
+        p.gains.fill(0.5);
+        let mut expected = 1.;
+        for _ in 0..80 {
+            assert!(!p.residual(&empty, &mut edit, None));
+            assert_eq!(
+                p.report.activity_percent,
+                crate::neural::activity_percent(&mut expected, false)
+            );
+        }
+        assert_eq!(p.report.state, State::Quiet);
+        assert_eq!(p.gains, [0.; TARGETS]);
+        assert_eq!(p.quiet, 24);
+        assert!(p.history.fresh);
+        let mut resumed = empty;
+        resumed[0][20].re = 1.;
+        p.residual(&resumed, &mut edit, None);
+        assert_eq!(p.quiet, 0);
+        assert_eq!(p.history.bins[20], 1.);
+        p.change_route(Route::default());
+        assert_eq!(p.report.activity_percent, 0);
     }
 }

@@ -8,9 +8,20 @@ pub const N: usize = 240;
 pub const FLOOR: f32 = 0.02 / 16.;
 const BAND: usize = N / 48;
 pub const HOP: usize = N / 2;
+
+// Stop decaying history well below the feature floors, before recurrent
+// multiplications reach subnormal values. Never apply this to the dry path.
+#[inline]
+pub(crate) fn smooth(value: &mut f32, target: f32, weight: f32) {
+    *value += (target - *value) * weight;
+    if value.abs() < 1e-30 {
+        *value = 0.;
+    }
+}
+
 /// Approximately 200 ms of recent activity, updated once per model hop.
 pub(crate) fn activity_percent(activity: &mut f32, active: bool) -> u8 {
-    *activity += (u8::from(active) as f32 - *activity) * 0.012_422_2;
+    smooth(activity, u8::from(active) as f32, 0.012_422_2);
     (*activity * 100.).round() as u8
 }
 pub const BINS: usize = HOP + 1;
@@ -28,7 +39,7 @@ pub type Output = [f32; OUT];
 
 pub struct Stft {
     win: [f32; N],
-    tmp: [f32; N],
+    tmp: [[f32; N]; 2],
     scratch: Vec<C>,
     f: Arc<dyn RealToComplex<f32>>,
     i: Arc<dyn ComplexToReal<f32>>,
@@ -40,7 +51,7 @@ impl Default for Stft {
         let scratch = vec![C::default(); f.get_scratch_len().max(i.get_scratch_len())];
         Self {
             win: from_fn(|i| (PI * (i as f32 + 0.5) / N as f32).sin()),
-            tmp: [0.; N],
+            tmp: [[0.; N]; 2],
             scratch,
             f,
             i,
@@ -49,27 +60,43 @@ impl Default for Stft {
 }
 impl Stft {
     pub fn analyze(&mut self, x: &[Stereo]) -> Frame {
-        assert_eq!(x.len(), N);
-        from_fn(|ch| {
-            let mut out = [C::default(); BINS];
-            for ((t, s), w) in self.tmp.iter_mut().zip(x).zip(&self.win) {
+        const EMPTY: Frame = [[C::new(0., 0.); BINS]; 2];
+        if x.len() != N {
+            return EMPTY;
+        }
+        let mut out = EMPTY;
+        for (ch, row) in out.iter_mut().enumerate() {
+            for ((t, s), w) in self.tmp[ch].iter_mut().zip(x).zip(&self.win) {
                 *t = s[ch] * w;
             }
-            self.f
-                .process_with_scratch(&mut self.tmp, &mut out, &mut self.scratch)
-                .unwrap();
-            out
-        })
+            if self
+                .f
+                .process_with_scratch(&mut self.tmp[ch], row, &mut self.scratch)
+                .is_err()
+            {
+                return EMPTY;
+            }
+        }
+        out
     }
-    fn add_frame(&mut self, frame: &mut Frame, y: &mut [Stereo]) {
-        for (ch, row) in frame.iter_mut().enumerate() {
-            self.i
-                .process_with_scratch(row, &mut self.tmp, &mut self.scratch)
-                .unwrap();
-            for ((out, t), w) in y.iter_mut().zip(self.tmp.iter()).zip(&self.win) {
+    fn add_frame(&mut self, frame: &mut Frame, y: &mut [Stereo]) -> bool {
+        for (row, tmp) in frame.iter_mut().zip(&mut self.tmp) {
+            row[0].im = 0.;
+            row[BINS - 1].im = 0.;
+            if self
+                .i
+                .process_with_scratch(row, tmp, &mut self.scratch)
+                .is_err()
+            {
+                return false;
+            }
+        }
+        for (ch, tmp) in self.tmp.iter().enumerate() {
+            for ((out, t), w) in y.iter_mut().zip(tmp).zip(&self.win) {
                 out[ch] += *t * w / N as f32;
             }
         }
+        true
     }
 }
 pub fn band_energy(z: &Frame) -> Energy {
@@ -128,11 +155,17 @@ impl Model {
         });
         (hidden, out)
     }
-    pub fn load() -> Self {
-        let buf = include_bytes!("../model/fast.f32le");
-        Self(from_fn(|j| {
-            f32::from_le_bytes(buf[4 * j..4 * j + 4].try_into().unwrap())
-        }))
+    pub const fn load() -> Self {
+        const BYTES: &[u8; 4 * PARAMS] = include_bytes!("../model/fast.f32le");
+        let words = BYTES.as_chunks::<4>().0;
+        let mut weights = [0.; PARAMS];
+        let mut i = 0;
+        while i < PARAMS {
+            weights[i] = f32::from_le_bytes(words[i]);
+            assert!(weights[i].is_finite(), "invalid Classic coefficient");
+            i += 1;
+        }
+        Self(weights)
     }
 }
 /// Predict eight envelope corrections from the same stereo features. The
@@ -226,7 +259,7 @@ impl<'a, P: Predictor> Processor<'a, P> {
             const SLOW: f32 = 0.030766765;
             const FAST: f32 = 0.15351827;
             for (a, v) in self.smoothed.iter_mut().zip(p) {
-                *a += if initial { v - *a } else { (v - *a) * SLOW };
+                smooth(a, v, if initial { 1. } else { SLOW });
             }
             for (i, a) in self
                 .bins
@@ -236,7 +269,7 @@ impl<'a, P: Predictor> Processor<'a, P> {
                 .skip((LO - 1) * BAND)
             {
                 let v = z[0][i].norm_sqr() + z[1][i].norm_sqr();
-                *a += if initial { v - *a } else { (v - *a) * SLOW };
+                smooth(a, v, if initial { 1. } else { SLOW });
             }
             let goal = if s < FLOOR {
                 0.
@@ -287,8 +320,7 @@ impl<'a, P: Predictor> Processor<'a, P> {
             }
             changed = true;
         }
-        if changed {
-            self.stft.add_frame(&mut r, output);
+        if changed && self.stft.add_frame(&mut r, output) {
             State::Extending
         } else {
             State::Uncertain
@@ -303,7 +335,7 @@ pub fn target(clean: &Energy, damaged: &Energy) -> Output {
 // A low, fixed residual mix allows deterministic comparisons to balanced.
 // The confidence rules inside Processor are evaluated per spectral band.
 pub const MIX: f32 = 0.22;
-static WEIGHTS: std::sync::OnceLock<Model> = std::sync::OnceLock::new();
+static WEIGHTS: Model = Model::load();
 
 use crate::adaptive::Context;
 
@@ -357,7 +389,7 @@ pub struct Stream {
 impl Default for Stream {
     fn default() -> Self {
         Self {
-            fx: Processor::new(WEIGHTS.get_or_init(Model::load)),
+            fx: Processor::new(&WEIGHTS),
             classic: None,
             adaptive: None,
             ahead: None,
@@ -560,8 +592,10 @@ impl Stream {
                     self.skip -= 1;
                 } else if !held {
                     let mut r = [[C::default(); BINS]; 2];
-                    if p.residual(&spectrum, &mut r, self.ahead.as_ref().map(|a| &a.context)) {
-                        self.fx.stft.add_frame(&mut r, &mut self.render);
+                    if p.residual(&spectrum, &mut r, self.ahead.as_ref().map(|a| &a.context))
+                        && !self.fx.stft.add_frame(&mut r, &mut self.render)
+                    {
+                        p.change_route(p.route);
                     }
                 }
                 self.out.copy_from_slice(&self.render[..HOP]);
@@ -597,6 +631,32 @@ impl Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fading_history_stops_before_entering_the_subnormal_range() {
+        let mut value = 1.;
+        for _ in 0..6000 {
+            activity_percent(&mut value, false);
+            assert!(value == 0. || value.is_normal());
+        }
+        assert_eq!(value, 0.);
+        assert!(activity_percent(&mut value, true) > 0);
+    }
+
+    #[test]
+    fn invalid_fft_dimensions_leave_both_channels_untouched() {
+        let mut stft = Stft::default();
+        let empty = [[C::default(); BINS]; 2];
+        assert_eq!(stft.analyze(&[[1., 1.]; N - 1]), empty);
+        let mut signal = [[0.5, -0.5]; N];
+        let mut frame = stft.analyze(&signal);
+        let mut plan = RealFftPlanner::new();
+        stft.i = plan.plan_fft_inverse(2 * N);
+        assert!(!stft.add_frame(&mut frame, &mut signal));
+        assert_eq!(signal, [[0.5, -0.5]; N]);
+        stft.f = plan.plan_fft_forward(2 * N);
+        assert_eq!(stft.analyze(&signal), empty);
+    }
 
     #[test]
     fn require_a_supported_cutoff_and_clear_history_on_reset() {
