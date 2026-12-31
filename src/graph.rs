@@ -25,7 +25,7 @@ use std::{
     cell::{Cell, RefCell},
     collections::{BTreeMap, BTreeSet},
     rc::Rc,
-    time::Duration,
+    time::{Duration, Instant},
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -157,6 +157,10 @@ struct Endpoint {
     process_frames: Option<u32>,
 }
 impl Endpoint {
+    fn owned_by(&self, worker: &Worker) -> bool {
+        matches!(self.kind, Kind::Input { target, .. } if target == worker.target)
+            && self.instance.as_deref() == Some(worker.instance.as_str())
+    }
     fn eligible(&self) -> bool {
         if self.incompatible {
             return false;
@@ -187,7 +191,16 @@ struct Graph {
     ports: BTreeMap<u32, (u32, u32)>,
     workers: BTreeMap<u32, Worker>,
     failed: BTreeSet<u32>,
+    armed: BTreeSet<u32>,
+    suspect: BTreeMap<u32, Instant>,
+    draining: Vec<(Instant, Worker)>,
 }
+
+// Link events arrive separately. Allow a short negotiation window, then
+// give policy a chance to relink playback before disconnecting the client.
+const DISABLED: &str = "filter.smart.disabled";
+const SETTLE: Duration = Duration::from_millis(400);
+const RELINK: Duration = Duration::from_millis(120);
 
 /// One view of the graph for both route policy and the public snapshot.
 /// Keep both legs of each filter distinct from direct playback.
@@ -199,11 +212,15 @@ struct Path {
     direct: BTreeSet<u32>,
     incoming: usize,
     channels: usize,
+    duplicate_return: bool,
     conflict: bool,
 }
 impl Path {
     fn linked(&self) -> bool {
-        !self.conflict && self.channels == 2 && !self.feeding.is_empty()
+        !self.conflict && !self.duplicate_return && self.channels == 2 && !self.feeding.is_empty()
+    }
+    fn broken_return(&self) -> bool {
+        !self.feeding.is_empty() && (self.channels != 2 || self.duplicate_return)
     }
     fn source(&self) -> Option<u32> {
         (self.feeding.len() == 1).then(|| *self.feeding.first().unwrap())
@@ -239,7 +256,7 @@ impl Graph {
                 if to == id {
                     path.channels += 1;
                     if let Some(&(source, sink)) = self.ports.get(&link) {
-                        path.conflict |= !returned.insert(source) || !filled.insert(sink);
+                        path.duplicate_return |= !returned.insert(source) || !filled.insert(sink);
                     }
                 } else {
                     path.conflict = true;
@@ -287,29 +304,47 @@ impl Graph {
             guard,
         }
     }
-    fn detach(&self, metadata: &Metadata) -> bool {
-        let mut draining = false;
+    /// A new filter starts disabled. Set an override only on this host's
+    /// own endpoint, then delete it while the node still exists. Removing
+    /// an active sink under an HTML media stream can pause the player.
+    fn configure(&mut self, metadata: &Metadata, enable: bool) -> bool {
+        let mut changed = false;
         for (&id, node) in &self.nodes {
-            if let Kind::Input { target, .. } = node.kind
-                && node.running
-                && self.workers.values().any(|worker| {
-                    worker.target == target
-                        && Some(worker.instance.as_str()) == node.instance.as_deref()
-                })
-            {
-                // Ask the session manager to relink first. Removing a sink
-                // underneath an HTML media stream can pause the player.
-                metadata.set_property(
-                    id,
-                    "filter.smart.disabled",
-                    Some("Spa:String:JSON"),
-                    Some("true"),
-                );
-                draining = true;
+            if self.workers.values().any(|w| node.owned_by(w)) {
+                if enable && self.armed.insert(id) {
+                    metadata.set_property(id, DISABLED, Some("Spa:String:JSON"), Some("false"));
+                } else if !enable && self.armed.remove(&id) {
+                    metadata.set_property(id, DISABLED, None, None);
+                    changed = true;
+                }
             }
         }
-        draining
+        changed
     }
+
+    fn retire(&mut self, id: u32, metadata: Option<&Metadata>) {
+        self.suspect.remove(&id);
+        let Some(mut worker) = self.workers.remove(&id) else {
+            return;
+        };
+        worker.set_route(Route::default(), None);
+        if let Some(m) = metadata
+            && let Some((&input, _)) = self.nodes.iter().find(|(_, n)| n.owned_by(&worker))
+            && self.armed.remove(&input)
+        {
+            m.set_property(input, DISABLED, None, None);
+            self.draining.push((Instant::now() + RELINK, worker));
+        }
+    }
+
+    fn failed_return(&mut self, id: u32, broken: bool, now: Instant) -> bool {
+        if !broken {
+            self.suspect.remove(&id);
+            return false;
+        }
+        now >= *self.suspect.entry(id).or_insert(now + SETTLE)
+    }
+
     fn reap(&mut self) {
         // Quarantine only this output until it is reconnected. Repeated
         // respawns would interrupt unrelated players on every failure.
@@ -323,13 +358,17 @@ impl Graph {
         });
     }
 
-    fn reconcile(&mut self, host: &Host) {
+    fn reconcile(&mut self, host: &Host, policy: Option<&Metadata>) -> Option<Duration> {
+        let now = Instant::now();
+        self.draining.retain(|(due, _)| *due > now);
+        self.suspect.retain(|id, _| self.workers.contains_key(id));
         let mut desired = BTreeMap::new();
         for (id, output) in &self.nodes {
             if let Kind::Output {
                 target, wireless, ..
             } = output.kind
                 && output.eligible()
+                && policy.is_some()
                 && !self.failed.contains(id)
             {
                 let hint = if host.high && !wireless {
@@ -346,12 +385,29 @@ impl Graph {
                 desired.insert(*id, (target, hint, auto));
             }
         }
-        self.workers
-            .retain(|id, w| desired.get(id) == Some(&(w.target, w.hint, w.auto)));
+        let stale: Vec<_> = self
+            .workers
+            .iter()
+            .filter_map(|(&id, w)| {
+                (desired.get(&id) != Some(&(w.target, w.hint, w.auto))).then_some(id)
+            })
+            .collect();
+        for id in stale {
+            self.retire(id, policy);
+        }
         for (id, (target, hint, auto)) in desired {
+            if self.draining.iter().any(|(_, w)| w.target == target) {
+                continue;
+            }
+            let path = self.path(id, target);
+            if self.workers.contains_key(&id) && self.failed_return(id, path.broken_return(), now) {
+                eprintln!("Incomplete stereo return. Returning this output to WirePlumber.");
+                self.failed.insert(id);
+                self.retire(id, policy);
+                continue;
+            }
             let (route, source) = if host.adaptive {
                 let wireless = matches!(self.nodes[&id].kind, Kind::Output { wireless: true, .. });
-                let path = self.path(id, target);
                 (self.route(id, &path, wireless), path.source())
             } else {
                 (Route::default(), None)
@@ -373,6 +429,17 @@ impl Graph {
                 }
             }
         }
+        if let Some(m) = policy {
+            self.configure(m, true);
+        }
+        self.suspect
+            .values()
+            .chain(self.draining.iter().map(|(t, _)| t))
+            .min()
+            .map(|t| {
+                t.saturating_duration_since(Instant::now())
+                    .max(Duration::from_nanos(1))
+            })
     }
 
     fn snapshot(&self) -> Value {
@@ -477,9 +544,14 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
     let main = pw::main_loop::MainLoopRc::new(None)?;
     let graph = Rc::new(RefCell::new(Graph::default()));
     let problem = Rc::new(RefCell::new(None::<String>));
+    let stopping = Rc::new(Cell::new(false));
     let stop = |signal| {
         let loop_ = main.clone();
-        main.loop_().add_signal_local(signal, move || loop_.quit())
+        let stopping = stopping.clone();
+        main.loop_().add_signal_local(signal, move || {
+            stopping.set(true);
+            loop_.quit();
+        })
     };
     let _term = stop(Signal::TERM);
     let _int = stop(Signal::INT);
@@ -492,9 +564,9 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
     let core = context.connect_rc(None)?;
     let registry = core.get_registry_rc()?;
     let inspect = host.is_none();
-    let follow = host.as_ref().is_some_and(|h| h.adaptive);
+    let follow = host.is_some();
     let pending = Rc::new(Cell::new(core.sync(0)?));
-    let stopping = Rc::new(Cell::new(false));
+    let wake = Rc::new(Cell::new(None));
     let policy = Rc::new(RefCell::new(None::<(u32, Metadata)>));
     let _timeout = {
         let loop_ = main.clone();
@@ -507,6 +579,17 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
     if inspect {
         let _ = _timeout.update_timer(Some(Duration::from_secs(5)), None);
     }
+    let recheck = {
+        let weak = core.downgrade();
+        let pending = pending.clone();
+        main.loop_().add_timer(move |_| {
+            if let Some(core) = weak.upgrade()
+                && let Ok(seq) = core.sync(0)
+            {
+                pending.set(seq);
+            }
+        })
+    };
     let _core_listener = {
         let loop_ = main.clone();
         let fail = main.clone();
@@ -514,19 +597,30 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
         let lost = problem.clone();
         let pending = pending.clone();
         let stopping = stopping.clone();
+        let enable = policy.clone();
+        let wake = wake.clone();
         core.add_listener_local()
             .done(move |id, seq| {
                 if stopping.get() || id != pw::core::PW_ID_CORE || seq != pending.get() {
                     return;
                 }
                 if let Some(host) = &host {
-                    graph.borrow_mut().reconcile(host);
+                    let policy = enable.borrow();
+                    if let Some(wait) = graph
+                        .borrow_mut()
+                        .reconcile(host, policy.as_ref().map(|(_, m)| m))
+                    {
+                        wake.set(Some(wait));
+                        loop_.quit();
+                    }
                 } else {
                     loop_.quit();
                 }
             })
-            .error(move |id, _, _, _| {
-                if id == pw::core::PW_ID_CORE {
+            .error(move |id, _, res, _| {
+                // During a hotplug a proxy can disappear between enumeration
+                // and a request for its params. The core itself is still alive.
+                if id == pw::core::PW_ID_CORE && res != -libc::ENOENT {
                     lost.replace(Some("PipeWire connection closed".into()));
                     fail.quit();
                 }
@@ -565,9 +659,11 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                     && let Ok(proxy) = reg.bind::<Metadata, _>(obj)
                 {
                     metadata.replace(Some((id, proxy)));
+                    graph.borrow_mut().armed.clear();
+                    query();
                     return;
                 }
-                if (inspect || follow) && obj.type_ == ObjectType::Link {
+                if obj.type_ == ObjectType::Link {
                     let Ok(link) = reg.bind::<Link, _>(obj) else {
                         return;
                     };
@@ -598,9 +694,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                     return;
                 }
                 let media = obj.props.and_then(|p| p.get("media.class"));
-                if media != Some("Audio/Sink")
-                    && !((inspect || follow) && media == Some("Stream/Output/Audio"))
-                {
+                if media != Some("Audio/Sink") && media != Some("Stream/Output/Audio") {
                     return;
                 }
                 let Ok(node) = reg.bind::<Node, _>(obj) else {
@@ -730,33 +824,48 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                     .is_some_and(|(n, _)| *n == id)
                 {
                     remove_policy.take();
+                    removal_query();
                 }
                 remove.borrow_mut().remove(&id);
                 let mut state = graph_remove.borrow_mut();
                 let removed_node = state.nodes.remove(&id).is_some();
+                if removed_node {
+                    for worker in state.workers.values_mut() {
+                        worker.forget_source(id);
+                    }
+                }
                 state.ports.remove(&id);
                 let removed_link = state.links.remove(&id).is_some();
-                state.workers.remove(&id);
+                state.retire(id, remove_policy.borrow().as_ref().map(|(_, m)| m));
                 state.failed.remove(&id);
+                state.armed.remove(&id);
                 if follow && (removed_node || removed_link) {
                     removal_query();
                 }
             })
             .register()
     };
-    main.run();
+    loop {
+        main.run();
+        if stopping.get() || problem.borrow().is_some() {
+            break;
+        }
+        let Some(wait) = wake.take() else { break };
+        // Only a pending retry wakes this otherwise event-driven loop.
+        let _ = recheck.update_timer(Some(wait), None);
+    }
     stopping.set(true);
     let drain = problem.borrow().is_none()
         && policy
             .borrow()
             .as_ref()
-            .is_some_and(|(_, m)| graph.borrow().detach(m));
+            .is_some_and(|(_, m)| graph.borrow_mut().configure(m, false));
     if drain {
         // Bound shutdown even on a nonresponsive policy manager. Keep the
         // connection alive for linking policy and client notifications.
         let loop_ = main.clone();
         let timer = main.loop_().add_timer(move |_| loop_.quit());
-        let _ = timer.update_timer(Some(Duration::from_millis(120)), None);
+        let _ = timer.update_timer(Some(RELINK), None);
         main.run();
     }
     graph.borrow_mut().workers.clear();
@@ -770,6 +879,29 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_persistent_fault_with_an_active_input_triggers_withdrawal() {
+        let mut path = Path::default();
+        assert!(!path.broken_return());
+        path.feeding.insert(279);
+        assert!(path.broken_return());
+        path.channels = 1;
+        assert!(path.broken_return());
+        path.channels = 2;
+        assert!(!path.broken_return());
+        path.duplicate_return = true;
+        assert!(path.broken_return());
+
+        let mut graph = Graph::default();
+        let now = Instant::now();
+        assert!(!graph.failed_return(23, true, now));
+        assert!(!graph.failed_return(24, true, now));
+        assert!(!graph.failed_return(23, true, now + SETTLE / 2));
+        assert!(!graph.failed_return(24, false, now + SETTLE / 2));
+        assert!(graph.failed_return(23, true, now + SETTLE));
+        assert!(!graph.failed_return(24, true, now + SETTLE));
+    }
 
     #[test]
     fn incompatible_layouts_are_skipped() {

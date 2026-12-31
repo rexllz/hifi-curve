@@ -9,7 +9,13 @@ pub fn run(rig: &Rig) -> Result<()> {
     let control = rig.bin.with_file_name("hifi-control");
     let read = |command: &str| -> Result<Value> {
         let output = rig.cmd(&control).arg(command).output()?;
-        ensure(output.status.success(), "control command failed")?;
+        ensure(
+            output.status.success(),
+            &format!(
+                "hifi-control {command} failed on the test graph: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ),
+        )?;
         Ok(serde_json::from_slice(&output.stdout)?)
     };
     let expect = |state: &str, text: &str| -> Result<()> {
@@ -43,9 +49,25 @@ pub fn run(rig: &Rig) -> Result<()> {
     expect("idle", "Idle")?;
     let _demo = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
     expect("extending", "EQ+A2")?;
+    // Interrupt one side of the return on the isolated server.
+    let ports = rig.output("pw-link", &["-o"])?;
+    let port = ports
+        .lines()
+        .map(str::trim)
+        .find(|p| p.starts_with("hifi-curve.out.") && p.ends_with(":output_FR"))
+        .ok_or("missing right return")?;
+    rig.output("pw-link", &["-d", port, "fixture.main:playback_FR"])?;
+    wait_for("stereo recovery or direct playback", || {
+        let p = read("status")?;
+        Ok(p["playback"]["state"] == "direct" || p["playback"]["linked"] == true)
+    })?;
+    ensure(
+        filter.0.try_wait()?.is_none(),
+        "controller exited on a broken return",
+    )?;
     filter.stop()?;
     expect("direct", "Direct")?;
-    let _eq = rig.run("eq", false)?;
+    let mut eq = rig.run("eq", false)?;
     expect("eq", "EQ")?;
     rig.add_output(
         "fixture.voice",
@@ -62,6 +84,31 @@ pub fn run(rig: &Rig) -> Result<()> {
         .find(|v| v["call"] == true)
         .ok_or("missing voice output")?["id"]
         .to_string();
+    let main = list
+        .iter()
+        .find(|n| n["eligible"] == true)
+        .ok_or("missing main output")?["id"]
+        .to_string();
+    // Closing a link between registry enumeration and binding may return
+    // ENOENT for its proxy. It must not tear down the entire host or reader.
+    std::thread::scope(|scope| -> Result<()> {
+        let switches = scope.spawn(|| {
+            for _ in 0..18 {
+                for dev in [&id, &main] {
+                    if rig.output("wpctl", &["set-default", dev]).is_err() {
+                        return false;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(12));
+                }
+            }
+            true
+        });
+        for _ in 0..90 {
+            rig.status()?;
+        }
+        ensure(switches.join().unwrap_or(false), "output switching failed")
+    })?;
+    expect("eq", "EQ")?;
     rig.output("wpctl", &["set-default", &id])?;
     expect("call", "Direct")?;
     let view = read("status")?;
@@ -69,8 +116,9 @@ pub fn run(rig: &Rig) -> Result<()> {
         view["playback"]["eq"] == false && view["playback"]["adding"] == false,
         "another output supplied a stale effect",
     )?;
+    eq.stop()?;
     println!(
-        "PASS  bar and dashboard agree on idle, synthesis, mixed, speech, direct, EQ and voice routes"
+        "PASS  bar and dashboard agree on idle, synthesis, mixed, speech, broken links, direct, EQ and voice routes across 36 switches"
     );
     Ok(())
 }

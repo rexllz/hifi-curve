@@ -222,6 +222,13 @@ impl Host {
 }
 
 impl Worker {
+    pub fn forget_source(&mut self, id: u32) {
+        // An object id can be reused before the next graph round trip.
+        if self.source == Some(id) {
+            self.set_route(Route::default(), None);
+        }
+    }
+
     pub fn set_route(&mut self, route: Route, source: Option<u32>) {
         if let Some((_, meter)) = &self.meter {
             meter.set_route(route, self.source != source);

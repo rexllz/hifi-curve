@@ -256,7 +256,7 @@ fn routes(rig: &Rig, web: bool) -> Result<()> {
 
 fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
     let mode = if multirate { "eq-air" } else { "balanced" };
-    let _engine = rig.run(mode, true)?;
+    let mut engine = rig.run(mode, true)?;
     let _game = rig.game("pulseaudio")?;
     let _firefox = if web { Some(rig.web()?) } else { None };
     let clients = if web { 2 } else { 1 };
@@ -386,6 +386,7 @@ fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
         })?;
         println!("PASS  live adaptive route, stream-count and 22.05 kHz source updates");
     }
+    engine.stop()?;
     Ok(())
 }
 
