@@ -199,6 +199,8 @@ In a [separate study with 16 fits](../training/studies/fullband.md#external-resu
 
 A [broader check](../training/studies/fullband.md#rechecking-the-earlier-panels) found eight losses of at least one percentage point and a change to an unencoded control above the study limit. This checkpoint remains offline.
 
+A [separate damage detector](../training/studies/detector.md#outcome) still made mistakes on isolated percussion. Another [36 smaller shapers](../training/studies/compact.md#decision) fell short of the development goal for Opus. These alternatives remain offline.
+
 ### A check against listening data
 
 The [ODAQ analysis](../training/studies/odaq.md) compares the metrics with existing human scores for 17 groups of audio samples. On five processing conditions per group the mean within-group rank correlation was 0.377 for negative 12–20 kHz error, 0.482 for 8–20 kHz and 0.641 for a broader log-band measure. The relative order changes on the music subset. Neither Air 2 nor Film was in the original listening test. On the same inputs the renderers both reduced average error for the deliberately low-pass anchors. On the other 85 conditions both increased mean error in the high bands, especially on a jazz track cut at 12 kHz. Prefer a level-matched listening comparison for deciding whether to keep either effect.
