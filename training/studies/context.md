@@ -37,6 +37,21 @@ Test only that candidate against the unmodified live Air 2 on [40 new recordings
 
 Require both paired 95% recording-bootstrap lower bounds to exceed zero, no extra losses of at least 1 pp in either band, no additional sample overs and no extra unencoded edits above −60 dB. Reject any increase above 1 pp in either worst loss, above 1 dB in the largest clean edit or above 2 dB in the largest weak-treble edit. A pass would justify a listening trial. It cannot establish human preference. Never use this panel for additional candidate selection.
 
+## Outcome on the 40 new recordings
+
+The [decision and candidate](https://github.com/rexllz/hifi-curve/tree/04d147d) were fixed before scoring. Of 40 references, 37 passed the −55 dB energy threshold. Each contributed 15 degraded cases, giving 555 comparisons. [Live](../../docs/results/adaptive/live-context.csv) and [centered](../../docs/results/adaptive/centered-context.csv) files both keep 640 rows including the original controls and three weak-treble recordings.
+
+| Band | Mean reduction vs input, live → centered | Paired difference with 95% recording interval | Better / small / worse vs input, live → centered | Worst changes vs input |
+| --- | ---: | ---: | --- | ---: |
+| 12–20 kHz | 2.287 → 2.716 pp | +0.429 [+0.132, +0.823] pp | 263 / 271 / 21 → 277 / 263 / 15 | −93.99 → −82.66 pp |
+| 8–20 kHz | 1.933 → 2.081 pp | +0.148 [+0.060, +0.254] pp | 231 / 313 / 11 → 243 / 305 / 7 | −10.73 → −9.44 pp |
+
+**Proceed to a listening trial.** Both bands improved on 26 of the 37 recording averages. The paired gain stayed positive when leaving out any single recording, ranging from +0.290 to +0.456 pp at 12–20 kHz and +0.111 to +0.158 pp at 8–20 kHz. Restricting the comparison to 444 encoded and transcoded examples gave +0.372 and +0.116 pp. Neither stage introduced sample overs. Both left 36/40 unencoded recordings at the numerical floor and changed one above −60 dB. The largest clean edit fell from −36.86 to −37.70 dB. The largest weak-treble edit fell from −86.25 to −86.72 dB.
+
+The middle paired change between models was **0.00 pp** in both bands. Comparing centered directly with live at 12–20 kHz, 47 cases improved by at least 1 pp and 13 worsened by at least 1 pp. The largest additional loss was 3.39 pp on 579079 at MP3 48 kb/s. On 263774, even clean playback triggered a large edit. Its artificial 16 kHz low-pass case caused the worst loss against the input for both versions. These limitations matter to anyone choosing between the two models. An improvement in the mean does not guarantee an audible benefit or justify adding delay to every application.
+
+A separate build regenerated the PCM, all 231 training and development feature files, the selected weights and the development results. The features, checkpoint and full development CSV matched byte for byte on the same host. This confirmation repeats a fit, so the eight-run search count excludes it.
+
 ## Reproduce
 
 Use a full Git checkout with commit `4818346`, the [training prerequisites](../README.md) and a private scratch directory on disk. The commands below reproduce the short weighted model. Use separate directories for different recipes. Allow at least 75 GiB for the short recipe, more than 200 GiB for the long recipe. Omit the GPU feature to use CPU training. Different toolchains, codec versions and numerical backends can change results.
