@@ -187,6 +187,7 @@ struct Endpoint {
     meter: Option<String>,
     auto: Option<crate::autoeq::Match>,
     call: bool,
+    game: bool,
     kind: Kind,
     running: bool,
     formats: Vec<Format>,
@@ -611,6 +612,11 @@ impl Graph {
             let route = self.route(*id, &path, wireless);
             let linked = eligible && output.running && path.linked();
             let fault = path.fault();
+            let filtered_game = linked
+                && path
+                    .feeding
+                    .iter()
+                    .any(|n| self.nodes.get(n).is_some_and(|p| p.game && p.running));
             let Path {
                 input,
                 send,
@@ -705,6 +711,7 @@ impl Graph {
                 "air_model_rate_hz":plan.filter(|(p, _)| p.uses_air() && p.available()).map(|_| 48000),
                 "stream_rates_hz":stream_rates,
                 "stream_pcm":stream_pcm,
+                "filtered_game":filtered_game,
                 "sample_format":output.pcm.sample,
                 "channels":output.pcm.channels,
                 "streams_into_filter": feeding.len(),
@@ -918,6 +925,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                             meter: None,
                             auto: None,
                             call: false,
+                            game: false,
                             kind: Kind::Ignore,
                             running: false,
                             formats: Vec::new(),
@@ -949,6 +957,12 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                                 None
                             };
                             entry.call = call_route(p);
+                            // A hint for the controls only. Do not infer app identity
+                            // or change a live clock when a game starts.
+                            entry.game = inspect
+                                && p.get("media.class") == Some("Stream/Output/Audio")
+                                && p.get("media.role")
+                                    .is_some_and(|s| s.eq_ignore_ascii_case("Game"));
                             let auto = match kind {
                                 Kind::Output { .. } if !inspect => {
                                     p.get("node.description").and_then(crate::autoeq::lookup)
@@ -1209,6 +1223,7 @@ mod tests {
                     meter: None,
                     auto: None,
                     call: false,
+                    game: false,
                     kind,
                     running: true,
                     formats: vec![],
@@ -1449,6 +1464,7 @@ mod tests {
                 meter: None,
                 auto: None,
                 call: false,
+                game: false,
                 kind: Kind::Output {
                     target: 789,
                     layout: Layout::InspectFormat,

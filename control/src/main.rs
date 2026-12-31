@@ -184,6 +184,10 @@ fn other_output(o: &Value) -> Option<Value> {
         Some(info) => format!("{detail} · {info}"),
         None => detail.to_owned(),
     };
+    if let Some(note) = view["latency_note"].as_str() {
+        summary.push_str(" · ");
+        summary.push_str(note);
+    }
     if view["peak_warning"].is_string() {
         summary.insert_str(0, "Peak guard · ");
     }

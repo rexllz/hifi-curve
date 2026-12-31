@@ -34,6 +34,7 @@ The controller recognizes [PipeWire playback roles](https://docs.pipewire.org/gr
 | `adaptive` | The worker selected the Adaptive renderer, including Film. |
 | `film` | The worker selected the optional second network. Check `air_status` for activity. |
 | `classic_meter` | A managed Classic worker reports live activity. Earlier workers without this marker never receive an active Classic badge. |
+| `filtered_game` | A running playback node with the PipeWire Game role feeds this verified filter. Direct players do not set the flag. This is a timing hint for the controls. |
 | `link_fault` | `duplicate` means one source feeds both paths. `feedback` means a loop. `stereo` covers a missing, crossed or conflicting connection. Null means no such fault was observed. |
 | `peak_guard_recent` | A live EQ or Air worker scaled at least one overflowing stereo frame in the current block or the previous four seconds of audio. False means no recent hit. Null means no matching reading. |
 | `air_status` | Recent detector and route snapshot for active Air playback. Null when no report is available. |

@@ -95,6 +95,9 @@ pub fn serve() -> Result<()> {
 }
 
 #[cfg(test)]
+mod browser;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     #[test]

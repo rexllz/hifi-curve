@@ -183,6 +183,16 @@ fn status(json: bool) -> Result<()> {
             node["active_filter_channels"],
             node["direct_streams"]
         );
+        if node["filtered_game"] == true
+            && node["film"] == true
+            && node["algorithmic_delay_frames"]
+                .as_u64()
+                .is_some_and(|n| n > 0)
+        {
+            println!(
+                "  Game audio is using Film buffering. Select regular Air 2 for a shorter delay."
+            );
+        }
         if node["peak_guard_recent"] == true {
             println!(
                 "  Peak guard recently scaled an overflowing frame. Try less EQ boost or a lower player level."

@@ -136,6 +136,7 @@ To remove the [optional controls](docs/controls.md#remove-the-integration), stop
 | Symptom | First check |
 | --- | --- |
 | No effect in a game or browser | Run `hifi-curve status` during playback. Confirm a stereo device, incoming streams and both return links. Check for a direct or exclusive route. |
+| Game audio lags | Select regular **Air 2** or EQ alone. The [Film delay notice](docs/film-game.png) depends on the player supplying a Game role. |
 | The DAC stays at 48 kHz | Check the negotiated sink rate separately from the client format. Stop other playback before trying `eq --high-rate`. A 192 kHz transport cannot recover lost frequencies. |
 | The sound becomes dull during calls | Check the Bluetooth profile and channel count. The filter skips headset call mode. |
 | Air sounds harsh or changes little | Check the effective mode and compare at matched loudness. Air can leave an entire lossy recording unchanged when it does not detect a supported cutoff. |

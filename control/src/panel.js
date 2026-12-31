@@ -3,7 +3,7 @@ const $ = id => document.getElementById(id);
 const key = location.hash.slice(1) || sessionStorage.getItem("session");
 if (key) sessionStorage.setItem("session",key);
 history.replaceState(null,"","/");
-let state, writing = false, dragging = false, sequence = 0;
+let state, writing = false, dragging = false, sequence = 0, muteTarget = null;
 const khz = n => n ? (n/1000)+" kHz" : "—";
 
 let chips=[];
@@ -136,9 +136,10 @@ function draw(s) {
   $("rateHelp").textContent=s.legacy || s.profile==="off" ? "Enable EQ or Air first" :
     out?.wireless ? "Wired devices only" : out?.best_high_rate_hz ? "Wired · up to "+khz(out.best_high_rate_hz) : "No higher rate advertised";
   $("hint").textContent=[s.codec,p.reason].filter(Boolean).join(" · ");
-  const guard=p.peak_warning||"";
-  if ($("guard").textContent!==guard) $("guard").textContent=guard;
-  $("guard").hidden=!guard;
+  for (const [id,text] of [["guard",p.peak_warning],["latencyNote",p.latency_note]]) {
+    if ($(id).textContent!==(text||"")) $(id).textContent=text||"";
+    $(id).hidden=!text;
+  }
   const notes=[];
   if (s.foreground) notes.push("Foreground session · Stop it in the terminal to edit effects here.");
   if (p.linked) {
@@ -191,11 +192,16 @@ async function request(action="status") {
   } catch (err) {
     if (seq!==sequence) return;
     if (!writing || err instanceof TypeError || err.name==="TimeoutError") {
-      state = null; draft=null; dragging=false;
+      state = null; draft=null; dragging=false; muteTarget=null;
       $("retry").hidden=true;
       $("eqStatus").textContent="No current settings";
       $("eqNote").textContent="";
       $("level").textContent="—";
+      $("volume").value=0;
+      $("high").title="";
+      $("pcm").hidden=true;
+      $("pcm").open=false;
+      $("pcmText").textContent="";
       $("listening").textContent="Demo state unknown";
       $("notice").dataset.network = "true";
       for (const id of ["input","output","effective","delay"]) $(id).textContent="—";
@@ -208,9 +214,10 @@ async function request(action="status") {
       $("mute").textContent="Mute";
       $("legacy").hidden=true;
       $("delay").title="";
-      $("others").hidden=true;
-      $("guard").textContent="";
-      $("guard").hidden=true;
+      for (const id of ["others","guard","latencyNote"]) {
+        $(id).textContent="";
+        $(id).hidden=true;
+      }
       $("name").textContent="No current reading";
       $("caption").textContent="Last EQ preview";
       for(const id of ["eq","air","high"]) $(id).checked=false;
@@ -236,7 +243,18 @@ $("film").onclick=()=>request("film-on");
 $("classic").onclick=()=>request("adaptive-off");
 $("legacy").onclick=$("off").onclick=()=>request("off");
 $("retry").onclick=()=>request("retry");
-$("mute").onclick=()=>request("mute/"+state.output_ref);
+// A device can change between press and release. Use the reference from
+// the start of a gesture and ask Rust to check it against the live sink.
+$("mute").onpointerdown=()=>{muteTarget=state?.output_ref};
+$("mute").onpointercancel=()=>{muteTarget=null};
+$("mute").onkeydown=e=>{
+  if (!e.repeat && (e.key===" " || e.key==="Enter")) muteTarget=state?.output_ref;
+};
+$("mute").onclick=()=>{
+  const seen=muteTarget||state?.output_ref;
+  muteTarget=null;
+  if (seen) request("mute/"+seen);
+};
 $("volume").onpointerdown=()=>{dragging=state?.output_ref||false};
 $("volume").oninput=e=>{dragging ||= state?.output_ref; $("level").textContent=e.target.value+"%";};
 $("volume").onchange=e=>{

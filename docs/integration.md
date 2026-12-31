@@ -137,6 +137,16 @@ Removing a stream and changing a smart-filter override together could trigger a 
 
 In the media probe, ordinary filter removal kept Firefox playing. Completely removing the selected virtual device paused Firefox both directly and with Hi-Fi Curve. Press Play again after checking the new destination. A later playback stream must work without restarting WirePlumber.
 
+## Dashboard recovery
+
+```sh
+cargo test --locked -p hifi-control dashboard_recovers_and_rejects_stale_gestures -- --ignored
+```
+
+This optional check opens a temporary headless Firefox profile against a loopback server. It serves the actual panel with a test script that substitutes synthetic replies for all control requests. No playback server or desktop login is needed. The test covers clearing PCM, volume, warnings and pending EQ edits on disconnect, restoring them from a fresh reading, preserving the original device reference during mute and volume gestures, and ignoring a delayed poll after a newer action. The separate `--controls` probes verify the backend's response to stale references on real PipeWire graphs.
+
+For a manual check, turn on Film, play a stereo stream tagged with the Game role and watch the [latency notice](film-game.png). The panel, dashboard and bar tooltip should show the same advice even during silence. Select regular Air 2. At 48 kHz the buffering should return from 90.33 to 5 ms and the notice should disappear. Direct and untagged players must not trigger it.
+
 ## Session upgrade and outage checks
 
 Use an isolated user session with the dashboard and a disposable audio server. Start from off. A reload must fail without starting anything. Select Auto setup and Warm. Run `hifi-control reload` and check that the process changes but the two switches, Air 2, Warm and the wired preference survive. Inject one failed preview launch in a test manager and verify that the retry restores the prior choices. A repeated failure needs manual recovery with working binaries.

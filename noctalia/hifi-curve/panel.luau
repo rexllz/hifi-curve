@@ -70,6 +70,9 @@ render = function()
       table.insert(path, ui.label({ text = route.pcm, fontSize = 12, color = "on_surface_variant", maxLines = 3 }))
     end
     table.insert(path, ui.label({ text = route.reason, fontSize = 12, color = "on_surface_variant", maxLines = 2 }))
+    if route.latency_note then
+      table.insert(path, ui.label({ text = route.latency_note, fontSize = 12, color = "primary", maxLines = 3 }))
+    end
     if route.peak_warning then
       table.insert(path, ui.label({ text = route.peak_warning, fontSize = 12, color = "error", maxLines = 3 }))
     end

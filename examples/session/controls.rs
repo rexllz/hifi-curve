@@ -204,6 +204,40 @@ pub fn run(rig: &Rig) -> Result<()> {
         read("status")?["playback"]["pcm"].is_null(),
         "PCM outlived the last player",
     )?;
+    // Only a tagged game that enters this filter pays the Film delay.
+    // Use a stereo client with no name known to the controller.
+    let game = Task(
+        rig.cmd("pw-play")
+            .args([
+                "--raw",
+                "--rate=48000",
+                "--channels=2",
+                "--format=s16",
+                "--media-role=gAmE",
+                "-",
+            ])
+            .stdin(File::open("/dev/zero")?)
+            .spawn()?,
+    );
+    wait_for("filtered game and actual buffering", || {
+        let view = read("status")?;
+        let note = view["playback"]["latency_note"].is_string();
+        let tip = read("bar")?["tooltip"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("Game audio");
+        Ok(view["sink"]["filtered_game"] == true
+            && view["playback"]["linked"] == true
+            && view["playback"]["delay_confirmed"] == true
+            && note == rig.film
+            && tip == rig.film)
+    })?;
+    drop(game);
+    expect("idle", "Idle")?;
+    ensure(
+        read("status")?["playback"]["latency_note"].is_null(),
+        "a closed game left a latency warning",
+    )?;
     if !rig.adaptive {
         // The independent Classic switch without a rate bridge deliberately
         // falls back to EQ at 44.1 kHz. Verify this separately from a hold.

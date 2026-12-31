@@ -360,6 +360,11 @@ pub fn describe(node: &Value) -> Value {
         ("Direct", _) => "Direct",
         (s, _) => s,
     };
+    // A game shares the Film buffer even while a mixed route holds
+    // synthesis. A direct player on the same device does not.
+    let latency_note =
+        (air && film && node["filtered_game"] == true && delay_ms.is_some_and(|d| d > 0.))
+            .then_some("Game audio is using Film buffering. Select Air 2 for a shorter delay.");
     let warning = (known
         && node["peak_guard_recent"] == true
         && matches!(effective, Some("eq" | "eq-air" | "air-only")))
@@ -369,7 +374,7 @@ pub fn describe(node: &Value) -> Value {
     let eq_detail = eq_setting.as_ref().filter(|_| eq);
     let analysis = verified.then(|| analysis(report)).flatten();
     json!({"state":state,"film":film,"classic_meter":classic_meter,"live":live,"linked":linked,"eq":eq,"eq_detail":eq_detail,"adding":adding,"verified":verified,
-      "peak_warning":warning,"selection":selection(node),"eq_setting":eq_setting,"analysis":analysis,
+      "peak_warning":warning,"latency_note":latency_note,"selection":selection(node),"eq_setting":eq_setting,"analysis":analysis,
       "pcm":live.then(||pcm_line(node,false)).flatten(),
       "chain":chain,"label":label,"detail":detail,"reason":explanation,"badge":badge,
       "source_rates":sources,"delay_ms":delay_ms,"delay_confirmed":delay_confirmed,"input_streams":incoming,
@@ -383,6 +388,9 @@ pub fn bar(play: &Value, others: &[Value]) -> Value {
     ];
     if play["live"] == true && play["source_rates"].as_str().is_some_and(|s| !s.is_empty()) {
         tips.push(json!(["Input PCM", play["source_rates"]]));
+    }
+    if let Some(note) = play["latency_note"].as_str() {
+        tips.push(json!(["Delay", note]));
     }
     if let Some(warning) = play["peak_warning"].as_str() {
         tips.push(json!(["Level", warning]));
@@ -447,6 +455,28 @@ mod tests {
         "adaptive":true,"filter_linked":true,"stream_rates_hz":[44100],
         "air_status":{"tracked_streams":1,"mixed":false,"state":"extending","device_hz":192000,"source_hz":44100}})
     }
+    #[test]
+    fn game_advice_follows_the_film_buffer_even_while_air_is_held() {
+        let mut n = fixture();
+        n["filtered_game"] = json!(true);
+        assert!(describe(&n)["latency_note"].is_null());
+        n["film"] = json!(true);
+        n["reported_delay_frames"] = json!(4336);
+        n["algorithmic_delay_frames"] = json!(4336);
+        let p = describe(&n);
+        let note = p["latency_note"].as_str().unwrap();
+        assert!(bar(&p, &[])["tooltip"].as_str().unwrap().contains(note));
+        n["streams_into_filter"] = json!(2);
+        let held = describe(&n);
+        assert_eq!(held["badge"], "EQ");
+        assert_eq!(held["latency_note"], note);
+        n["filter_linked"] = json!(false);
+        assert!(describe(&n)["latency_note"].is_null());
+        n["filter_linked"] = json!(true);
+        n["filtered_game"] = json!(false);
+        assert!(describe(&n)["latency_note"].is_null());
+    }
+
     #[test]
     fn live_formats_keep_rates_paired_and_disappear_at_idle() {
         let mut n = fixture();

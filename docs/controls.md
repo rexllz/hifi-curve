@@ -153,13 +153,15 @@ If more than one player is active, the controls pair the observed rates and form
 
 The Web UI and panel refresh independently. A brief difference is possible between snapshots, especially during a transient or a device change. A disconnected control clears its live reading. A badge alone cannot measure fidelity.
 
+If a player marks itself as a game and its audio crosses the Film buffer, the bar tooltip, panel and dashboard [suggest regular Air 2](film-game.png). Select **Air 2** to reduce the delay. This applies even when synthesis is waiting and the badge says **EQ** or **Dry**. Some games omit this tag. The controls leave the choice to you because changing the filter during a game can briefly interrupt other players too.
+
 ### When the output changes
 
 The device name, main path and volume follow the default output. Other active outputs appear separately in the dashboard, panel and bar tooltip. For example, a browser on the default headphones can be using Film while a player pinned to another output gets EQ alone. When the browser pauses, the default shows idle and the other output remains visible until playback there ends.
 
 ![Film on the selected headphones and a separate EQ stream on a second virtual output](other-output.png)
 
-The desktop controls compare both the PipeWire node number and its per-session object serial. A stale volume or mute command is rejected if the default changed. Wait for the current device and try again. The dashboard clears an unfinished EQ draft when the output changes.
+The Web UI remembers which output you pressed Mute on or started dragging the volume slider on. The desktop controls compare both the PipeWire node number and its per-session object serial. A stale volume or mute command is rejected if the default changed. Wait for the current device and try again. The dashboard clears an unfinished EQ draft when the output changes.
 
 When a playback stream identifies itself as a virtual mixer or part of a linked processing chain, Air waits. The original signal continues through the selected EQ or the dry path. You can leave Air on for the next ordinary player. This applies to Classic, Air 2 and Film.
 

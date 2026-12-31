@@ -1,0 +1,76 @@
+"use strict";
+// Loaded only by the optional Rust test. Synthetic status replies replace
+// all network actions. The panel script, markup and styles are unmodified.
+(() => {
+  const get = id => document.getElementById(id);
+  const expected = (condition, message) => { if (!condition) throw Error(message); };
+  let reply = mockSample, offline = false;
+  const changes = [];
+  window.fetch = async path => {
+    if (offline) throw new TypeError("test outage");
+    if (path !== "/api/status") changes.push(path);
+    return new Response(JSON.stringify(reply));
+  };
+  async function applied() {
+    for (let i=0;i<100 && get("volume").disabled;i++) {
+      await new Promise(resolve=>setTimeout(resolve,10));
+    }
+    expected(!get("volume").disabled,"request did not finish");
+  }
+
+  async function check() {
+    await request();
+    expected(!get("guard").hidden && !get("latencyNote").hidden, "live warnings missing");
+    expected(get("delay").textContent === "90.33 ms", "incorrect Film latency");
+    expected(!get("pcm").hidden && get("pcmText").textContent.includes("S16LE"), "missing PCM");
+    get("pcm").open=true;
+    get("presets").firstChild.click();
+    expected(get("eqStatus").textContent.includes("Draft"), "EQ draft missing");
+
+    offline = true;
+    await request();
+    for (const id of ["guard", "latencyNote", "pcm", "activity", "others"]) {
+      expected(get(id).hidden, "stale reading in "+id);
+    }
+    expected(!get("pcmText").textContent && !get("pcm").open, "stale format");
+    expected(get("volume").value === "0" && get("level").textContent === "—", "stale volume");
+    expected(!document.querySelector("button:enabled, input:enabled"), "enabled while offline");
+
+    offline = false;
+    await request();
+    expected(!get("guard").hidden && get("notice").hidden, "failed reconnect");
+    expected(get("volume").value === "68" && !get("volume").disabled, "volume not restored");
+    expected(!get("eqStatus").textContent.includes("Draft"), "old EQ draft returned");
+
+    // Reuse the same small node ID with a new serial mid-gesture.
+    get("mute").dispatchEvent(new PointerEvent("pointerdown"));
+    reply={...mockSample,output_ref:"42.851"};
+    await request();
+    get("mute").click();
+    await applied();
+    expected(changes.pop() === "/api/mute/42.107", "mute followed the new device");
+    get("volume").dispatchEvent(new PointerEvent("pointerdown"));
+    reply=mockSample;
+    await request();
+    get("volume").value = 22;
+    get("volume").dispatchEvent(new Event("change"));
+    await applied();
+    const slider=changes.pop();
+    expected(slider === "/api/volume/22/42.851", "slider gesture sent "+slider);
+
+    // A slow poll must not supersede a newer control response.
+    const normal = window.fetch;
+    let deliver;
+    window.fetch = () => new Promise(resolve => { deliver=resolve; });
+    const late = request();
+    window.fetch = normal;
+    reply = {...mockSample,name:"Changed test output"};
+    await request("eq-on");
+    deliver(new Response(JSON.stringify(mockSample)));
+    await late;
+    expected(get("name").textContent === reply.name, "a late response won");
+  }
+  window.addEventListener("load", () => {
+    check().then(() => window.dump("DASHBOARD pass\n"), e => window.dump("DASHBOARD "+e.message+"\n"));
+  });
+})();
