@@ -144,6 +144,10 @@ The Web UI and panel refresh independently. A brief difference is possible betwe
 
 ### When the output changes
 
+The device name, main path and volume follow the default output. Other active outputs appear separately in the dashboard, panel and bar tooltip. For example, a browser on the default headphones can be using Film while a player pinned to another output gets EQ alone. When the browser pauses, the default shows idle and the other output remains visible until playback there ends.
+
+![Film on the selected headphones and a separate EQ stream on a second virtual output](other-output.png)
+
 The desktop controls compare both the PipeWire node number and its per-session object serial. A stale volume or mute command is rejected if the default changed. Wait for the current device and try again. The dashboard clears an unfinished EQ draft when the output changes.
 
 If either stereo pair is missing or has the left and right channels crossed, the controls show a link problem. A persistent fault withdraws the filter on that output. Unknown channel positions alone hold Air 2 and still allow EQ. If a service is running and an eligible default output has no filter, **Retry session** starts a new preview with the same effects, curve and rate preference. When the default is an eligible output, the controller checks its node, serial, profile and selected Air renderer. A second device attaching first cannot confirm a successful retry. This manual restart can briefly interrupt other outputs. It leaves login settings untouched. A call, an unknown source format or an unsupported layout does not require a retry.
