@@ -1,4 +1,8 @@
+<img src="docs/logo.svg" width="72" height="72" align="right" alt="">
+
 # Hi-Fi Curve
+
+[Interactive preview ↗](https://rexllz.github.io/hifi-curve/)
 
 A small Rust playback processor for Linux. Games, browsers and music players that use normal WirePlumber routing share the filter for their selected stereo device. Existing streams can move into the filter while playing. The physical sink remains the desktop default.
 

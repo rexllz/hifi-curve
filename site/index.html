@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; form-action 'none'">
+<meta name="referrer" content="no-referrer">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Tune stereo playback for a selected output with a five-band EQ. Games, browsers and music players can share the same settings.">
+<title>Hi-Fi Curve · Linux · PipeWire + WirePlumber</title>
+<link rel="icon" href="logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav><header><img src="logo.svg" alt="" width="44" height="44">Hi-Fi Curve</header><a href="https://github.com/rexllz/hifi-curve">GitHub ↗</a></nav>
+<div class="hero">
+  <section>
+    <small>Linux · PipeWire + WirePlumber</small>
+    <h1>Shape the sound of your desktop.</h1>
+    <p>Tune stereo playback for a selected output with a five-band EQ. Games, browsers and music players can share the same settings.</p>
+    <div class="links"><a href="https://github.com/rexllz/hifi-curve#try-it-without-installing">Get started ↗</a><a href="https://github.com/rexllz/hifi-curve#rates-routing-and-limits">Routing limits</a></div>
+  </section>
+  <fieldset>
+    <legend>Explore EQ · illustrative curves</legend>
+    <div class="switch">
+      <input type="radio" name="scene" id="s0" checked><label for="s0">Flat</label>
+      <input type="radio" name="scene" id="s1"><label for="s1">Bass lift</label>
+      <input type="radio" name="scene" id="s2"><label for="s2">Presence</label>
+    </div>
+    <figure class="v0">
+      <svg viewBox="0 0 480 270" aria-hidden="true"><path stroke="#354147" d="M22 45H458M22 130H458M22 215H458M80 20V223M186 20V223M292 20V223M398 20V223"/>
+<path d="M22 130H458V215H22Z" fill="currentColor" opacity=".08"/>
+<path d="M22 130H458" fill="none" stroke="currentColor" stroke-width="5"/>
+<text x="22" y="249">Bass</text><text x="206" y="249">Mids</text><text x="390" y="249">Treble</text></svg>
+      <figcaption>All bands at zero. The horizontal line represents unchanged gain across the spectrum.</figcaption>
+    </figure>
+    <figure class="v1">
+      <svg viewBox="0 0 480 270" aria-hidden="true"><path stroke="#354147" d="M22 45H458M22 130H458M22 215H458M80 20V223M186 20V223M292 20V223M398 20V223"/>
+<path d="M22 62C174 62 100 130 272 130H458V215H22Z" fill="currentColor" opacity=".08"/>
+<path d="M22 62C174 62 100 130 272 130H458" fill="none" stroke="currentColor" stroke-width="5"/>
+<text x="22" y="249">Bass</text><text x="206" y="249">Mids</text><text x="390" y="249">Treble</text></svg>
+      <figcaption>The left side rises. Low notes get more gain while the upper bands stay flat.</figcaption>
+    </figure>
+    <figure class="v2">
+      <svg viewBox="0 0 480 270" aria-hidden="true"><path stroke="#354147" d="M22 45H458M22 130H458M22 215H458M80 20V223M186 20V223M292 20V223M398 20V223"/>
+<path d="M22 130H180C270 130 270 55 327 55S380 130 458 130V215H22Z" fill="currentColor" opacity=".08"/>
+<path d="M22 130H180C270 130 270 55 327 55S380 130 458 130" fill="none" stroke="currentColor" stroke-width="5"/>
+<text x="22" y="249">Bass</text><text x="206" y="249">Mids</text><text x="390" y="249">Treble</text></svg>
+      <figcaption>A broad lift in the upper mids brings that part of the spectrum forward.</figcaption>
+    </figure>
+  </fieldset>
+</div>
+<section class="notes" aria-label="How it works">
+  <article><strong>01</strong><h2>Follow the output</h2><p>WirePlumber routes eligible stereo streams through the filter. Apps that bypass normal routing may skip it.</p></article>
+  <article><strong>02</strong><h2>Set the curve</h2><p>Choose a local device match or tune the bands yourself. These sketches are illustrative and play no audio.</p></article>
+  <article><strong>03</strong><h2>Try Air separately</h2><p>Optional high-band synthesis runs at 48 kHz. It estimates missing detail and adds buffering. Check the guide for development features.</p></article>
+</section>
+<footer><span>Hi-Fi Curve · <a href="LICENSE.txt">MIT</a></span><a href="https://github.com/rexllz/hifi-curve/tree/main/site">Page source ↗</a></footer>
+</main>
+</body>
+</html>
