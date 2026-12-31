@@ -155,12 +155,31 @@ pub fn run(rig: &Rig) -> Result<()> {
         ensure(switches.join().unwrap_or(false), "output switching failed")
     })?;
     expect("eq", "EQ")?;
+    let selected = read("status")?;
+    let seen = selected["output_ref"]
+        .as_str()
+        .ok_or("no output reference")?;
+    let same = read(&format!("volume/39/{seen}"))?;
+    ensure(same["volume"] == 39, "volume change missed current output")?;
     rig.output("wpctl", &["set-default", &id])?;
     expect("call", "Direct")?;
+    let voice = read("status")?;
+    for action in [format!("volume/43/{seen}"), format!("mute/{seen}")] {
+        let stale = rig.cmd(&control).arg(action).output()?;
+        ensure(
+            !stale.status.success()
+                && String::from_utf8_lossy(&stale.stderr).contains("Output changed"),
+            "accepted stale output",
+        )?;
+    }
     let view = read("status")?;
     ensure(
         view["playback"]["eq"] == false && view["playback"]["adding"] == false,
         "another output supplied a stale effect",
+    )?;
+    ensure(
+        view["volume"] == voice["volume"] && view["muted"] == voice["muted"],
+        "stale change reached different output",
     )?;
     eq.stop()?;
     println!(

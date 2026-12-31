@@ -54,7 +54,9 @@ pub fn describe(node: &Value) -> Value {
     let air = known && super::effects(effective.unwrap()).1;
     let model = node["air_model_rate_hz"] == 48000;
     let mixed = incoming > 1 || (incoming != 0 && direct != 0);
-    let verified = air
+    let hold = node["air_hold"].as_str();
+    let verified = hold.is_none()
+        && air
         && model
         && adaptive
         && !mixed
@@ -63,8 +65,12 @@ pub fn describe(node: &Value) -> Value {
         && report["device_hz"]
             .as_u64()
             .is_some_and(|hz| hz > 0 && node["rate_hz"] == hz)
-        && report["source_hz"].as_u64().is_some_and(|hz| hz > 0);
-    let hold = node["air_hold"].as_str();
+        && report["source_hz"].as_u64().is_some_and(|hz| {
+            hz > 0
+                && node["stream_rates_hz"]
+                    .as_array()
+                    .is_some_and(|rates| rates.len() == 1 && rates[0] == hz)
+        });
     let state = if node.is_null() {
         "unavailable"
     } else if node["call"] == true {
@@ -156,9 +162,16 @@ pub fn describe(node: &Value) -> Value {
     } else {
         "Playing"
     };
+    let sources = node["stream_rates_hz"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(rate)
+        .collect::<Vec<_>>()
+        .join(" / ");
     let mut detail = chain.to_string();
     if linked && let Some(rate) = &hz {
-        detail.push_str(&format!(" · {rate}"));
+        detail.push_str(&format!(" · DSP {rate}"));
     }
     if let Some(output) = output.as_deref().filter(|_| live) {
         if linked {
@@ -166,6 +179,7 @@ pub fn describe(node: &Value) -> Value {
         } else {
             detail.push_str(" · ");
         }
+        detail.push_str("Out ");
         detail.push_str(output);
     }
     if let Some(delay) = delay_ms.filter(|&d| d > 0.) {
@@ -184,7 +198,7 @@ pub fn describe(node: &Value) -> Value {
     };
     json!({"state":state,"live":live,"linked":linked,"eq":eq,"adding":adding,"verified":verified,
       "chain":chain,"label":label,"detail":detail,"reason":explanation,"badge":badge,
-      "delay_ms":delay_ms,"delay_confirmed":delay_confirmed,"input_streams":incoming,
+      "source_rates":sources,"delay_ms":delay_ms,"delay_confirmed":delay_confirmed,"input_streams":incoming,
       "direct_streams":direct,"output_rate":output,"filter_rate":hz})
 }
 
@@ -193,6 +207,9 @@ pub fn bar(play: &Value, other: usize) -> Value {
         json!(["Hi-Fi Curve", play["detail"]]),
         json!(["Playback", play["reason"]]),
     ];
+    if play["live"] == true && play["source_rates"].as_str().is_some_and(|s| !s.is_empty()) {
+        tips.push(json!(["Input PCM", play["source_rates"]]));
+    }
     if other > 0 {
         tips.push(json!(["Other active outputs", other.to_string()]));
     }
@@ -216,7 +233,7 @@ mod tests {
         json!({"id":29,"eligible":true,"running":true,"profile":"eq-air","effective_profile":"eq-air",
         "rate_hz":192000,"filter_rate_hz":48000,"air_model_rate_hz":48000,"reported_delay_frames":240,
         "algorithmic_delay_frames":240,"streams_into_filter":1,"direct_streams":0,"active_filter_channels":2,
-        "adaptive":true,"filter_linked":true,
+        "adaptive":true,"filter_linked":true,"stream_rates_hz":[44100],
         "air_status":{"tracked_streams":1,"mixed":false,"state":"extending","device_hz":192000,"source_hz":44100}})
     }
     #[test]
@@ -234,6 +251,10 @@ mod tests {
         let mut node = fixture();
         assert_eq!(bar(&describe(&node), 0)["text"], "EQ+A2");
         assert_eq!(describe(&node)["delay_ms"], 5.);
+        assert_eq!(bar(&describe(&node), 0)["tips"][2][1], "44.1 kHz");
+        node["stream_rates_hz"] = json!([48000]);
+        assert_eq!(describe(&node)["verified"], false);
+        node["stream_rates_hz"] = json!([44100]);
         node["rate_hz"] = json!(44100);
         assert_eq!(describe(&node)["adding"], false);
         assert_eq!(describe(&node)["chain"], "EQ");

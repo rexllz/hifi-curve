@@ -24,6 +24,7 @@ Air 2 recognizes [PipeWire playback roles](https://docs.pipewire.org/group__pw__
 
 | Status field | Meaning |
 | --- | --- |
+| `object_serial` | Ephemeral PipeWire object number used with `id` to detect a reused node. Unrelated to hardware serial numbers. |
 | `stream_rates_hz` | Distinct active input formats, including any direct streams |
 | `rate_hz` | Device node's negotiated PCM format |
 | `filter_rate_hz`, `filter_rate_source` | Return or input format where specified. A rate-less adapter uses the scheduling driver's format, marked `driver`. Unknown values stay null. |

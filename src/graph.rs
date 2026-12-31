@@ -557,6 +557,7 @@ impl Graph {
                 "autoeq":applied.map(|m|m.name),
                 "autoeq_weights":applied.map(|m|m.weights),
                 "id": id,
+                "object_serial": target,
                 "eligible": eligible,
                 "wireless": wireless,
                 "call":output.call,

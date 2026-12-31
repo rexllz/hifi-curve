@@ -100,6 +100,42 @@ fn route() -> Result<Value> {
     )?)?)
 }
 
+// PipeWire reuses small node IDs. Pair the ID with the per-session
+// object.serial so a stale slider cannot follow a changed default device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Output {
+    id: u32,
+    serial: u64,
+}
+impl Output {
+    fn parse(text: &str) -> Option<Self> {
+        let id = text.strip_prefix("id ")?.split(',').next()?.parse().ok()?;
+        let serial = text.lines().find_map(|s| {
+            let (key, value) = s.split_once(" = ")?;
+            (key.trim().trim_start_matches('*').trim() == "object.serial")
+                .then(|| value.trim().trim_matches('"').parse().ok())
+                .flatten()
+        })?;
+        Some(Self { id, serial })
+    }
+    fn reference(&self) -> String {
+        format!("{}.{}", self.id, self.serial)
+    }
+    fn matches(self, node: &Value) -> bool {
+        node["id"] == self.id && node["object_serial"] == self.serial
+    }
+}
+fn volume_target(seen: Option<&str>) -> Result<String> {
+    let Some(seen) = seen else {
+        return Ok(SINK.to_owned());
+    };
+    let now = run("wpctl", &["inspect", SINK])?;
+    let output = Output::parse(&now)
+        .filter(|current| current.reference() == seen)
+        .ok_or("Output changed. Check the device before adjusting volume.")?;
+    Ok(output.id.to_string())
+}
+
 fn status() -> Result<Value> {
     snapshot(false)
 }
@@ -108,9 +144,10 @@ fn snapshot(bar: bool) -> Result<Value> {
     let graph = route()?;
     let outputs = graph["outputs"].as_array().ok_or("Missing outputs")?;
     let inspect = run("wpctl", &["inspect", SINK]).unwrap_or_default();
-    let id = inspect
-        .strip_prefix("id ")
-        .and_then(|s| s.split(',').next()?.parse::<u64>().ok());
+    let output = Output::parse(&inspect);
+    let id = output
+        .filter(|current| outputs.iter().any(|o| current.matches(o)))
+        .map(|current| u64::from(current.id));
     let name = inspect
         .lines()
         .find_map(|s| s.split_once("node.description = "))
@@ -139,8 +176,8 @@ fn snapshot(bar: bool) -> Result<Value> {
     if bar {
         return Ok(playback::bar(&current, others.len()));
     }
-    let volume = id
-        .and_then(|n| run("wpctl", &["get-volume", &n.to_string()]).ok())
+    let volume = output
+        .and_then(|n| run("wpctl", &["get-volume", &n.id.to_string()]).ok())
         .unwrap_or_default();
     let level = volume
         .split_whitespace()
@@ -156,7 +193,9 @@ fn snapshot(bar: bool) -> Result<Value> {
         presets::index(saved.as_deref()).map_or("Custom", |i| presets::PRESETS[i].0)
     };
     Ok(
-        json!({"codec":codec,"demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
+        json!({"codec":codec,"output_ref":output.map(|n|n.reference()),
+        "can_retry":configured.is_some() && sink["eligible"]==true && sink["profile"].is_null(),
+        "demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
         "sink":sink,"profile":profile,"high":high,"adaptive":adaptive,"eq":curve,
         "preferred_adaptive": if air_on {adaptive} else {prefer_adaptive()},
         "playback":current,"other_outputs":others,"attached":outputs.iter().any(|o| o["profile"].is_string())}),
@@ -347,6 +386,10 @@ fn switch(command: &str) -> Result<()> {
         .map_err(|_| "Another change is in progress")?;
     let before = status()?;
     let prior = before["profile"].as_str().unwrap_or("off");
+    let retry = mode == "retry" && requested.is_none();
+    if retry && before["can_retry"] != true {
+        return Err("No missing session filter to restart.".into());
+    }
     let old_high = before["high"] == true;
     let old_adaptive = before["adaptive"] == true;
     let previous_eq = before["eq"].as_str();
@@ -357,17 +400,21 @@ fn switch(command: &str) -> Result<()> {
         }
         _ => (mode, requested),
     };
-    let (profile, high, adaptive) = effects_selection(
-        prior,
-        old_high,
-        if mode == "air-on" && !effects(prior).1 {
-            before["preferred_adaptive"] == true
-        } else {
-            old_adaptive
-        },
-        mode,
-        requested.is_some(),
-    )?;
+    let (profile, high, adaptive) = if retry {
+        (prior, old_high, old_adaptive)
+    } else {
+        effects_selection(
+            prior,
+            old_high,
+            if mode == "air-on" && !effects(prior).1 {
+                before["preferred_adaptive"] == true
+            } else {
+                old_adaptive
+            },
+            mode,
+            requested.is_some(),
+        )?
+    };
     if let Some(values) = requested {
         if matches!(profile, "air-only" | "reference" | "off") {
             return Err("This profile has no EQ".into());
@@ -461,9 +508,17 @@ fn action(cmd: &str) -> Result<Value> {
         "mute" => {
             run("wpctl", &["set-mute", SINK, "toggle"])?;
         }
+        s if s.starts_with("mute/") => {
+            let target = volume_target(Some(&s[5..]))?;
+            run("wpctl", &["set-mute", &target, "toggle"])?;
+        }
         s if s.starts_with("volume/") => {
-            let percent = level(&s[7..])?;
-            run("wpctl", &["set-volume", SINK, &format!("{percent}%")])?;
+            let (value, seen) = s[7..]
+                .split_once('/')
+                .map_or((&s[7..], None), |(v, r)| (v, Some(r)));
+            let percent = level(value)?;
+            let target = volume_target(seen)?;
+            run("wpctl", &["set-volume", &target, &format!("{percent}%")])?;
         }
         mode => switch(mode)?,
     }
@@ -498,7 +553,7 @@ fn main() -> Result<()> {
         "demo-worker" => demo::worker(false)?,
         "demo-limited-worker" => demo::worker(true)?,
         "help" | "--help" | "-h" => println!(
-            "hifi-control web | status | bar | auto | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | adaptive-on | adaptive-off | high-on | high-off | off | mute | volume/0..100\nUse auto for EQ, Air 2 and wired high rates. air-on recalls your session choice, initially Air 2. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
+            "hifi-control web | status | bar | auto | retry | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | adaptive-on | adaptive-off | high-on | high-off | off | mute | volume/0..100\nUse auto for EQ, Air 2 and wired high rates. air-on recalls your session choice, initially Air 2. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
         ),
         cmd => println!("{}", action(cmd)?),
     }
@@ -508,6 +563,19 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_follows_a_session_object_instead_of_a_reused_number() {
+        let sample = "id 564, type PipeWire:Interface:Node/3\n  * object.serial = \"95577\"\n";
+        let now = Output::parse(sample).unwrap();
+        assert_eq!(now.reference(), "564.95577");
+        assert!(now.matches(&json!({"id":564,"object_serial":95577})));
+        assert!(!now.matches(&json!({"id":564,"object_serial":95578})));
+        assert!(!now.matches(&json!({"id":8,"object_serial":95577})));
+        assert!(Output::parse("id 564, no current serial").is_none());
+        assert!(Output::parse("id 564,\nother.object.serial = 145").is_none());
+        assert!(Output::parse("id 13,\n  object.serial = 84602").is_some());
+    }
 
     #[test]
     fn adaptive_follows_air_and_survives_eq_and_rate_changes() {

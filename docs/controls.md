@@ -127,7 +127,15 @@ left = "panel-toggle rexllz/hifi-curve:panel"
 right = "exec $HOME/.local/bin/hifi-control web"
 ```
 
+Input PCM describes the rates exposed by the players. DSP and Out refer to the filter clock and the device's negotiated PCM rate. The tooltip includes input rates when available. Activity averages about 200 ms. It may remain above zero just after the current path has switched from synthesis back to EQ or dry.
+
 The Web UI and panel refresh independently. A brief difference is possible between snapshots, especially during a transient or a device change. A disconnected control clears its live reading. A badge alone cannot measure fidelity.
+
+### When the output changes
+
+The desktop controls compare both the PipeWire node number and its per-session object serial. A stale volume or mute command is rejected if the default changed. Wait for the current device and try again. The dashboard clears an unfinished EQ draft when the output changes.
+
+After a persistent link fault, the filter on that output is withdrawn. If a service is running and an eligible default output has no filter, **Retry session** starts a new preview with the same effects, curve and rate preference. This manual restart can briefly interrupt other outputs. It leaves login settings untouched. A call, an unknown source format or an unsupported layout does not require a retry.
 
 ## Command reference
 
@@ -135,6 +143,7 @@ The Web UI and panel refresh independently. A brief difference is possible betwe
 | --- | --- |
 | `status` | JSON with requested settings, volume, mute, current `playback` and `other_outputs` |
 | `bar` | One JSON badge for the active route |
+| `retry` | Reopen the current session if the default eligible output is missing its filter |
 | `web` | Open a local dashboard |
 | `auto` | Select EQ, Adaptive Air and high rates for this session |
 | `adaptive-on`, `adaptive-off` | Choose Air 2 or Classic while Air is on |

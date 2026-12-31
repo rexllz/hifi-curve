@@ -95,7 +95,7 @@ function drawAir(s) {
   $("analysis").textContent = report ?
     [report.edge_hz && "Cutoff ≈ "+khz(report.edge_hz),
      report.ceiling_hz && "Up to "+khz(report.ceiling_hz),
-     report.activity_percent+"% recent activity"].filter(Boolean).join(" · ") :
+     report.activity_percent+"% active over ~200 ms"].filter(Boolean).join(" · ") :
     !choose ? "Auto setup selects EQ, Air 2 and a wired high-rate preference." :
     !s.adaptive ? "Classic uses the original high-band model." :
     p.linked ? "Air 2 is holding the high frequencies unchanged." : "Air 2 is selected. Waiting for stereo playback.";
@@ -105,9 +105,10 @@ function draw(s) {
   if (!chips.length) initPresets(s.presets);
   drawAir(s);
   $("name").textContent=s.name;
+  $("retry").hidden=!s.can_retry;
   $("live").textContent=p.label;
   $("live").classList.toggle("active",p.live);
-  $("input").textContent=p.live && out?.stream_rates_hz?.length ? out.stream_rates_hz.map(khz).join(" · ") : "—";
+  $("input").textContent=p.live && p.source_rates ? p.source_rates : "—";
   $("effective").textContent=p.chain;
   $("output").textContent=p.live ? khz(out?.rate_hz) : "—";
   $("delay").textContent=p.delay_ms==null ? "—" :
@@ -144,8 +145,9 @@ function controls() {
   $("stop").disabled ||= !state.demo;
   $("off").disabled ||= state.profile==="off";
   $("high").title=state.high?"The graph can decline this request.":"Request the highest supported wired rate up to 192 kHz.";
-  $("volume").disabled ||= state.volume==null;
-  $("mute").disabled ||= state.volume==null;
+  $("volume").disabled ||= state.volume==null || !state.output_ref;
+  $("mute").disabled ||= state.volume==null || !state.output_ref;
+  $("retry").disabled ||= !state.can_retry;
 }
 async function request(action="status") {
   if (writing) return;
@@ -158,7 +160,7 @@ async function request(action="status") {
     const s = await res.json();
     if (seq!==sequence) return;
     if (!res.ok) throw Error(s.error);
-    if (state && (state.sink?.id!==s.sink?.id || state.saved_eq!==s.saved_eq || (writing && action.includes("/") && !action.startsWith("volume/")))) {
+    if (state && (state.output_ref!==s.output_ref || state.saved_eq!==s.saved_eq || (writing && action.includes("/") && !action.startsWith("volume/")))) {
       draft=null;
     }
     state = s; draw(s);
@@ -167,7 +169,11 @@ async function request(action="status") {
   } catch (err) {
     if (seq!==sequence) return;
     if (!writing || err instanceof TypeError || err.name==="TimeoutError") {
-      state = null;
+      state = null; draft=null; dragging=false;
+      $("retry").hidden=true;
+      $("eqStatus").textContent="No current settings";
+      $("level").textContent="—";
+      $("listening").textContent="Demo state unknown";
       $("notice").dataset.network = "true";
       for (const id of ["input","output","effective","delay"]) $(id).textContent="—";
       $("hint").textContent="Playback state unavailable.";
@@ -197,9 +203,17 @@ $("auto").onclick=()=>request("auto");
 $("adaptive").onclick=()=>request("adaptive-on");
 $("classic").onclick=()=>request("adaptive-off");
 $("legacy").onclick=$("off").onclick=()=>request("off");
-$("mute").onclick=()=>request("mute");
-$("volume").oninput=e=>{ dragging=true; $("level").textContent=e.target.value+"%"; };
-$("volume").onchange=e=>{ dragging=false; request("volume/"+e.target.value); };
+$("retry").onclick=()=>request("retry");
+$("mute").onclick=()=>request("mute/"+state.output_ref);
+$("volume").onpointerdown=()=>{dragging=state?.output_ref||false};
+$("volume").oninput=e=>{dragging ||= state?.output_ref; $("level").textContent=e.target.value+"%";};
+$("volume").onchange=e=>{
+  const seen=dragging||state?.output_ref;
+  dragging=false;
+  if(seen)request("volume/"+e.target.value+"/"+seen);
+};
+$("volume").onpointercancel=()=>{dragging=false};
+$("volume").onpointerup=()=>{setTimeout(()=>{dragging=false},0)};
 $("volume").onblur=()=>{dragging=false;};
 document.addEventListener("visibilitychange",()=>{if (!document.hidden) request();});
 async function poll() {

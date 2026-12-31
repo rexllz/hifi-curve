@@ -60,6 +60,7 @@ render = function()
   if data then
     local sink, route = data.sink, data.playback
     local detail = route.detail
+    if route.live and route.source_rates and route.source_rates ~= "" then detail ..= " · In " .. route.source_rates end
     if data.codec then detail ..= " · " .. data.codec end
     if #data.other_outputs > 0 then detail ..= " · +" .. tostring(#data.other_outputs) .. " outputs" end
     table.insert(rows, ui.column({ gap = 4, padding = 12, radius = 10, fill = "primary/0.08" }, {
@@ -67,6 +68,10 @@ render = function()
       ui.label({ text = detail, color = route.adding and "primary" or "on_surface_variant", maxLines = 2 }),
       ui.label({ text = route.reason, fontSize = 12, color = "on_surface_variant", maxLines = 2 }),
     }))
+    if data.can_retry then
+      table.insert(rows, ui.button({ text = "Filter unavailable · Retry session", enabled = not busy,
+        onClick = function() request("retry") end }))
+    end
     if data.legacy then
       table.insert(rows, ui.button({ text = noctalia.tr("legacy"), enabled = not busy,
         onClick = function() request("off") end }))
@@ -97,7 +102,7 @@ render = function()
       local summary = data.adaptive and "Air 2 · On hold" or "Classic Air"
       if data.adaptive and report then
         local edge = report.edge_hz and ("≈ " .. rate(report.edge_hz) .. " · ") or ""
-        summary = edge .. tostring(report.activity_percent) .. "% recent · up to " .. rate(report.ceiling_hz)
+        summary = edge .. tostring(report.activity_percent) .. "% in ~200 ms · up to " .. rate(report.ceiling_hz)
       end
       table.insert(rows, ui.row({ align = "center", gap = 6 }, {
         ui.label({ text = summary, fontSize = 12, maxLines = 2, flexGrow = 1 }),
@@ -128,8 +133,8 @@ render = function()
         onClick = function() request("off") end }),
       ui.label({ text = "Session", fontSize = 12, color = "on_surface_variant", flexGrow = 1 }),
       ui.button({ text = (data.muted and noctalia.tr("unmute") or noctalia.tr("mute")) .. " · " .. tostring(data.volume or "—") .. "%",
-        variant = "ghost", controlSize = "sm", enabled = not busy and data.volume ~= nil,
-        onClick = function() request("mute") end }),
+        variant = "ghost", controlSize = "sm", enabled = not busy and data.volume ~= nil and data.output_ref ~= nil,
+        onClick = function() request("mute/" .. data.output_ref) end }),
     }))
   elseif not failure then
     table.insert(rows, ui.label({ text = noctalia.tr("loading") }))
