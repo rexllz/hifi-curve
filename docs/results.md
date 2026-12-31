@@ -22,7 +22,7 @@ Use the same feature set for the application, library and examples. The default 
 
 ### Additional compatibility probes
 
-The ALSA probe requires aplay and the PipeWire ALSA plugin. It supplies a private PCM default. The optional Windows probe needs LLVM's lld-link, the Rust Windows MSVC target and a trusted 64-bit Wine loader with PulseAudio support. Build the Linux release above first. If using a custom Cargo target directory, place the Windows executable beside the release binary.
+For a mixed-rate 32-bit Linux client and Firefox, see the [multilib checks](integration.md#a-32-bit-linux-client). The ALSA probe below requires aplay and the PipeWire ALSA plugin. It supplies a private PCM default. The optional Windows probe needs LLVM's lld-link, the Rust Windows MSVC target and a trusted 64-bit Wine loader with PulseAudio support. Build the Linux release above first. If using a custom Cargo target directory, place the Windows executable beside the release binary.
 
 ```sh
 cargo run --release --locked --features neural --example session -- --browser --alsa

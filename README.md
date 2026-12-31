@@ -34,7 +34,7 @@ Native PipeWire / PulseAudio compatibility / routed ALSA
 | Video, music and general listening | Air 2 with or without EQ | 5 ms |
 | Comparing a familiar film or album | Try Film with the same EQ | 90.33 ms total |
 
-**Film is an optional trial.** The second network uses a little future audio to adjust the treble predicted by Air 2. It affects all the apps on a filtered output, including while synthesis waits. Check voices against the picture. Choose **Air 2** again if you hear a delay or prefer the original result. The [blind comparison](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en&compare=film) aligns the sounds so you can assess tone. It cannot test lip sync.
+**Film is an optional trial.** The second network uses a little future audio to adjust the treble predicted by Air 2. It affects all the apps on a filtered output, including while synthesis waits. Check voices against the picture. Choose **Air 2** again if you hear a delay or prefer the original result. The [blind comparison](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en&compare=film) aligns the sounds so you can assess tone. It cannot test lip sync. In a [separate Firefox test](docs/integration.md#picture-and-sound-in-a-browser), Film shifted the estimated audio–video offset by about 1–4 ms relative to direct playback across four configurations. A virtual output cannot predict the delay on your screen or headphones.
 
 ## Live dashboard and desktop controls
 

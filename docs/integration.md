@@ -78,6 +78,52 @@ The [Film transfer matrix](results/adaptive/film-timing.csv) compares graph taps
 
 For session tests, turn on Air, choose Film and play the cut demo. Check for confirmed delay, the selected renderer and a matching active badge during a suitable passage. Change the curve, cycle the rate preference, break a stereo link, retry and reload. Confirm Film survives. Simulate failure starting the next transient unit and check the previous Film settings are restored. Then turn Air off and back on. Regular Air 2 must return. Test Auto setup from direct playback as well.
 
+## Picture and sound in a browser
+
+**Film still buffers about 90 ms.** That figure describes processing cost in time. A video player can schedule the picture to match the audio clock. Games, live monitoring and other interactive applications cannot rely on that compensation.
+
+We tested the timing difference in headless Firefox with a new private profile, PipeWire's PulseAudio interface and a virtual stereo output. Each 12-second clip pairs 23 flashes with pulses, at half-second intervals, on a quiet bed of [minifunk](../control/assets/README.md). Both clips use 24 fps video and a 48 kHz, 128 kb/s stereo track. The first pairs H.264 with AAC and the second VP9 with Opus. We tried direct playback, Air 2 and Film without EQ. A fourth version deliberately puts the audio 100 ms late and plays directly to check that the method detects an offset.
+
+For every pulse, subtract the browser's [expected display time](https://developer.mozilla.org/en-US/docs/Web/API/HTMLVideoElement/requestVideoFrameCallback) of the matching video frame from the estimated arrival time at the output monitor. Timing includes a blocking reader, the monitor adapter and a 256-frame capture block at 48 kHz. Exclude missing video callbacks. Reject trials with a clock discontinuity, missing pulses or fewer than two-thirds of the pairs. Take the median within each trial. Subtract the direct median for the same repeat, codec and rate. Each table entry is the median of those four paired differences, in ms. Positive means audio moved later relative to video.
+
+| Input | Virtual output | Air 2 | Film | Deliberately late by 100 ms |
+| --- | ---: | ---: | ---: | ---: |
+| AAC | 48 kHz | −0.94 | +1.12 | +101.00 |
+| AAC | 192 kHz | +8.00 | +4.16 | +102.09 |
+| Opus | 48 kHz | −2.60 | +2.34 | +100.61 |
+| Opus | 192 kHz | +4.60 | +1.66 | +98.35 |
+
+[All 1,472 markers](results/adaptive/av-sync.csv) matched over 64 trials. Individual Film trial differences ranged from −1.24 to +5.10 ms. In this setup the extra film buffer did not appear as a comparable offset in the browser. The jitter is large enough to obscure differences of several milliseconds. This probe cannot observe real screen presentation, sound from the headphones, Bluetooth buffering or a person's perception of lip sync. Treat the values as approximate. Check a familiar close-up on the actual output. If speech lags, turn Film off.
+
+To repeat, use the neural session build above, FFmpeg with libx264, libvpx-vp9, AAC and libopus, and a Firefox build that decodes both files. Use `--delayed-pulses` on the direct path only. These commands cover one codec and clock. Substitute `opus` for `aac` and repeat both with `--high-rate` for the 192 kHz graph. The fixture forces a 256-frame graph quantum at 48 kHz and 1,024 at 192 kHz. We rotated the first path once per repeat and tested both rates of AAC then Opus for each path. We ran the fixture on one half of a multicore CPU while separate model experiments ran on the other half.
+
+```sh
+cargo test --release --locked --features neural --example session
+"$probe" --av-sync aac
+"$probe" --av-sync aac --adaptive
+"$probe" --av-sync aac --film
+"$probe" --av-sync aac --delayed-pulses
+```
+
+## A 32-bit Linux client
+
+A separate Rust program uses the [ALSA PCM interface](https://www.alsa-project.org/alsa-doc/alsa-lib/group___p_c_m.html). It drives two tones as **44.1 kHz signed 16-bit stereo** through the 32-bit PipeWire PCM plugin. This requires the Rust i686 target, a working multilib linker, 32-bit libasound, the matching ALSA plugin and PipeWire libraries. The client checks that the private test paths are present. Run only via the session fixture.
+
+```sh
+rustc --edition 2024 --target i686-unknown-linux-gnu -O -D warnings \
+  tests/linux/alsa32.rs -o target/release/alsa32
+"$probe" --alsa32
+"$probe" --alsa32 --adaptive
+"$probe" --alsa32 --film
+"$probe" --alsa32 --adaptive --browser
+"$probe" --alsa32 --film --browser
+"$probe" --alsa32 --adaptive --browser --high-rate
+"$probe" --alsa32 --film --browser --high-rate
+"$probe" --alsa --film --browser
+```
+
+All eight runs passed. The legacy Game route and each Air 2 variant preserved both tones on the correct channels. Adding Firefox kept EQ on and held synthesis. Removing the filter restored direct playback on the same device. The virtual output followed 44.1 kHz for the 32-bit client in the normal-rate tests, even with a second 48 kHz client, and 192 kHz when forced. The high-rate checks measured the first images around both input rates. This covers a real 32-bit audio ABI and a simulated workload. A specific game or compatibility layer still needs a separate check. See the [optional Wine probe](results.md#additional-compatibility-probes).
+
 ## Interpretation
 
 A 48 kHz input or a 192 kHz virtual output describes PCM clocks in the graph. These tests do not identify the original compressed file, verify a DAC display or measure headphones, Bluetooth transport, acoustic delay or quality preference. A game may use a different API, layout or policy. Use the optional [Wine probe](results.md#additional-compatibility-probes) with an isolated, trusted runtime for additional coverage.

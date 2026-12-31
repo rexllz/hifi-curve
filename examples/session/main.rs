@@ -1,4 +1,5 @@
 //! End-to-end test on a new, hardware-free server. No desktop configuration.
+mod avsync;
 mod client;
 mod compat;
 mod controls;
@@ -544,6 +545,13 @@ fn main() -> Result<()> {
     if has("--controls") {
         return controls::run(&Rig::new()?);
     }
+    if let Some(i) = opts.iter().position(|s| s == "--av-sync") {
+        return avsync::run(
+            opts.get(i + 1).ok_or("specify aac or opus")?,
+            has("--high-rate"),
+            has("--delayed-pulses"),
+        );
+    }
     if has("--media") {
         return media::run();
     }
@@ -563,10 +571,24 @@ fn main() -> Result<()> {
         let wine = opts
             .get(i + 1)
             .ok_or("provide an absolute Wine loader path")?;
-        return compat::run(&Rig::new()?, has("--browser"), Some(wine));
+        return compat::run(
+            &Rig::new()?,
+            has("--browser"),
+            compat::Client::Wine(wine),
+            has("--high-rate"),
+        );
     }
-    if has("--alsa") {
-        return compat::run(&Rig::new()?, has("--browser"), None);
+    if has("--alsa") || has("--alsa32") {
+        return compat::run(
+            &Rig::new()?,
+            has("--browser"),
+            if has("--alsa32") {
+                compat::Client::I686
+            } else {
+                compat::Client::Native
+            },
+            has("--high-rate"),
+        );
     }
     if let Some(i) = opts.iter().position(|s| s == "--live-soak") {
         let seconds: u32 = opts.get(i + 1).ok_or("provide soak duration")?.parse()?;
