@@ -47,6 +47,26 @@ pub fn run(rig: &Rig) -> Result<()> {
     expect("communication", "EQ")?;
     drop(talk);
     expect("idle", "Idle")?;
+    for (channels, role) in [("1", "Music"), ("2", "Production")] {
+        let ambiguous = Task(
+            rig.cmd("pw-play")
+                .args([
+                    "--raw",
+                    "--rate=44100",
+                    "--channels",
+                    channels,
+                    "--format=s16",
+                    "--media-role",
+                    role,
+                    "-",
+                ])
+                .stdin(File::open("/dev/zero")?)
+                .spawn()?,
+        );
+        expect("route-unknown", "EQ")?;
+        drop(ambiguous);
+        expect("idle", "Idle")?;
+    }
     let _demo = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
     expect("extending", "EQ+A2")?;
     // Interrupt one side of the return on the isolated server.
@@ -66,6 +86,32 @@ pub fn run(rig: &Rig) -> Result<()> {
         "controller exited on a broken return",
     )?;
     filter.stop()?;
+    expect("direct", "Direct")?;
+    let mut second = rig.run("eq-air", false)?;
+    expect("extending", "EQ+A2")?;
+    // This time remove one input link from a confirmed stereo player.
+    let sources = rig.output("pw-link", &["-o"])?;
+    let source = sources
+        .lines()
+        .map(str::trim)
+        .find(|p| !p.starts_with("hifi-curve.") && p.ends_with(":output_FL"))
+        .ok_or("missing stereo source")?;
+    let inputs = rig.output("pw-link", &["-i"])?;
+    let destination = inputs
+        .lines()
+        .map(str::trim)
+        .find(|p| p.starts_with("hifi-curve.in.") && p.ends_with(":playback_FL"))
+        .ok_or("missing filter input")?;
+    rig.output("pw-link", &["-d", source, destination])?;
+    wait_for("stereo input recovery or direct playback", || {
+        let p = read("status")?;
+        Ok(p["playback"]["state"] == "direct" || p["playback"]["state"] == "extending")
+    })?;
+    ensure(
+        second.0.try_wait()?.is_none(),
+        "controller exited on a broken input",
+    )?;
+    second.stop()?;
     expect("direct", "Direct")?;
     let mut eq = rig.run("eq", false)?;
     expect("eq", "EQ")?;
@@ -118,7 +164,7 @@ pub fn run(rig: &Rig) -> Result<()> {
     )?;
     eq.stop()?;
     println!(
-        "PASS  bar and dashboard agree on idle, synthesis, mixed, speech, broken links, direct, EQ and voice routes across 36 switches"
+        "PASS  bar and dashboard agree on idle, synthesis, mixed, speech, mono, production, broken input and return links, direct, EQ and voice routes across 36 switches"
     );
     Ok(())
 }

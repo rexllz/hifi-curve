@@ -81,6 +81,34 @@ fn call_route(p: &DictRef) -> bool {
     })
 }
 
+// PipeWire media.role values and the corresponding PulseAudio names.
+// Untagged media can still be verified by its PCM format and active links.
+fn player_kind(role: Option<&str>) -> Kind {
+    let Some(role) = role else {
+        return Kind::Player;
+    };
+    if [
+        "Communication",
+        "Phone",
+        "Notification",
+        "Event",
+        "Accessibility",
+        "A11y",
+    ]
+    .iter()
+    .any(|r| role.eq_ignore_ascii_case(r))
+    {
+        Kind::Speech
+    } else if ["DSP", "Production", "Test"]
+        .iter()
+        .any(|r| role.eq_ignore_ascii_case(r))
+    {
+        Kind::Ignore
+    } else {
+        Kind::Player
+    }
+}
+
 fn classify(p: &DictRef) -> Kind {
     let name = p.get("node.name").unwrap_or_default();
     if let Some(target) = name
@@ -107,10 +135,7 @@ fn classify(p: &DictRef) -> Kind {
     }
     if p.get("media.class") == Some("Stream/Output/Audio") {
         // These are playback roles, never microphone/capture nodes.
-        return match p.get("media.role") {
-            Some("Communication" | "Phone" | "Notification" | "Accessibility") => Kind::Speech,
-            _ => Kind::Player,
-        };
+        return player_kind(p.get("media.role"));
     }
     if p.get("media.class") != Some("Audio/Sink")
         || p.get("node.link-group").is_some()
@@ -153,6 +178,7 @@ struct Endpoint {
     formats: Vec<Format>,
     current_rate: Option<u32>,
     incompatible: bool,
+    negotiated_stereo: bool,
     driver: Option<u32>,
     process_frames: Option<u32>,
 }
@@ -213,14 +239,17 @@ struct Path {
     incoming: usize,
     channels: usize,
     duplicate_return: bool,
+    broken_input: bool,
+    incomplete_ports: bool,
     conflict: bool,
 }
 impl Path {
     fn linked(&self) -> bool {
-        !self.conflict && !self.duplicate_return && self.channels == 2 && !self.feeding.is_empty()
+        !self.feeding.is_empty() && !self.broken_path()
     }
-    fn broken_return(&self) -> bool {
-        !self.feeding.is_empty() && (self.channels != 2 || self.duplicate_return)
+    fn broken_path(&self) -> bool {
+        !self.feeding.is_empty()
+            && (self.channels != 2 || self.duplicate_return || self.broken_input || self.conflict)
     }
     fn source(&self) -> Option<u32> {
         (self.feeding.len() == 1).then(|| *self.feeding.first().unwrap())
@@ -248,6 +277,7 @@ impl Graph {
         let mut returned = BTreeSet::new();
         let mut filled = BTreeSet::new();
         let mut inputs = BTreeSet::new();
+        let mut origins = BTreeSet::new();
         for (&link, &(from, to, active)) in &self.links {
             if !active {
                 continue;
@@ -257,6 +287,8 @@ impl Graph {
                     path.channels += 1;
                     if let Some(&(source, sink)) = self.ports.get(&link) {
                         path.duplicate_return |= !returned.insert(source) || !filled.insert(sink);
+                    } else {
+                        path.incomplete_ports = true;
                     }
                 } else {
                     path.conflict = true;
@@ -264,15 +296,25 @@ impl Graph {
             } else if Some(to) == path.input.map(|p| p.0) {
                 path.feeding.insert(from);
                 path.incoming += 1;
-                if let Some(&(_, input)) = self.ports.get(&link) {
+                if let Some(&(origin, input)) = self.ports.get(&link) {
+                    origins.insert(origin);
                     inputs.insert(input);
+                } else {
+                    path.incomplete_ports = true;
                 }
             } else if to == id {
                 path.direct.insert(from);
             }
         }
-        if path.incoming == 2 && path.feeding.len() == 1 && inputs.len() == 1 {
-            path.conflict = true;
+        // A valid mono stream can fan out to both inputs. Only withdraw a
+        // filter for a broken input pair when the source is confirmed stereo.
+        if path
+            .source()
+            .and_then(|id| self.nodes.get(&id))
+            .is_some_and(|p| p.negotiated_stereo)
+        {
+            path.broken_input = path.incoming != 2
+                || (!path.incomplete_ports && (inputs.len() != 2 || origins.len() != 2));
         }
         path
     }
@@ -285,12 +327,15 @@ impl Graph {
         } else if !path.direct.is_empty() && !path.feeding.is_empty() {
             Guard::Concurrent
         } else if !path.linked()
+            || path.incomplete_ports
             || path.incoming != 2
             || !output.running
             || !output.eligible()
             || !path.send.is_some_and(running)
             || !path.input.is_some_and(|(n, ..)| running(n))
-            || !player.is_some_and(|n| n.running && !n.incompatible && n.kind == Kind::Player)
+            || !player.is_some_and(|n| {
+                n.running && n.negotiated_stereo && !n.incompatible && n.kind == Kind::Player
+            })
         {
             Guard::Incomplete
         } else {
@@ -400,8 +445,8 @@ impl Graph {
                 continue;
             }
             let path = self.path(id, target);
-            if self.workers.contains_key(&id) && self.failed_return(id, path.broken_return(), now) {
-                eprintln!("Incomplete stereo return. Returning this output to WirePlumber.");
+            if self.workers.contains_key(&id) && self.failed_return(id, path.broken_path(), now) {
+                eprintln!("Incomplete stereo link. Returning this output to WirePlumber.");
                 self.failed.insert(id);
                 self.retire(id, policy);
                 continue;
@@ -717,6 +762,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                             formats: Vec::new(),
                             current_rate: None,
                             incompatible: false,
+                            negotiated_stereo: false,
                             driver: None,
                             process_frames: None,
                         });
@@ -779,14 +825,19 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                             ParamType::Format => {
                                 let format = pod.and_then(Format::negotiated);
                                 let rate = format.as_ref().and_then(Format::current);
+                                let negotiated_stereo =
+                                    format.as_ref().is_some_and(Format::is_stereo);
                                 let incompatible = pod.is_some()
                                     && format.as_ref().is_none_or(Format::incompatible);
-                                if (follow && node.current_rate != rate)
+                                if (follow
+                                    && (node.current_rate != rate
+                                        || node.negotiated_stereo != negotiated_stereo))
                                     || node.incompatible != incompatible
                                 {
                                     param_query();
                                 }
                                 node.current_rate = rate;
+                                node.negotiated_stereo = negotiated_stereo;
                                 node.incompatible = incompatible;
                             }
                             ParamType::ProcessLatency => {
@@ -883,15 +934,15 @@ mod tests {
     #[test]
     fn only_a_persistent_fault_with_an_active_input_triggers_withdrawal() {
         let mut path = Path::default();
-        assert!(!path.broken_return());
+        assert!(!path.broken_path());
         path.feeding.insert(279);
-        assert!(path.broken_return());
+        assert!(path.broken_path());
         path.channels = 1;
-        assert!(path.broken_return());
+        assert!(path.broken_path());
         path.channels = 2;
-        assert!(!path.broken_return());
+        assert!(!path.broken_path());
         path.duplicate_return = true;
-        assert!(path.broken_return());
+        assert!(path.broken_path());
 
         let mut graph = Graph::default();
         let now = Instant::now();
@@ -901,6 +952,32 @@ mod tests {
         assert!(!graph.failed_return(24, false, now + SETTLE / 2));
         assert!(graph.failed_return(23, true, now + SETTLE));
         assert!(!graph.failed_return(24, true, now + SETTLE));
+    }
+
+    #[test]
+    fn compatible_media_roles_use_the_same_hold_across_protocols() {
+        for role in [
+            "communication",
+            "Phone",
+            "EVENT",
+            "Notification",
+            "a11y",
+            "Accessibility",
+        ] {
+            assert_eq!(player_kind(Some(role)), Kind::Speech);
+        }
+        for role in ["test", "DSP", "Production"] {
+            assert_eq!(player_kind(Some(role)), Kind::Ignore);
+        }
+        for role in [
+            Some("Game"),
+            Some("video"),
+            Some("Music"),
+            Some("ArchiveListening"),
+            None,
+        ] {
+            assert_eq!(player_kind(role), Kind::Player);
+        }
     }
 
     #[test]
@@ -946,6 +1023,7 @@ mod tests {
                     formats: vec![],
                     current_rate: Some(rate),
                     incompatible: false,
+                    negotiated_stereo: true,
                     driver: None,
                     process_frames: None,
                 },
@@ -958,6 +1036,12 @@ mod tests {
             (13, (4, 2, true)),
             (14, (5, 1, true)),
             (15, (5, 2, false)),
+        ]);
+        graph.ports.extend([
+            (10, (78, 98)),
+            (11, (79, 99)),
+            (12, (57, 44)),
+            (13, (61, 45)),
         ]);
         let status = graph.snapshot();
         let out = &status["outputs"][0];
@@ -996,6 +1080,23 @@ mod tests {
         graph.ports.extend([(10, (78, 98)), (11, (78, 99))]);
         assert_eq!(held(&graph), Some(State::NoRoute));
         graph.ports.insert(11, (79, 99));
+        graph.ports.remove(&13);
+        assert_eq!(held(&graph), Some(State::NoRoute));
+        assert!(!graph.path(1, 200).broken_path());
+        for ports in [(57, 45), (61, 44)] {
+            graph.ports.insert(13, ports);
+            assert_eq!(held(&graph), Some(State::NoRoute));
+            assert!(graph.path(1, 200).broken_path());
+        }
+        graph.ports.insert(13, (61, 45));
+        graph.links.get_mut(&13).unwrap().2 = false;
+        assert!(graph.path(1, 200).broken_path());
+        graph.nodes.get_mut(&4).unwrap().negotiated_stereo = false;
+        assert!(!graph.path(1, 200).broken_path());
+        graph.links.get_mut(&13).unwrap().2 = true;
+        assert_eq!(held(&graph), Some(State::NoRoute));
+        graph.nodes.get_mut(&4).unwrap().negotiated_stereo = true;
+        assert_eq!(held(&graph), None);
         graph.nodes.get_mut(&4).unwrap().kind = Kind::Speech;
         assert_eq!(held(&graph), Some(State::Speech));
         graph.nodes.get_mut(&4).unwrap().kind = Kind::Player;
@@ -1066,6 +1167,7 @@ mod tests {
                 formats: vec![],
                 current_rate: None,
                 incompatible: false,
+                negotiated_stereo: false,
                 driver: None,
                 process_frames: None,
             },
