@@ -1,5 +1,11 @@
 //! Session controls for the installed Hi-Fi Curve. Never change login policy.
+mod demo;
+#[path = "../../src/eq.rs"]
+mod eq;
+mod playback;
+mod presets;
 mod web;
+use playback::effects;
 use serde_json::{Value, json};
 use std::{env, fs::File, path::PathBuf, process::Command, thread::sleep, time::Duration};
 
@@ -9,7 +15,10 @@ const SERVICE: &str = "hifi-curve.service";
 const SINK: &str = "@DEFAULT_AUDIO_SINK@";
 
 fn run(program: &str, args: &[&str]) -> Result<String> {
-    let output = Command::new(program).args(args).output()?;
+    let output = Command::new(program)
+        .args(args)
+        .env("LC_ALL", "C")
+        .output()?;
     if !output.status.success() {
         return Err(format!(
             "{program}: {}",
@@ -21,6 +30,11 @@ fn run(program: &str, args: &[&str]) -> Result<String> {
 }
 
 fn binary() -> Result<PathBuf> {
+    // Run the controller and engine from the same build when available.
+    let sibling = env::current_exe()?.with_file_name("hifi-curve");
+    if sibling.is_file() {
+        return Ok(sibling);
+    }
     let file = PathBuf::from(env::var_os("HOME").ok_or("Missing home directory")?)
         .join(".local/bin/hifi-curve");
     if !file.is_file() {
@@ -33,7 +47,18 @@ fn active(unit: &str) -> bool {
     run("systemctl", &["--user", "is-active", unit]).is_ok()
 }
 
-fn session_args() -> (Option<String>, bool) {
+// During RestartSec an installed service may have no MainPID. An explicit
+// session stop must cancel the pending restart without changing enablement.
+fn stopping_target(unit: &str) -> bool {
+    active(unit)
+        || run(
+            "systemctl",
+            &["--user", "show", "-p", "ActiveState", "--value", unit],
+        )
+        .is_ok_and(|s| matches!(s.as_str(), "activating" | "reloading" | "refreshing"))
+}
+
+fn session_args() -> (Option<String>, bool, Option<String>, bool) {
     // The transient unit carries the actual arguments. The installed unit
     // expands its options from an environment file, so read only its argv.
     for unit in [PREVIEW, SERVICE] {
@@ -47,13 +72,37 @@ fn session_args() -> (Option<String>, bool) {
             let mut args = args
                 .split(|b| *b == 0)
                 .filter_map(|s| std::str::from_utf8(s).ok());
-            let profile = args
+            let profile = args.clone().find(|s| {
+                matches!(
+                    *s,
+                    "air"
+                        | "eq"
+                        | "eq-air"
+                        | "air-only"
+                        | "game"
+                        | "reference"
+                        | "balanced"
+                        | "auto"
+                )
+            });
+            let curve = args
                 .clone()
-                .find(|s| matches!(*s, "air" | "game" | "reference" | "balanced"));
-            return (profile.map(str::to_owned), args.any(|a| a == "--high-rate"));
+                .find_map(|arg| arg.strip_prefix(eq::ARG))
+                .map(str::to_owned);
+            let auto = profile == Some("auto");
+            return (
+                if auto {
+                    Some("eq-air".to_owned())
+                } else {
+                    profile.map(str::to_owned)
+                },
+                auto || args.clone().any(|a| a == "--high-rate"),
+                curve,
+                auto || args.any(|a| a == "--adaptive"),
+            );
         }
     }
-    (None, false)
+    (None, false, None, false)
 }
 
 fn route() -> Result<Value> {
@@ -63,49 +112,240 @@ fn route() -> Result<Value> {
     )?)?)
 }
 
+// PipeWire reuses small node IDs. Pair the ID with the per-session
+// object.serial so a stale slider cannot follow a changed default device.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Output {
+    id: u32,
+    serial: u64,
+}
+impl Output {
+    fn parse(text: &str) -> Option<Self> {
+        let id = text.strip_prefix("id ")?.split(',').next()?.parse().ok()?;
+        let serial = text.lines().find_map(|s| {
+            let (key, value) = s.split_once(" = ")?;
+            (key.trim().trim_start_matches('*').trim() == "object.serial")
+                .then(|| value.trim().trim_matches('"').parse().ok())
+                .flatten()
+        })?;
+        Some(Self { id, serial })
+    }
+    fn reference(&self) -> String {
+        format!("{}.{}", self.id, self.serial)
+    }
+    fn matches(self, node: &Value) -> bool {
+        node["id"] == self.id && node["object_serial"] == self.serial
+    }
+}
+fn volume_target(seen: Option<&str>) -> Result<String> {
+    let Some(seen) = seen else {
+        return Ok(SINK.to_owned());
+    };
+    let now = run("wpctl", &["inspect", SINK])?;
+    let output = Output::parse(&now)
+        .filter(|current| current.reference() == seen)
+        .ok_or("Output changed. Check the device before adjusting volume.")?;
+    Ok(output.id.to_string())
+}
+
 fn status() -> Result<Value> {
+    snapshot(false)
+}
+
+fn snapshot(bar: bool) -> Result<Value> {
     let graph = route()?;
-    let outputs = graph["outputs"].as_array().ok_or("Missing outputs")?;
     let inspect = run("wpctl", &["inspect", SINK]).unwrap_or_default();
-    let id = inspect
-        .strip_prefix("id ")
-        .and_then(|s| s.split(',').next()?.parse::<u64>().ok());
+    snapshot_from(&graph, &inspect, bar)
+}
+
+fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
+    let outputs = graph["outputs"].as_array().ok_or("Missing outputs")?;
+    let output = Output::parse(inspect);
+    let id = output
+        .filter(|current| outputs.iter().any(|o| current.matches(o)))
+        .map(|current| u64::from(current.id));
     let name = inspect
         .lines()
         .find_map(|s| s.split_once("node.description = "))
         .map(|(_, s)| s.trim_matches('"'))
         .unwrap_or("Default output");
-    let volume = run("wpctl", &["get-volume", SINK]).unwrap_or_default();
+    let codec = inspect
+        .lines()
+        .find_map(|s| s.split_once("api.bluez5.codec = "))
+        .map(|(_, s)| s.trim_matches('"').to_ascii_uppercase());
+    let (configured, mut high, mut curve, mut configured_adaptive) = if bar {
+        (None, false, None, false)
+    } else {
+        session_args()
+    };
+    let attached = outputs.iter().find(|o| o["profile"].is_string());
+    let foreground = configured.is_none() && attached.is_some();
+    let mut selected = configured.as_deref();
+    if foreground
+        && let Some(source) = outputs
+            .iter()
+            .find(|o| o["id"].as_u64() == id && o["profile"].is_string())
+            .or(attached)
+    {
+        selected = source["profile"].as_str();
+        high = source["high_preference"] == true;
+        curve = source["manual_eq"].as_str().map(str::to_owned);
+        configured_adaptive = source["adaptive"] == true;
+    }
+    let (sink, profile, adaptive) = playback::selected(outputs, id, selected, configured_adaptive);
+    let current = playback::describe(sink);
+    let others: Vec<_> = outputs
+        .iter()
+        .filter(|o| o["id"].as_u64() != id && o["running"] == true)
+        .filter_map(|o| {
+            let view = playback::describe(o);
+            (view["live"] == true).then(|| json!({"id":o["id"],"playback":view}))
+        })
+        .collect();
+    if bar {
+        return Ok(playback::bar(&current, others.len()));
+    }
+    let volume = output
+        .and_then(|n| run("wpctl", &["get-volume", &n.id.to_string()]).ok())
+        .unwrap_or_default();
     let level = volume
         .split_whitespace()
         .nth(1)
         .and_then(|v| v.parse::<f64>().ok())
         .map(|v| (100. * v).round() as u32);
-    let sink = outputs
-        .iter()
-        .find(|o| id.is_some() && o["id"].as_u64() == id);
-    let (configured, high) = session_args();
-    let profile = outputs
-        .iter()
-        .find_map(|o| o["profile"].as_str())
-        .or(configured.as_deref())
-        .unwrap_or("off");
+    let legacy = matches!(profile, "reference" | "game" | "balanced" | "air");
+    let (eq_on, air_on) = effects(profile);
+    let saved = if eq_on { curve.clone() } else { saved_curve() };
+    let (preset, eq_detail) = presets::describe(sink["autoeq"].as_str(), saved.as_deref());
     Ok(
-        json!({"name":name,"volume":level,"muted":volume.contains("MUTED"),
-        "sink":sink,"profile":profile,"high":high}),
+        json!({"codec":codec,"output_ref":output.map(|n|n.reference()),
+        "eq_model":{"centers_hz":eq::CENTERS,"q":eq::Q,"default_db":eq::BASE_DB},
+        "eq_detail":eq_detail,"foreground":foreground,
+        "can_retry":configured.is_some() && sink["eligible"]==true && sink["profile"].is_null(),
+        "demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
+        "sink":sink,"profile":profile,"high":high,"adaptive":adaptive,"eq":curve,
+        "preferred_adaptive": if air_on {adaptive} else {prefer_adaptive()},
+        "playback":current,"other_outputs":others,"attached":attached.is_some()}),
     )
+}
+
+fn toggle(prior: &str, command: &str) -> Option<&'static str> {
+    let (mut eq, mut air) = effects(prior);
+    match command {
+        "eq-on" => eq = true,
+        "eq-off" => eq = false,
+        "air-on" => air = true,
+        "air-off" => air = false,
+        _ => return None,
+    }
+    Some(match (eq, air) {
+        (true, true) => "eq-air",
+        (true, false) => "eq",
+        (false, true) => "air-only",
+        (false, false) => "off",
+    })
+}
+
+fn session_path(name: &str) -> Option<PathBuf> {
+    let dir = PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?);
+    dir.is_absolute().then(|| dir.join(name))
+}
+
+const CURVE: &str = "hifi-control.eq";
+const RENDERER: &str = "hifi-control.air";
+
+fn save(name: &str, text: &str) -> Result<()> {
+    use std::io::Write;
+    let path = session_path(name).ok_or("Missing session directory")?;
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or("Invalid directory")?)?;
+    file.write_all(text.as_bytes())?;
+    file.persist(path)?;
+    Ok(())
+}
+
+// Default to the route-aware renderer on the first Air switch. The
+// explicitly named Classic profiles stay available for comparisons.
+fn prefer_adaptive() -> bool {
+    session_path(RENDERER)
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .as_deref()
+        != Some("classic")
+}
+
+fn saved_curve() -> Option<String> {
+    let value = std::fs::read_to_string(session_path(CURVE)?).ok()?;
+    eq::parse(&value).ok()?;
+    Some(value)
 }
 
 fn parse_mode(mode: &str) -> Result<(&str, bool)> {
     match mode {
-        "balanced" | "reference" | "game" | "air" | "off" => Ok((mode, false)),
+        "eq" | "eq-air" | "air-only" | "balanced" | "reference" | "game" | "air" | "off" => {
+            Ok((mode, false))
+        }
+        "eq-high" => Ok(("eq", true)),
+        "air-only-high" => Ok(("air-only", true)),
+        "eq-air-high" => Ok(("eq-air", true)),
         "balanced-high" => Ok(("balanced", true)),
         "reference-high" => Ok(("reference", true)),
         _ => Err("Unknown profile or incompatible rate request".into()),
     }
 }
 
-fn preview(profile: &str, high: bool) -> Result<()> {
+// Toggle one control at a time. Preset changes and custom curves should not
+// discard the negotiated-rate preference. An explicit mode still replaces it.
+fn selection<'a>(
+    prior: &'a str,
+    old_high: bool,
+    mode: &'a str,
+    curve: bool,
+) -> Result<(&'a str, bool)> {
+    if matches!(mode, "high-on" | "high-off") {
+        if curve || !matches!(prior, "eq" | "eq-air" | "air-only") {
+            return Err("Enable EQ or Air before changing the rate preference.".into());
+        }
+        return Ok((prior, mode == "high-on"));
+    }
+    if let Some(next) = toggle(prior, mode) {
+        return Ok((next, old_high && next != "off"));
+    }
+    let (profile, high) = parse_mode(mode)?;
+    Ok((
+        profile,
+        high || (old_high && curve && matches!(profile, "eq" | "eq-air")),
+    ))
+}
+
+// Changing the curve or rate preference keeps the chosen Air renderer.
+fn effects_selection<'a>(
+    prior: &'a str,
+    high: bool,
+    adaptive: bool,
+    mode: &'a str,
+    curve: bool,
+) -> Result<(&'a str, bool, bool)> {
+    match mode {
+        "auto" => Ok(("eq-air", true, true)),
+        "adaptive-on" | "adaptive-off" => {
+            if curve || !matches!(prior, "air-only" | "eq-air") {
+                return Err("Enable Air before choosing a renderer.".into());
+            }
+            Ok((prior, high, mode == "adaptive-on"))
+        }
+        _ => {
+            let (profile, high) = selection(prior, high, mode, curve)?;
+            let keep =
+                curve || toggle(prior, mode).is_some() || matches!(mode, "high-on" | "high-off");
+            Ok((
+                profile,
+                high,
+                adaptive && keep && matches!(profile, "eq-air" | "air-only"),
+            ))
+        }
+    }
+}
+
+fn preview(profile: &str, high: bool, curve: Option<&str>, adaptive: bool) -> Result<()> {
     let file = binary()?;
     let unit = format!("--unit={PREVIEW}");
     let mut args = vec![
@@ -113,6 +353,7 @@ fn preview(profile: &str, high: bool) -> Result<()> {
         "--quiet",
         "--collect",
         "--service-type=exec",
+        "--property=KillMode=mixed",
         &unit,
         file.to_str().ok_or("Invalid installation path")?,
         "run",
@@ -120,6 +361,13 @@ fn preview(profile: &str, high: bool) -> Result<()> {
     ];
     if high {
         args.push("--high-rate");
+    }
+    if adaptive {
+        args.push("--adaptive");
+    }
+    let arg = curve.map(|v| format!("{}{v}", eq::ARG));
+    if let Some(s) = &arg {
+        args.push(s);
     }
     run("systemd-run", &args)?;
     for _ in 0..12 {
@@ -129,9 +377,12 @@ fn preview(profile: &str, high: bool) -> Result<()> {
         }
         let state = route()?;
         if state["outputs"].as_array().is_some_and(|a| {
-            a.iter()
-                .filter(|o| o["eligible"] == true)
-                .all(|o| o["profile"] == profile)
+            !a.iter().any(|o| o["eligible"] == true)
+                || a.iter().any(|o| {
+                    o["eligible"] == true
+                        && o["profile"] == profile
+                        && (o["adaptive"] == true) == adaptive
+                })
         }) {
             return Ok(());
         }
@@ -139,34 +390,119 @@ fn preview(profile: &str, high: bool) -> Result<()> {
     Err("Filter did not attach. Check hifi-curve status.".into())
 }
 
-fn switch(mode: &str) -> Result<()> {
-    let (profile, high) = parse_mode(mode)?;
-    if profile == "air"
-        && !run(binary()?.to_str().ok_or("Invalid path")?, &["--version"])?.contains("neural: true")
-    {
-        return Err("Air requires the neural build.".into());
-    }
-    let lock = File::create(
-        PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("No session")?)
-            .join("hifi-control.lock"),
-    )?;
+fn switch(command: &str) -> Result<()> {
+    let (mode, requested) = command
+        .split_once('/')
+        .map_or((command, None), |(m, v)| (m, Some(v)));
+    let lock = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(
+            PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("No session")?)
+                .join("hifi-control.lock"),
+        )?;
     lock.try_lock()
         .map_err(|_| "Another change is in progress")?;
-    let before = status()?;
+    let before = match status() {
+        // The user can still turn a managed session off while the sound
+        // server is unavailable. Never infer a route or start a replacement.
+        Err(error) if command == "off" => {
+            let Some(unit) = [PREVIEW, SERVICE].into_iter().find(|u| stopping_target(u)) else {
+                return Err(error);
+            };
+            run("systemctl", &["--user", "stop", unit])?;
+            return Ok(());
+        }
+        result => result?,
+    };
     let prior = before["profile"].as_str().unwrap_or("off");
+    let retry = mode == "retry" && requested.is_none();
+    let reload = command == "reload";
+    if retry && before["can_retry"] != true {
+        return Err("No missing session filter to restart.".into());
+    }
     let old_high = before["high"] == true;
-    let old = [PREVIEW, SERVICE].into_iter().find(|u| active(u));
-    if old.is_none() && prior != "off" {
+    let old_adaptive = before["adaptive"] == true;
+    let previous_eq = before["eq"].as_str();
+    let (mode, requested) = match mode {
+        "preset-next" | "preset-prev" if requested.is_none() => {
+            let current = presets::index(before["saved_eq"].as_str());
+            ("eq-on", Some(presets::step(current, mode == "preset-next")))
+        }
+        _ => (mode, requested),
+    };
+    let (profile, high, adaptive) = if retry || reload {
+        (prior, old_high, old_adaptive)
+    } else {
+        effects_selection(
+            prior,
+            old_high,
+            if mode == "air-on" && !effects(prior).1 {
+                before["preferred_adaptive"] == true
+            } else {
+                old_adaptive
+            },
+            mode,
+            requested.is_some(),
+        )?
+    };
+    if let Some(values) = requested {
+        if matches!(profile, "air-only" | "reference" | "off") {
+            return Err("This profile has no EQ".into());
+        }
+        if values != "default" {
+            eq::parse(values)?;
+        }
+    }
+    if effects(profile).1 {
+        let version = run(binary()?.to_str().ok_or("Invalid path")?, &["--version"])?;
+        if !version.contains("neural: true") {
+            return Err("Air requires the neural build.".into());
+        }
+        if high && !version.contains("multirate: true") {
+            return Err("Update the engine to use Air with high rates.".into());
+        }
+        if adaptive && !version.contains("adaptive: true") {
+            return Err("Update the neural engine to use Adaptive Air.".into());
+        }
+    }
+    let curve = match requested {
+        Some("default") => None,
+        None if profile == prior => previous_eq,
+        None if matches!(profile, "eq" | "eq-air") => before["saved_eq"].as_str(),
+        values => values,
+    };
+    let old = [PREVIEW, SERVICE].into_iter().find(|u| {
+        if command == "off" {
+            stopping_target(u)
+        } else {
+            active(u)
+        }
+    });
+    if reload && (old != Some(PREVIEW) || prior == "off" || before["foreground"] == true) {
+        return Err("Reload requires a running dashboard preview.".into());
+    }
+    if old.is_none() && (prior != "off" || before["attached"] == true) {
         return Err("Stop the foreground hifi-curve process first.".into());
     }
-    if profile == prior && high == old_high && (profile != "off" || old.is_none()) {
+    if !reload
+        && curve == previous_eq
+        && profile == prior
+        && high == old_high
+        && adaptive == old_adaptive
+        && (profile != "off" || old.is_none())
+        && !(profile != "off"
+            && before["sink"]["eligible"] == true
+            && before["sink"]["profile"].is_null())
+    {
         return Ok(());
     }
     if let Some(unit) = old {
         run("systemctl", &["--user", "stop", unit])?;
     }
     if profile != "off"
-        && let Err(error) = preview(profile, high)
+        && let Err(error) = preview(profile, high, curve, adaptive)
     {
         if active(PREVIEW) {
             run("systemctl", &["--user", "stop", PREVIEW])?;
@@ -175,10 +511,25 @@ fn switch(mode: &str) -> Result<()> {
             Some(SERVICE) => {
                 run("systemctl", &["--user", "start", SERVICE])?;
             }
-            Some(PREVIEW) if prior != "off" => preview(prior, old_high)?,
+            Some(PREVIEW) if prior != "off" => preview(prior, old_high, previous_eq, old_adaptive)?,
             _ => (),
         }
         return Err(error);
+    }
+    // Save only after successful attachment. Keep independent choices
+    // across bypass and EQ-only or Air-only playback for this login.
+    if effects(profile).0 {
+        save(CURVE, curve.unwrap_or_default())?;
+    } else if effects(prior).0 {
+        save(CURVE, previous_eq.unwrap_or_default())?;
+    }
+    if effects(profile).1 || effects(prior).1 {
+        let active = if effects(profile).1 {
+            adaptive
+        } else {
+            old_adaptive
+        };
+        save(RENDERER, if active { "adaptive" } else { "classic" })?;
     }
     Ok(())
 }
@@ -193,16 +544,30 @@ fn level(value: &str) -> Result<u8> {
 fn action(cmd: &str) -> Result<Value> {
     match cmd {
         "status" => (),
+        "demo-play" => demo::set(demo::Action::Original)?,
+        "demo-limited" => demo::set(demo::Action::Limited)?,
+        "demo-stop" => demo::set(demo::Action::Stop)?,
         "mute" => {
             run("wpctl", &["set-mute", SINK, "toggle"])?;
         }
+        s if s.starts_with("mute/") => {
+            let target = volume_target(Some(&s[5..]))?;
+            run("wpctl", &["set-mute", &target, "toggle"])?;
+        }
         s if s.starts_with("volume/") => {
-            let percent = level(&s[7..])?;
-            run("wpctl", &["set-volume", SINK, &format!("{percent}%")])?;
+            let (value, seen) = s[7..]
+                .split_once('/')
+                .map_or((&s[7..], None), |(v, r)| (v, Some(r)));
+            let percent = level(value)?;
+            let target = volume_target(seen)?;
+            run("wpctl", &["set-volume", &target, &format!("{percent}%")])?;
         }
         mode => switch(mode)?,
     }
-    status()
+    match status() {
+        Err(_) if cmd == "off" => snapshot_from(&json!({"outputs":[]}), "", false),
+        result => result,
+    }
 }
 
 fn main() -> Result<()> {
@@ -226,8 +591,14 @@ fn main() -> Result<()> {
             )?;
         }
         "serve" => web::serve()?,
+        "bar" => println!(
+            "{}",
+            snapshot(true).unwrap_or_else(|_| playback::bar(&playback::describe(&Value::Null), 0))
+        ),
+        "demo-worker" => demo::worker(false)?,
+        "demo-limited-worker" => demo::worker(true)?,
         "help" | "--help" | "-h" => println!(
-            "hifi-control web | status | balanced[-high] | reference[-high] | game | air | off | mute | volume/0..100"
+            "hifi-control web | status | bar | auto | retry | reload | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | adaptive-on | adaptive-off | high-on | high-off | off | mute | volume/0..100\nUse auto for EQ, Air 2 and wired high rates. air-on recalls your session choice, initially Air 2. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
         ),
         cmd => println!("{}", action(cmd)?),
     }
@@ -237,9 +608,100 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn output_follows_a_session_object_instead_of_a_reused_number() {
+        let sample = "id 564, type PipeWire:Interface:Node/3\n  * object.serial = \"95577\"\n";
+        let now = Output::parse(sample).unwrap();
+        assert_eq!(now.reference(), "564.95577");
+        assert!(now.matches(&json!({"id":564,"object_serial":95577})));
+        assert!(!now.matches(&json!({"id":564,"object_serial":95578})));
+        assert!(!now.matches(&json!({"id":8,"object_serial":95577})));
+        assert!(Output::parse("id 564, no current serial").is_none());
+        assert!(Output::parse("id 564,\nother.object.serial = 145").is_none());
+        assert!(Output::parse("id 13,\n  object.serial = 84602").is_some());
+    }
+
+    #[test]
+    fn adaptive_follows_air_and_survives_eq_and_rate_changes() {
+        let change =
+            |command, curve| effects_selection("eq-air", true, true, command, curve).unwrap();
+        assert_eq!(change("high-off", false), ("eq-air", false, true));
+        assert_eq!(change("eq-off", false), ("air-only", true, true));
+        assert_eq!(change("air-off", false), ("eq", true, false));
+        assert_eq!(change("eq-air", true), ("eq-air", true, true));
+        assert_eq!(change("eq-air", false), ("eq-air", false, false));
+        assert_eq!(change("adaptive-off", false), ("eq-air", true, false));
+        assert_eq!(
+            effects_selection("off", false, false, "auto", false).unwrap(),
+            ("eq-air", true, true)
+        );
+        assert!(effects_selection("eq", false, false, "adaptive-on", false).is_err());
+    }
+    #[test]
+    fn toggles_keep_the_other_effect() {
+        for p in ["off", "eq", "air-only", "eq-air"] {
+            let (eq, air) = effects(p);
+            for (cmd, expected) in [
+                ("eq-on", (true, air)),
+                ("eq-off", (false, air)),
+                ("air-on", (eq, true)),
+                ("air-off", (eq, false)),
+            ] {
+                assert_eq!(effects(toggle(p, cmd).unwrap()), expected);
+            }
+        }
+    }
+
+    #[test]
+    fn high_rate_is_an_independent_preference() {
+        for mode in ["eq", "air-only", "eq-air"] {
+            assert_eq!(
+                selection(mode, false, "high-on", false).unwrap(),
+                (mode, true)
+            );
+            assert_eq!(
+                selection(mode, true, "high-off", false).unwrap(),
+                (mode, false)
+            );
+            assert_eq!(parse_mode(&format!("{mode}-high")).unwrap(), (mode, true));
+        }
+        for mode in ["off", "game", "balanced", "reference", "air"] {
+            assert!(selection(mode, false, "high-on", false).is_err());
+        }
+        assert_eq!(
+            selection("eq", true, "air-on", false).unwrap(),
+            ("eq-air", true)
+        );
+        assert_eq!(
+            selection("eq-air", true, "eq-off", false).unwrap(),
+            ("air-only", true)
+        );
+        assert_eq!(
+            selection("eq-air", true, "eq-air", true).unwrap(),
+            ("eq-air", true)
+        );
+        assert_eq!(
+            selection("eq", true, "eq-off", false).unwrap(),
+            ("off", false)
+        );
+        assert_eq!(
+            selection("eq-air", true, "eq", false).unwrap(),
+            ("eq", false)
+        );
+    }
+
     #[test]
     fn validate_before_touching_playback() {
-        for invalid in ["air-high", "game-high", "off-high", "unknown", "air; off"] {
+        for invalid in [
+            "air-high",
+            "game-high",
+            "off-high",
+            "unknown",
+            "reload",
+            "reload-high",
+            "air; off",
+        ] {
             assert!(parse_mode(invalid).is_err());
         }
         assert_eq!(parse_mode("reference-high").unwrap(), ("reference", true));

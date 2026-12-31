@@ -1,0 +1,61 @@
+# Playback checks for the 0.4 development build
+
+Run from the project root as a normal user. Use a local PipeWire and WirePlumber installation with filter-chain, pipewire-pulse, ALSA's PipeWire plugin, SDL2, D-Bus, Firefox, FFmpeg with AAC and libopus, aplay and PipeWire's command-line tools. The fixture launches a temporary session bus and a separate sound server with virtual outputs, sample-rate policy, loopback monitors and a fresh browser profile. Stop on a failed command. Never install the fixture configuration on a desktop.
+
+```sh
+cargo build --release --locked --features neural --workspace --lib --bins --example session --example bench
+probe=target/release/examples/session
+"$probe" --adaptive --controls
+"$probe" --adaptive --policy-restart
+"$probe" --adaptive --media
+"$probe" --adaptive --demo
+"$probe" --autoeq
+"$probe" --alsa --browser
+"$probe" --browser --matrix
+"$probe" --adaptive --browser --matrix
+"$probe" --browser --routes-only --stress
+```
+
+## What to verify
+
+- **Controls** compares JSON status with the bar command on the same graph. Exercise active synthesis, a second player, speech, mono, production audio, missing input and return channels, direct playback, EQ and a call layout. Change the default 36 times while reading 90 snapshots. A stale mute or volume request must leave the new output untouched. Idle settings stay visible in the tooltip. A second stream clears the activity reading. A preview reload request must leave a foreground session running.
+- **Policy restart** keeps a single silent 32 kHz stereo client and the controller running across three stops and starts of the private WirePlumber process. Each stop must remove the filter and meter. Each restart must restore the verified route. Stopping the controller must leave the same client playing directly. Sound can be interrupted until a session manager returns.
+- **HTML media** plays a local 96 kb/s AAC or Opus clip in Firefox. It compares normal routing with a filtered route. Change the default output three times. Stop and reattach the filter three times while playback continues. Removing the current device is a separate check. The browser may pause when a headset disappears. Compare with direct playback and check a fresh client on the surviving device. No command tries to resume the user's player.
+- **Demo** checks both versions of the shared [CC0 clip](../control/assets/README.md) and automatic stop. **AutoEq** checks matching on hotplug, unknown devices and manual override.
+- **ALSA** sends aplay through the PipeWire PCM plugin while Firefox is playing. Three stereo taps check both channels on input, return and output. A monitor of the filter must leave the playback route intact. An application holding an exclusive ALSA hardware device bypasses this test.
+- **Matrix** measures timing and channel integrity across rates and quantum sizes. The browser and SDL exercise both PulseAudio compatibility and native PipeWire. The ordinary run includes negative tests for competing sessions, missing devices, forced controller termination and a killed worker. The Adaptive run checks mixed inputs, wireless limits, live changes in PCM rates and the separate 48 kHz model path. The high-rate pass checks a native 39 kHz test tone at 192 kHz.
+
+## Sustained playback
+
+```sh
+"$probe" --adaptive --live-soak 12
+"$probe" --adaptive --live-soak 600 --high-rate
+"$probe" --adaptive --soak 600 eq-air --browser
+```
+
+The first two stream a 10 kHz low-pass copy of the demo at 48 kHz. The probe waits for verified synthesis, samples route and activity about once per second, and checks the profiler's graph error counts. The third runs two independent clients. Air 2 holds synthesis during a mix. The fixture checks tone placement at both ends of this run. A sampled activity count is not the percentage of audio changed.
+
+### Reference runs
+
+Two simultaneous ten-minute runs used separate virtual servers on the same Linux x86-64 host with PipeWire 1.6.12 and WirePlumber 0.5.21. Each observed 600 active snapshots with `pw-top`. No tracked node reported an error.
+
+| Input | Virtual output | Quantum | Decision |
+| --- | ---: | ---: | --- |
+| One 48 kHz low-pass demo | 192 kHz wired | 1,024 frames | 598 verified route reads, 382 active at the sampled instant |
+| Firefox and SDL | 48 kHz | 256 frames | Mixed playback through EQ, Air 2 held |
+
+Neither run emitted a WirePlumber assertion during playback or orderly removal. In a separate stress test the deliberate controller and worker kills could still produce policy warnings. The [timing CSV](results/adaptive/timing.csv) includes 24 direct, Air 2 and EQ + Air 2 measurements. See the [CPU runs](adaptive.md#real-time-budget) for callback cost.
+
+## Interpretation
+
+A 48 kHz input or a 192 kHz virtual output describes PCM clocks in the graph. These tests do not identify the original compressed file, verify a DAC display or measure headphones, Bluetooth transport, acoustic delay or quality preference. A game may use a different API, layout or policy. Use the optional [Wine probe](results.md#additional-compatibility-probes) with an isolated, trusted runtime for additional coverage.
+
+Removing a stream and changing a smart-filter override together could trigger a `wp_properties_get` assertion in WirePlumber 0.5.21 during its filter rescan. A 25 ms policy grace period before removing the override brought the count from 60 to zero across 15 repetitions each of `--adaptive --routes-only` on this machine. The worker stops adding treble on retirement and remains available for reconnection. See the [shutdown sequence](design.md#routing). Killing a process with SIGKILL prevents a graceful shutdown and can still trigger a policy warning. Check for restored playback and a working subsequent session.
+
+In the media probe, ordinary filter removal kept Firefox playing. Completely removing the selected virtual device paused Firefox both directly and with Hi-Fi Curve. Press Play again after checking the new destination. A later playback stream must work without restarting WirePlumber.
+
+## Session upgrade and outage checks
+
+Use an isolated user session with the dashboard and a disposable audio server. Start from off. A reload must fail without starting anything. Select Auto setup and Warm. Run `hifi-control reload` and check that the process changes but the two switches, Air 2, Warm and the wired preference survive. Inject one failed preview launch in a test manager and verify that the retry restores the prior choices. A repeated failure needs manual recovery with working binaries.
+
+With the preview running, direct only the test controller at a nonexistent PipeWire socket. The bar must show `?`. The `off` command must still stop the managed preview, report an unavailable route and leave login startup unchanged. Restore the connection and verify that the filter is gone. Enabling EQ and then Air should recall Warm and Air 2. Stop the preview again.

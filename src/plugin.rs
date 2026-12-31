@@ -10,8 +10,16 @@ use tympan_ladspa::{
     realtime::RealtimeContext,
 };
 
-struct Curve(Engine);
+struct Curve(
+    Engine,
+    #[cfg(feature = "neural")] Option<crate::meter::Meter>,
+    #[cfg(feature = "neural")] Option<crate::meter::Ticket>,
+);
 const LATENCY: usize = 5;
+
+fn multirate() -> bool {
+    std::env::var(crate::AIR_BRIDGE_ENV).as_deref() == Ok("1")
+}
 
 impl Plugin for Curve {
     // Private development range. The launcher always selects by explicit path and label.
@@ -29,15 +37,40 @@ impl Plugin for Curve {
             PortDescriptor::control_input("Profile")
                 .integer()
                 .with_default(PortDefault::Zero)
-                .with_bounds(0., 4.),
+                .with_bounds(0., (Profile::ALL.len() - 1) as f32),
             PortDescriptor::control_output("latency")
                 .integer()
-                .with_bounds(0., 512.),
+                .with_bounds(0., 2048.),
         ];
         PORTS
     }
     fn instantiate(rate: u32) -> Result<Self, InstantiateError> {
-        Ok(Self(Engine::new(rate, Profile::Balanced)))
+        let engine = Engine::for_graph(rate, Profile::Balanced, multirate());
+        #[cfg(feature = "neural")]
+        let (engine, meter) = match std::env::var(crate::meter::ENV) {
+            Ok(name) => {
+                let meter = crate::meter::Meter::connect(&name)
+                    .map_err(|_| InstantiateError::Other("adaptive route unavailable"))?;
+                (
+                    engine.with_adaptive(crate::adaptive::Network::bundled()),
+                    Some(meter),
+                )
+            }
+            Err(_) => (engine, None),
+        };
+        Ok(Self(
+            match std::env::var(crate::EQ_ENV)
+                .ok()
+                .and_then(|s| crate::eq::parse(&s).ok())
+            {
+                Some(weights) => engine.with_eq(weights),
+                None => engine,
+            },
+            #[cfg(feature = "neural")]
+            meter,
+            #[cfg(feature = "neural")]
+            None,
+        ))
     }
     fn activate(&mut self) {
         self.0.reset();
@@ -51,11 +84,24 @@ impl Plugin for Curve {
                 .unwrap_or(Profile::Balanced),
         );
         *ports.control_output(LATENCY) = self.0.latency() as f32;
+        #[cfg(feature = "neural")]
+        if let Some(meter) = &self.1 {
+            let ticket = meter.ticket();
+            if self.2 != Some(ticket) {
+                self.0.change_route(ticket.route());
+                self.2 = Some(ticket);
+            }
+        }
         for i in 0..frames {
             let x = [ports.audio_input(0)[i], ports.audio_input(1)[i]];
             let [l, r] = self.0.process(x);
             ports.audio_output(2)[i] = l;
             ports.audio_output(3)[i] = r;
+        }
+        #[cfg(feature = "neural")]
+        if let (Some(meter), Some(ticket)) = (&self.1, self.2) {
+            // Clear a prior clock's reading while inactive or warming up.
+            meter.publish(ticket, self.0.report());
         }
     }
 }
@@ -79,7 +125,7 @@ unsafe extern "C" fn create(desc: *const Descriptor, rate: c_ulong) -> Handle {
         Profile::ALL
             .into_iter()
             .find(|p| p.name() == mode)
-            .map(|p| p.delay_frames(rate as u32) as f32)
+            .map(|p| p.plan(rate as u32, multirate()).1 as f32)
     });
     Box::into_raw(Box::new(Binding {
         inner,

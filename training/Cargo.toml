@@ -1,0 +1,26 @@
+[package]
+name = "air-training"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+publish = false
+
+# Keep offline fitting and evaluation dependencies out of the playback graph.
+[workspace]
+
+[features]
+wide = []
+gpu = ["dep:wgpu", "dep:bytemuck"]
+
+[dependencies]
+hifi-curve = { path = "..", features = ["neural"] }
+gemm = { version = "0.19", default-features = false, features = ["std", "rayon"] }
+rayon = "1.12"
+sha2 = "0.10"
+realfft = "3.5.1"
+wgpu = { version = "30.0.2", default-features = false, features = ["std", "vulkan", "wgsl"], optional = true }
+bytemuck = { version = "1.25.2", optional = true }
+
+[profile.release]
+lto = "thin"
+codegen-units = 1

@@ -1,10 +1,20 @@
 //! Stereo playback DSP. Allocation and filter design are confined to construction.
 #[cfg(feature = "neural")]
+pub mod adaptive;
+#[cfg(feature = "neural")]
+mod air_rate;
+#[cfg(all(feature = "neural", any(test, target_arch = "wasm32")))]
+mod audition;
+pub mod eq;
+pub mod live;
+#[cfg(target_os = "linux")]
+pub mod meter;
+#[cfg(feature = "neural")]
 pub mod neural;
 mod peak;
 #[cfg(target_os = "linux")]
 mod plugin;
-#[cfg(target_arch = "wasm32")]
+#[cfg(all(feature = "neural", any(test, target_arch = "wasm32")))]
 mod preview;
 pub mod tone;
 use peak::Peak;
@@ -12,13 +22,20 @@ pub use peak::factor;
 use tone::Tone;
 
 pub type Stereo = [f32; 2];
+/// Optional graph requests in order of preference. Never force a device clock.
+pub const HIGH_RATES: [u32; 4] = [192000, 176400, 96000, 88200];
+
+#[cfg(feature = "neural")]
+fn air_bridge(rate: u32) -> bool {
+    rate == 44100 || HIGH_RATES.contains(&rate)
+}
 // The private PipeWire loader reads latency on activation, before any audio.
 // Pass the initial mode separately so no uninitialized control has to be read.
 #[cfg(target_os = "linux")]
 pub const START_PROFILE: &str = "HIFI_CURVE_INITIAL_PROFILE";
-pub const HEADROOM: f32 = 0.7943282; // -2 dB ahead of the oversampled detector.
-// Game cannot see future peaks. Keep a further 3 dB of fixed stereo headroom.
-pub const GAME_HEADROOM: f32 = 0.56234133; // -5 dB
+#[cfg(target_os = "linux")]
+pub const AIR_BRIDGE_ENV: &str = "HIFI_CURVE_AIR_BRIDGE";
+pub const EQ_ENV: &str = "HIFI_CURVE_EQ"; // Private controller-to-DSP startup weights.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -28,15 +45,22 @@ pub enum Profile {
     Reference = 2,
     Air = 3,
     Bypass = 4,
+    // Keep the original LADSPA indices for older clients and offline comparisons.
+    Eq = 5,
+    AirOnly = 6,
+    EqAir = 7,
 }
 
 impl Profile {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::Balanced,
         Self::Game,
         Self::Reference,
         Self::Air,
         Self::Bypass,
+        Self::Eq,
+        Self::AirOnly,
+        Self::EqAir,
     ];
 
     pub fn name(self) -> &'static str {
@@ -46,54 +70,151 @@ impl Profile {
             Self::Reference => "reference",
             Self::Air => "air",
             Self::Bypass => "bypass",
+            Self::Eq => "eq",
+            Self::AirOnly => "air-only",
+            Self::EqAir => "eq-air",
         }
     }
 
     pub fn available(self) -> bool {
-        self != Self::Air || cfg!(feature = "neural")
+        !self.uses_air() || cfg!(feature = "neural")
+    }
+
+    pub fn uses_air(self) -> bool {
+        matches!(self, Self::Air | Self::AirOnly | Self::EqAir)
+    }
+
+    fn adaptive(self) -> bool {
+        matches!(self, Self::Balanced | Self::Air)
+    }
+
+    pub fn effective(self, rate: u32) -> Self {
+        if !(32000..=768000).contains(&rate) {
+            return Self::Bypass;
+        }
+        if self.uses_air() && rate != 48000 {
+            return match self {
+                Self::Air => Self::Balanced,
+                Self::EqAir => Self::Eq,
+                _ => Self::Bypass,
+            };
+        }
+        self
     }
 
     /// Algorithmic buffering in stereo frames, independent of host metadata.
     pub fn delay_frames(self, rate: u32) -> usize {
-        if !(32000..=768000).contains(&rate) || matches!(self, Self::Game | Self::Bypass) {
-            return 0;
-        }
+        let profile = self.effective(rate);
+        let frames = match profile {
+            Self::Balanced | Self::Air | Self::Reference => peak::delay_frames(rate),
+            _ => 0,
+        };
         #[cfg(feature = "neural")]
-        if self == Self::Air && rate == 48000 {
-            return peak::delay_frames(rate) + neural::N;
+        if profile.uses_air() {
+            return frames + neural::N;
         }
-        peak::delay_frames(rate)
+        frames
+    }
+
+    /// Effective processing and graph-frame delay. The alternate Air path
+    /// is explicit so existing sessions retain their previous timing.
+    pub fn plan(self, rate: u32, multirate: bool) -> (Self, usize) {
+        if multirate && matches!(self, Self::EqAir | Self::AirOnly) {
+            #[cfg(feature = "neural")]
+            if air_bridge(rate) {
+                return (self, air_rate::delay(rate));
+            }
+        }
+        (self.effective(rate), self.delay_frames(rate))
     }
 }
 
 pub struct Engine {
     profile: Profile,
     rate: u32,
-    supported: bool,
+    multirate: bool,
     tone: Tone,
+    custom_eq: bool,
     peak: Peak,
     #[cfg(feature = "neural")]
     air: Option<neural::Stream>,
+    #[cfg(feature = "neural")]
+    bridge: Option<air_rate::Bridge>,
 }
 
 impl Engine {
     pub fn new(rate: u32, profile: Profile) -> Self {
-        let supported = (32000..=768000).contains(&rate);
+        Self::for_graph(rate, profile, false)
+    }
+
+    /// An opt-in multirate instance preserves the full-rate dry path.
+    pub fn for_graph(rate: u32, profile: Profile, multirate: bool) -> Self {
+        let profile = profile.plan(rate, multirate).0;
         let requested_rate = rate;
         let rate = rate.clamp(32000, 768000);
         Self {
             profile,
             rate: requested_rate,
-            supported,
-            tone: Tone::new(rate, profile != Profile::Game),
+            multirate,
+            tone: Tone::new(rate, profile.adaptive()),
+            custom_eq: false,
             peak: Peak::new(rate),
             #[cfg(feature = "neural")]
-            air: (rate == 48000).then(neural::Stream::default),
+            air: (rate == 48000 || (multirate && air_bridge(rate))).then(neural::Stream::default),
+            #[cfg(feature = "neural")]
+            bridge: (multirate && air_bridge(rate)).then(|| air_rate::Bridge::new(rate)),
+        }
+    }
+
+    /// Set the session curve at construction, outside the audio callback.
+    pub fn with_eq(mut self, gains: [f64; 5]) -> Self {
+        assert!(gains.iter().all(|g| (-4.0..=4.0).contains(g)));
+        self.tone.set_fixed(gains);
+        self.custom_eq = true;
+        self
+    }
+
+    /// Select the adaptive renderer during construction. Old Air sessions
+    /// retain their original gate and weights. Both paths have the same delay.
+    #[cfg(feature = "neural")]
+    pub fn with_adaptive(mut self, network: std::sync::Arc<adaptive::Network>) -> Self {
+        if self.air.is_some() {
+            self.air = Some(neural::Stream::adaptive(network));
+        }
+        if let Some(bridge) = &mut self.bridge {
+            bridge.adaptive = true;
+        }
+        self
+    }
+
+    #[cfg(feature = "neural")]
+    pub fn set_route(&mut self, route: live::Route) {
+        if self.air.as_ref().and_then(neural::Stream::route) != Some(route) {
+            self.change_route(route);
+        }
+    }
+
+    #[cfg(feature = "neural")]
+    pub(crate) fn change_route(&mut self, route: live::Route) {
+        if let Some(air) = &mut self.air {
+            air.change_route(route);
+        }
+        if let Some(bridge) = &mut self.bridge {
+            bridge.clear_residual();
+        }
+    }
+
+    #[cfg(feature = "neural")]
+    pub fn report(&self) -> Option<live::Report> {
+        if self.profile.uses_air() {
+            self.air.as_ref()?.report()
+        } else {
+            None
         }
     }
 
     pub fn latency(&self) -> usize {
-        self.profile.delay_frames(self.rate)
+        self.profile.plan(self.rate, self.multirate).1
     }
 
     pub fn adjustment(&self) -> [f64; 5] {
@@ -107,20 +228,25 @@ impl Engine {
         if let Some(air) = &mut self.air {
             air.reset();
         }
+        #[cfg(feature = "neural")]
+        if let Some(bridge) = &mut self.bridge {
+            bridge.reset();
+        }
     }
 
     #[cfg(target_os = "linux")]
     pub(crate) fn set_profile(&mut self, profile: Profile) {
+        let profile = profile.plan(self.rate, self.multirate).0;
         if self.profile != profile {
             self.reset();
-            self.tone.set_adaptive(profile != Profile::Game);
+            self.tone.set_adaptive(profile.adaptive());
             self.profile = profile;
         }
     }
 
     #[inline]
     pub fn process(&mut self, input: Stereo) -> Stereo {
-        if self.profile == Profile::Bypass || !self.supported {
+        if self.profile == Profile::Bypass {
             return input;
         }
         // Contain invalid samples before they can poison recursive state.
@@ -132,22 +258,31 @@ impl Engine {
             }
         });
         #[cfg(feature = "neural")]
-        let x = if self.profile == Profile::Air {
-            self.air.as_mut().map_or(x, |air| air.push(x))
+        let x = if self.profile.uses_air() {
+            match (&mut self.air, &mut self.bridge) {
+                (Some(air), Some(bridge)) => bridge.push(x, |v| air.push_residual(v)),
+                (Some(air), None) => air.push(x),
+                _ => x,
+            }
         } else {
             x
         };
-        let wet = if self.profile == Profile::Reference {
+        let wet = if matches!(self.profile, Profile::Reference | Profile::AirOnly)
+            || (self.profile == Profile::Game && !self.custom_eq)
+        {
             x
         } else {
             self.tone.process(x)
         };
-        if self.profile == Profile::Game {
-            // No lookahead or channel-dependent limiter on the game path.
-            let y = wet.map(|v| v * GAME_HEADROOM);
+        if matches!(
+            self.profile,
+            Profile::Game | Profile::Eq | Profile::AirOnly | Profile::EqAir
+        ) {
+            // Touch only an overflowing stereo frame. No envelope or recovery tail.
+            let y = wet;
             let divisor = y[0].abs().max(y[1].abs()).max(1.);
             return y.map(|v| v / divisor);
         }
-        self.peak.process(wet.map(|v| v * HEADROOM))
+        self.peak.process(wet)
     }
 }

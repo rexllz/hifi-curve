@@ -1,69 +1,85 @@
+<img src="docs/logo.svg" width="72" height="72" align="right" alt="">
+
 # Hi-Fi Curve
 
-A small Rust playback processor for Linux. Games, browsers and music players that use normal WirePlumber routing share the filter for their selected stereo device. Existing streams can move into the filter while playing. The physical sink remains the desktop default.
+[**Listen first**](https://rexllz.github.io/hifi-curve/?lang=en) · [**中文介绍与试听**](https://rexllz.github.io/hifi-curve/?lang=zh) · [Blind comparison](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en) · [Controls](docs/controls.md) · [Evidence](#evidence)
 
-**Experimental 0.3.0** runs locally with an optional user service. The audio path requires no account, telemetry or network access. The default profile applies a mild EQ. Neural high-band synthesis requires explicit selection.
+A local stereo playback filter for Linux. Use a five-band **EQ** to change tone, **Air 2** to add a little synthetic treble where a recording appears to lose it, or both. Switch both off to remove the session filters. Games, browsers and music players that follow normal PipeWire and WirePlumber routing can share these settings. Keep the physical headphones or speakers selected.
+
+**0.4.0-dev · Source preview.** The [0.3.0 binary](https://github.com/rexllz/hifi-curve/releases/tag/v0.3.0) predates Air 2, the independent switches and the new routing checks. It has the earlier Game curve and fixed −5 dB trim. Lower the listening level before comparing. The current desktop build runs on the CPU with embedded models and a [local AutoEq table](data/README.md). It requires no GPU, account or network during playback.
 
 ```text
 Native PipeWire / PulseAudio compatibility / routed ALSA
-                 │
-        WirePlumber smart policy
-                 │
-      stereo bus for the chosen device
-                 │
-      optional Air → tone → peak guard
-                 │
-        existing physical output
+                       ↓
+           WirePlumber stereo route
+                       ↓
+           optional Air → optional EQ
+                       ↓
+              existing device
 ```
 
-[Download 0.3.0](https://github.com/rexllz/hifi-curve/releases/tag/v0.3.0) · [Validation and failure cases](docs/validation.md) · [Model and training](model/README.md) · [Security](SECURITY.md)
+## Try it without installing
+
+[Listen to the same five seconds](https://rexllz.github.io/hifi-curve/?lang=en) through MP3, AAC, Opus or an artificial cutoff. Compare decoded input, Air 2 and the original. The [guide source](site/README.md) explains the plots and packaging.
+
+[Open the listening room](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en). Turn other audio effects off for the comparison. Press A to hear the deliberately bandwidth-limited loop, then B to hear Air 2 on the same input. Every play starts at the beginning. Choose **As recorded** or load a local clip and try the 12-trial ABX test. The [offline player](docs/browser.md) runs Rust in WebAssembly. Only the page's own clip is processed.
+
+[![Listening room with the waveform, comparison controls and route information](docs/listening-room.png)](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en)
 
 ## Live dashboard and desktop controls
 
-The [Web UI and Noctalia panel](docs/controls.md) control session profiles, volume and the high-rate preference. The dashboard shows the negotiated rate and DSP delay while audio is playing. Noctalia and Niri are optional.
-
-[Download the Linux x86-64 bundle](https://github.com/rexllz/hifi-curve/releases/download/v0.3.0/hifi-curve-0.3.0-linux-x86_64.tar.gz) for glibc 2.43+ and follow the [checksum and install instructions](docs/controls.md#prebuilt-bundle). To build from source with the prerequisites below, use the following commands.
+Check the [Linux prerequisites](#build-and-try) first. To use the dashboard, add systemd user services, `wpctl`, `xdg-open` and a graphical browser. Use a normal user checkout and review [the installer](install.sh). Noctalia and Niri are optional.
 
 ```sh
-git clone --depth 1 --branch v0.3.0 https://github.com/rexllz/hifi-curve.git
+git clone --depth 1 https://github.com/rexllz/hifi-curve.git
 cd hifi-curve
 ./install.sh
 ~/.local/bin/hifi-control web
 ```
 
-For Noctalia, use `./install.sh --bind-volume` to open the panel with a middle click on the volume icon. The controller uses systemd user services, wpctl and xdg-open. The installer leaves processing off on a fresh setup.
+1. A fresh install leaves processing off. Start a song or video and check **Current path**. Select **EQ** to use a matching headphone curve or a gentle general preset. [Flat](docs/controls.md#session-equalizer) sets all five weights to zero.
+2. With Air off, **Auto setup** selects EQ, Air 2 and a high-rate preference for wired devices. Use the individual switches to keep the current sample rate preference. A first Air switch selects Air 2. If a previous session has Classic selected, choose **Air 2** explicitly.
+3. The switches show the request. The [status bar and panel](docs/controls.md#read-the-top-bar-at-a-glance) show the active path. **EQ+A2** means synthesis is happening now. **EQ** can mean Air 2 is waiting. Mixing two streams or an uncertain input keeps the original, aligned signal and any selected EQ.
+4. To stop the dashboard session, turn both switches off or run `~/.local/bin/hifi-control off`. Closing the tab leaves the effects running. An [upgrade](docs/controls.md#source-and-upgrades) can reuse a running preview's settings with `~/.local/bin/hifi-control reload`.
 
-![Hi-Fi Curve desktop controller](docs/control.png)
+For the optional Noctalia panel use `./install.sh --noctalia`. The [volume shortcut](docs/controls.md#noctalia-and-niri) and [JSON bar widget](docs/controls.md#read-the-top-bar-at-a-glance) are independent. Leave submodules uninitialized for normal use. [Dependabot](data/README.md#updates) tracks AutoEq separately.
 
-## Try it without installing
-
-Download `listening-room.html` from the release, open it locally and choose a file. Compare Original, Reference, Game, Balanced and Air at matched loudness. The [offline player](docs/browser.md) runs the Rust engine in WebAssembly and includes an ABX test. It affects only the selected clip. Stop any system filter before comparing.
+![Dashboard during a 48 kHz demonstration on a virtual 192 kHz stereo output](docs/control.png)
 
 ## Build and try
 
 Use a current Linux session with PipeWire, its filter-chain and LADSPA support, WirePlumber smart filters and an active stereo sink. Tested with PipeWire 1.6.12 and WirePlumber 0.5.21. Build with stable Rust, Cargo, pkg-config, libclang and the PipeWire / SPA development headers. Arch provides them through its Rust toolchain, pkgconf, clang and PipeWire packages. On Debian-family distributions look for pkg-config, libclang-dev, libpipewire-0.3-dev and libspa-0.2-dev. The browser and SDL2 are optional integration-test clients.
 
 ```sh
-git clone --branch v0.3.0 https://github.com/rexllz/hifi-curve.git
+git clone https://github.com/rexllz/hifi-curve.git
 cd hifi-curve
-cargo build --release --locked
+cargo build --release --locked --features neural --workspace --lib --bins
 ./target/release/hifi-curve status
-./target/release/hifi-curve run balanced
+./target/release/hifi-curve run eq
 ```
 
 Keep the terminal open. Start playback in any normal client, then run the status command in a second terminal. Look for incoming streams, two active return channels and no unexpected direct streams. The status command distinguishes application formats, the estimated filter clock and the sink format. A confirmed DSP delay means the server reports the expected frame count. Press **Ctrl+C** to stop the foreground session. Leave the sound card selected in the desktop. A mixer can list an additional filter endpoint while it runs.
 
-The following commands are individual trials. Stop one before starting another.
+In the table, use `target/release/` before a command to run it from the checkout. The session controller needs its service dependencies. The foreground trials are independent. Stop one before starting another.
 
-| Foreground command | Processing | Additional DSP delay at 48 kHz |
+| Command | Processing | Additional DSP delay at 48 kHz |
 | --- | --- | ---: |
-| `hifi-curve run balanced` | Five fixed bands, slow linked adaptation and peak guard | 1.17 ms |
-| `hifi-curve run game` | Same fixed tone, no lookahead, −5 dB headroom, requests 128 frames at 48 kHz | 0 ms |
-| `hifi-curve run reference` | Flat tone, −2 dB headroom and the same peak guard as Balanced | 1.17 ms |
-| `hifi-curve run air` | Experimental synthesis at 48 kHz, then Balanced | 6.17 ms |
-| `hifi-curve run balanced --high-rate` | Suggest up to 192 kHz on a capable wired device | Depends on the negotiated rate |
+| `hifi-control off` | Both off, remove session filters | 0 ms |
+| `hifi-curve run eq` | Device match or gentle five-band EQ | 0 ms |
+| `hifi-curve run air-only` | Classic Air alone | 5 ms |
+| `hifi-curve run eq-air` | Classic Air followed by EQ | 5 ms |
+| `hifi-curve run air-only --adaptive` | Follow the live spectrum and output, leave EQ off | 5 ms |
+| `hifi-curve run auto` | Adaptive Air, EQ and wired high-rate preference | 5 ms |
+| `hifi-curve run eq --high-rate` | Suggest up to 192 kHz on a capable wired device | 0 ms |
+| `hifi-curve run eq-air --high-rate` | Classic and EQ at supported rates, prefer high wired rates | 5 ms |
 
-To include Air in a source build, use `cargo build --release --locked --features neural`. The default cargo build omits the FFT dependency and the model. The per-user installer includes both for easy comparison and leaves Air switched off. At rates other than 48 kHz the Air profile uses Balanced. High-rate preference is available with Balanced and Reference. For exact unprocessed routing, exit the foreground program or stop the service.
+The two switches cover normal stereo playback across applications. They use no fixed attenuation or lookahead limiter. If a stereo frame exceeds full scale, only that frame is scaled to fit. Large boosts can still cause distortion and intersample overs. The old `balanced`, `reference`, `game` and `air` commands keep their previous behavior for compatibility, including the older limiter where applicable.
+
+The command above includes both Air models. A plain `cargo build` omits them. The per-user installer includes both and leaves Air switched off. **Playback runs on the CPU**. No GPU, vendor runtime or model download is required. For unprocessed routing, exit the foreground program or stop the service.
+
+[Adaptive Air](docs/adaptive.md) looks for missing upper bands in the decoded samples, even when the application reports 48 kHz. It accounts for a narrow output, wireless playback and simultaneous streams. The original Air model remains the default for `air-only` and `eq-air`. A 192 kHz graph creates more samples per second. Synthesizing plausible high frequencies cannot undo lossy encoding or reproduce the original master. The [separate Rust trainer](training/README.md) can compare CPU and Vulkan speed locally.
+
+Classic Air runs only at 48 kHz by default. Enable **High rates** or add `--high-rate` to `air-only` or `eq-air` for [multirate playback](docs/design.md#multirate-air). Adaptive follows supported clocks even with the high-rate preference off. Air adds about 8.34 ms at 44.1 kHz and 6.67 ms at 88.2, 96, 176.4 or 192 kHz. These figures exclude system and hardware buffering. The model analyzes a 48 kHz copy. Only the estimated correction is converted back and added to the original signal. Unsupported rates keep the existing fallback.
 
 ## Install for one user
 
@@ -77,21 +93,21 @@ The installer copies both commands, the DSP library and a user unit. It preserve
 After stopping the foreground process, choose any of the following user-service actions.
 
 ```sh
-hifi-curve on balanced
-hifi-curve on game
-hifi-curve on balanced --high-rate
+hifi-curve on eq
+hifi-curve on eq-air --adaptive
+hifi-curve on eq --high-rate
 hifi-curve status --json
 hifi-curve off
 ```
 
-`on` enables login startup and restarts the service. Bare `on` reuses the last saved profile. `off` stops the service and disables autostart. Profile changes re-create the filters, so a short interruption is possible. No daemon restart or system-level installation is needed.
+`on` restarts the service and enables login startup. Stop a dashboard preview with `hifi-control off` first. Bare `on` reuses the last saved profile. New settings are written to `service-v4.conf` so an older installation can keep reading its original file. If a service command fails, the CLI tries to restore the previous profile and session state. `off` stops the service and disables autostart. Profile changes re-create the filters, so a short interruption is possible. No daemon restart or system-level installation is needed.
 
 To remove the [optional controls](docs/controls.md#remove-the-integration), stop the preview and remove any volume binding first. To remove the engine, run `hifi-curve off`, delete just the following files and run `systemctl --user daemon-reload`. The configuration root follows XDG_CONFIG_HOME, normally `~/.config`.
 
 - `~/.local/bin/hifi-curve`
 - `~/.local/lib/hifi-curve/libhifi_curve.so`
 - `~/.config/systemd/user/hifi-curve.service`
-- `~/.config/hifi-curve/service.conf` if a profile was saved
+- `~/.config/hifi-curve/service-v4.conf` and the older `~/.config/hifi-curve/service.conf` if saved
 
 ## Rates, routing and limits
 
@@ -99,7 +115,7 @@ To remove the [optional controls](docs/controls.md#remove-the-integration), stop
 * Device-backed stereo FL/FR sinks are eligible. A two-channel sink without positions is accepted. Mono headset calls, true surround sinks, existing virtual endpoints and microphone chains are left alone. A game already downmixed to stereo is eligible. Stereo Bluetooth can be processed before encoding. No codec, profile, volume or default device is chosen by the program.
 * ALSA hardware-exclusive, encoded passthrough, manual JACK connections, unusual policies, virtual-device chains and role-specific routing can bypass the effect. Check actual links. A direct path is useful for bit-transparent listening. The active filter changes samples.
 * `--high-rate` checks advertised raw stereo formats, in order 192, 176.4, 96 and 88.2 kHz. It sets a PipeWire rate suggestion only on eligible wired outputs. The graph may decline it while busy or if a rate is absent from the server's allowed set. A filter can influence the shared graph quantum and rate when active. Source and sink formats can differ. `status` reports negotiated PCM formats, which do not identify the original master or prove a downstream DAC clock.
-* At 44.1/48 kHz, 4× windowed-sinc interpolation estimates peaks between samples. At 88.2/96 kHz it uses 2×. This detector leaves samples at the graph rate. The transport conversion for a higher-rate graph is performed by PipeWire. The optional recommendations in [the design notes](docs/design.md) describe resampling quality settings. No process forces system metadata.
+* In legacy peak-protected profiles at 44.1/48 kHz, 4× windowed-sinc interpolation estimates peaks between samples. At 88.2/96 kHz it uses 2×. This detector leaves samples at the graph rate. The transport conversion for a higher-rate graph is performed by PipeWire. The optional recommendations in [the design notes](docs/design.md) describe resampling quality settings. No process forces system metadata.
 * There is no universal measured headphone correction. The reference describes a musical preference from seven example excerpts. Low-bitrate artifacts, channel mapping errors and headset call mode need separate diagnosis.
 
 ## Troubleshooting
@@ -107,21 +123,18 @@ To remove the [optional controls](docs/controls.md#remove-the-integration), stop
 | Symptom | First check |
 | --- | --- |
 | No effect in a game or browser | Run `hifi-curve status` during playback. Confirm a stereo device, incoming streams and both return links. Check for a direct or exclusive route. |
-| The DAC stays at 48 kHz | Check the negotiated sink rate separately from the client format. Stop other playback before trying `balanced --high-rate`. A 192 kHz transport cannot recover lost frequencies. |
+| The DAC stays at 48 kHz | Check the negotiated sink rate separately from the client format. Stop other playback before trying `eq --high-rate`. A 192 kHz transport cannot recover lost frequencies. |
 | The sound becomes dull during calls | Check the Bluetooth profile and channel count. The filter skips headset call mode. |
-| Air sounds harsh or changes little | Compare with Balanced at matched loudness. Air only synthesizes at 48 kHz with sufficient evidence of a cutoff. |
-| Silence or unexpected volume | Lower the volume and stop the foreground process or run `hifi-curve off`. Confirm normal direct playback before restarting. |
+| Air sounds harsh or changes little | Check the effective mode and compare at matched loudness. Air can leave an entire lossy recording unchanged when it does not detect a supported cutoff. |
+| Silence or unexpected volume | Lower the volume. End a foreground process with Ctrl+C or use `hifi-control off` for this session. Check direct playback before restarting. |
 
 ## Evidence
 
-In the [0.2 evaluation](docs/validation.md), Air reduced the mean 12–20 kHz envelope error on AAC 96 kb/s from 11.699 to 10.751 dB across 32 new recordings. Opus 96 showed no measurable benefit. On the older regression panel, cases worsening by more than 1 dB fell from 20 to 5 out of 320, with smaller improvements on AAC. These measurements say nothing about listener preference.
-
-The isolated playback matrix tests Firefox alongside SDL clients on a virtual sink. The earlier report also covers routed ALSA and a Windows XAudio2 probe through Wine. Commercial games and physical playback latency remain unverified.
-
-Read the [earlier results and reproduction commands](docs/results.md), [evaluation protocol](docs/method.md), [model card](model/README.md) and [research notes](docs/research.md). The [browser lab](docs/browser.md) runs the same DSP offline on your own clips.
-
-[![Offline listening room with a six-second stereo clip and the Balanced EQ response](docs/listening-room.png)](docs/browser.md)
+- **Ordinary playback.** [Air 2 results](docs/adaptive.md#final-87-recording-check) include 87 previously unused recordings. Of 855 degraded variants from the 57 with adequate reference treble, 392 reduced 12–20 kHz spectral magnitude error by at least one percentage point, 442 changed less and 21 worsened by that much. The mean improvement was 3.59 pp and the median was 0.42 pp. The strongest results were on low-bitrate MP3. Opus at 96 kb/s showed little change. This measures a spectral difference. Listener preference remains untested.
+- **Latency and reliability.** [Isolated tests](docs/integration.md) cover SDL, Firefox, AAC and Opus playback, routed ALSA, link failures, policy restarts and two ten-minute runs on virtual outputs. Both runs recorded zero tracked PipeWire errors. At 48 kHz Air adds 5 ms of DSP delay. Physical latency, individual commercial games and specific DAC or Bluetooth combinations need local verification.
+- **More processing time.** [84 training runs](training/studies/README.md) explored different context lengths, features and widths. [Four later runs](training/studies/calibration.md) taught a second stage to shape the correction. Neither heavier approach passed its full screen. The [5 ms versus 65 ms listening lab](https://rexllz.github.io/hifi-curve/listening-lab.html?lang=en) lets you compare the two complete systems.
+- **Reproduce.** See the [Air 2 model card](model/adaptive/README.md), [training guide](training/README.md), [signal path](docs/design.md), [security notes](SECURITY.md) and earlier [0.2](docs/validation.md) and [0.1](docs/results.md) reports. The test sets and metrics differ between generations.
 
 ## License
 
-MIT for the project code and original learned weights. [Third-party notices](THIRD_PARTY.txt) cover locked Rust dependencies. PipeWire, WirePlumber, SDL, Firefox and the offline acquisition or encoding tools are separate system programs or libraries with their own licenses. The source distribution contains no music or third-party model checkpoints. See [contributing](CONTRIBUTING.md) for release checks.
+MIT for the project code and original learned weights. [Third-party notices](THIRD_PARTY.txt) cover the playback workspace. The optional trainer has its own dependency lockfile. PipeWire, WirePlumber, SDL, Firefox and the offline acquisition or encoding tools are separate system programs or libraries with their own licenses. The controller includes a [CC0 demo excerpt](control/assets/README.md). The adaptive model directory includes no recordings or third-party checkpoints. See [contributing](CONTRIBUTING.md) for release checks.

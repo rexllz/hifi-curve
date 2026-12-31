@@ -4,8 +4,23 @@ use ebur128::{EbuR128, Mode};
 use hifi_curve::{Engine, Profile};
 use std::{f32::consts::TAU, hint::black_box, time::Instant};
 
+#[path = "../tests/fixtures/air.rs"]
+mod probe;
+
 fn exercise(rate: u32, block: usize, mode: Profile) {
-    let mut fx = Engine::new(rate, mode);
+    let multi = mode == Profile::EqAir;
+    let mut fx = Engine::for_graph(rate, mode, multi);
+    let adaptive = std::env::args().any(|s| s == "--adaptive");
+    #[cfg(feature = "neural")]
+    if adaptive {
+        fx = fx.with_adaptive(hifi_curve::adaptive::Network::bundled());
+        fx.set_route(hifi_curve::live::Route {
+            source_hz: Some(rate),
+            device_hz: Some(rate),
+            streams: 1,
+            ..Default::default()
+        });
+    }
     let mut seed = 3726183u32;
     let mut noise = || {
         seed ^= seed << 13;
@@ -15,6 +30,10 @@ fn exercise(rate: u32, block: usize, mode: Profile) {
     };
     let signal: Vec<_> = (0..rate as usize)
         .map(|i| {
+            if multi {
+                let x = probe::carriers(i, rate as usize);
+                return [0.04 * x, -0.03 * x];
+            }
             let t = i as f32 / rate as f32;
             let x = (TAU * 8217. * t).sin() * 0.21
                 + (TAU * 10600. * t).sin() * 0.18
@@ -30,6 +49,19 @@ fn exercise(rate: u32, block: usize, mode: Profile) {
         .collect();
     let mut meter = EbuR128::new(2, rate, Mode::TRUE_PEAK).unwrap();
     let out: Vec<_> = signal.iter().map(|v| fx.process(*v)).collect();
+    if multi {
+        // Keep the probe honest if the gate changes. Compare the end of
+        // the warm-up with a delay-aligned EQ-only reference outside timing.
+        let mut eq = Engine::new(rate, Profile::Eq);
+        let mut diff = 0f32;
+        for (i, (y, x)) in out[fx.latency()..].iter().zip(&signal).enumerate() {
+            let direct = eq.process(*x);
+            if i >= signal.len() / 2 {
+                diff = diff.max((y[0] - direct[0]).abs());
+            }
+        }
+        assert!(diff > 1e-5, "Air did not trigger at {rate} Hz");
+    }
     meter.add_frames_f32(out.as_flattened()).unwrap();
     let dbtp = 20.
         * meter
@@ -60,7 +92,11 @@ fn exercise(rate: u32, block: usize, mode: Profile) {
     let missed = times.iter().filter(|t| **t as f64 >= deadline).count();
     println!(
         "{},{rate},{block},{count},{:.3},{:.3},{:.3},{:.3},{:.3},{:.4},{missed},{dbtp:.3}",
-        mode.name(),
+        if adaptive {
+            "adaptive-eq-air"
+        } else {
+            mode.name()
+        },
         deadline / 1000.,
         average / 1000.,
         p99 / 1000.,
@@ -74,6 +110,20 @@ fn main() {
     println!(
         "profile,rate_hz,block,blocks,budget_us,mean_us,p99_us,p999_us,max_us,mean_budget_pct,late,estimated_output_dbtp"
     );
+    if std::env::args().any(|s| matches!(s.as_str(), "--multirate" | "--adaptive")) {
+        assert!(Profile::EqAir.available(), "Build with --features neural");
+        for (rate, block) in [
+            (44100, 128),
+            (48000, 128),
+            (88200, 256),
+            (96000, 256),
+            (176400, 512),
+            (192000, 512),
+        ] {
+            exercise(rate, block, Profile::EqAir);
+        }
+        return;
+    }
     for profile in [
         Profile::Game,
         Profile::Balanced,

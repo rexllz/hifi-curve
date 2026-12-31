@@ -31,49 +31,92 @@ h2{font-size:17px;font-weight:560;margin:0 0 14px}
 .metrics,.profiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 .metrics{margin-top:12px;padding-top:16px;border-top:1px solid var(--edge)}
 .metrics b{font-size:19px;font-weight:500;font-variant-numeric:tabular-nums}
-.profiles button{text-align:left;padding:15px}
-.profiles button[aria-pressed=true],#off[aria-pressed=true]{color:#102b22;background:var(--mint);border-color:var(--mint)}
-.profiles button[aria-pressed=true] small{color:#2a5246}
-.profiles button:before{content:"";display:block;width:10px;height:10px;border-radius:50%;border:1px solid currentColor;margin:0 0 12px}
-.profiles button[aria-pressed=true]:before{background:currentColor}
-.profiles b{font-size:18px;font-weight:600}
+.profiles{grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+.profiles label{cursor:pointer;padding:14px 18px;border:1px solid var(--edge);border-radius:14px}
+.profiles label:has(:checked){background:#203d34;border-color:var(--mint)}
+.profiles b{font-size:18px}
+.profiles input{appearance:none;flex:none;border-radius:20px;width:42px;height:24px;background:#4a615a;margin:0 0 0 auto;padding:3px}
+.profiles input:before{content:"";display:block;width:18px;height:18px;background:var(--ink);border-radius:50%}
+.profiles input:checked{background:var(--mint)}
+.profiles input:checked:before{background:#132520;transform:translateX(18px)}
 #hint{min-height:20px;margin-bottom:0}
 #notice{color:#ffdb97}
 input{accent-color:var(--mint);cursor:pointer}
-input[type=checkbox]{width:19px;height:19px}
 input[type=range]{width:100%;min-width:40px;flex:1}
 output{min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
 footer{justify-content:space-between}
-#rate{margin-top:20px;padding-top:17px;border-top:1px solid var(--edge)}
-#rate span{flex:1}
 #mute{min-width:99px}
-@media(max-width:700px){main{padding:18px 0}.metrics,.profiles{grid-template-columns:repeat(2,1fr)}section{padding:17px}.row,header{gap:9px}#chart text{font-size:20px}footer{display:block}.profiles button{padding:11px}.profiles small{font-size:12px}#off{padding:9px}header small{font-size:12px}#rate{align-items:start}}
+#airMode,.audition{margin:16px 0 0;flex-wrap:wrap;gap:9px}
+#airMode{background:#10201b;padding:13px;border-radius:14px}
+#airReadout{flex:1;min-width:185px;line-height:1.6}
+#activity{margin-top:6px;width:100%;height:5px;background:#2c433c;border-radius:6px;overflow:hidden}
+#activity span{display:block;height:100%;width:0;background:var(--mint)}
+#airMode button,.audition button{padding:8px 12px;font-size:14px}
+#airMode button[aria-pressed=true]{background:var(--mint);color:#102b22}
+.audition small{flex:1;min-width:160px}
+[hidden]{display:none!important}
+@media(max-width:700px){main{padding:18px 0}.metrics,.profiles{grid-template-columns:repeat(2,1fr)}section{padding:17px}.row,header{gap:9px}#chart text{font-size:20px}footer{display:block}.profiles{grid-template-columns:1fr}.profiles label{padding:10px}header small{font-size:12px}}
+#presets{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:20px}
+#presets button{font-size:14px;padding:6px 12px;border-radius:30px}
+#presets button[aria-pressed=true],#apply{background:var(--mint);color:#102b22}
+#bands .row{margin:11px 0}
+#bands label span{min-width:82px;font-variant-numeric:tabular-nums}
+#bands output{min-width:85px}
+#eqActions{flex-wrap:wrap;margin-top:18px}
+#eqNote{flex:1;min-width:165px}
+#eqPanel h2{margin:0}#eqPanel p{margin-top:6px}
+#hint{margin:14px 0 0;line-height:1.45;color:var(--ink);min-height:0}
+#others{margin-top:5px;line-height:1.45}
+#airReadout{min-width:min(200px,100%)}
+.metrics>*{min-width:0;overflow-wrap:anywhere}
+.metrics small{margin-bottom:5px}
+#off{font-size:14px;padding:8px 12px;flex-shrink:0}
+#live{white-space:nowrap}
+@media(max-width:410px){header svg{display:none}#bands label span{min-width:59px;font-size:13px}#bands output{font-size:13px;min-width:62px}.profiles .row{gap:8px}#eqStatus{text-align:right}}
 </style>
 <script src="/panel.js" defer></script></head>
 <body><main>
 <header><svg width="40" height="32" viewBox="0 0 40 32" aria-hidden="true"><path d="M3 14v5m7-12v18M17 2v28m7-19v10m7-15v20m7-13v6" fill="none" stroke="#acedd2" stroke-width="3.4" stroke-linecap="round"/></svg>
 <strong>Hi-Fi Curve</strong><small class="push" id="live">Connecting</small></header>
 <section>
-<div class="row"><div id="device"><div class="tag">Default output</div><h1 id="name">Reading device…</h1></div><button id="off" disabled>Off</button></div>
+<div class="row"><div id="device"><div class="tag">Default output</div><h1 id="name">Reading device…</h1></div><button id="off" disabled>Turn off</button></div>
 <p id="notice" role="alert" hidden></p>
-<svg viewBox="0 0 870 156" id="chart" role="img" aria-label="Static EQ response, excluding adaptation, trim and limiting">
+<svg viewBox="0 0 870 156" id="chart" role="img" aria-label="Five-band EQ response">
 <defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#82efbd" stop-opacity=".27"/><stop offset="1" stop-color="#82efbd" stop-opacity="0"/></linearGradient></defs>
 <path d="M52 22H848 M52 71H848 M52 120H848" stroke="#39544b" stroke-dasharray="4 5"/>
-<text y="26">+1</text><text y="75">0 dB</text><text y="124">−1</text>
+<text id="topDb" y="26">+1</text><text y="75">0 dB</text><text id="bottomDb" y="124">−1</text>
 <path id="area" fill="url(#shade)"/><path id="path"/><g id="ticks"/></svg>
-<small id="caption">Fixed EQ · before adaptation and peak protection</small>
-<div class="metrics"><div><small>Input</small><b id="input">—</b></div><div><small>Active profile</small><b id="effective">—</b></div><div><small>Output</small><b id="output">—</b></div><div><small>DSP delay</small><b id="delay">—</b></div></div>
+<small id="caption">EQ response</small>
+<div class="metrics"><div><small>Input PCM</small><b id="input">—</b></div><div><small>Current path</small><b id="effective">—</b></div><div><small>Output PCM</small><b id="output">—</b></div><div><small>DSP delay</small><b id="delay">—</b></div></div>
+<p id="hint" aria-live="polite"></p><small id="others" hidden></small>
+<button id="retry" hidden disabled>Filter unavailable · Retry session</button>
 </section>
 <section>
-<h2>Listening profile</h2>
 <div class="profiles">
-<button value="balanced" disabled><b>Balanced</b><small>Adaptive EQ</small></button>
-<button value="air" disabled><b>Air</b><small>Neural · 48 kHz</small></button>
-<button value="game" disabled><b>Game</b><small>Zero lookahead</small></button>
-<button value="reference" disabled><b>Reference</b><small>Flat EQ</small></button>
+<label class="row"><span><b>EQ</b><small>Five bands · presets or custom</small></span><input type="checkbox" role="switch" id="eq" disabled></label>
+<label class="row"><span><b>Air</b><small id="airHelp">48 kHz model · CPU</small></span><input type="checkbox" role="switch" id="air" disabled></label>
+<label class="row"><span><b>High rates</b><small id="rateHelp">Wired · up to 192 kHz</small></span><input type="checkbox" role="switch" id="high" disabled></label>
 </div>
-<label class="row" id="rate"><span>Prefer high sample rates<small id="rateHelp">Up to 192 kHz on compatible wired outputs</small></span><input id="high" type="checkbox" disabled></label>
-<p id="hint" aria-live="polite"></p>
+<div id="airMode" class="row">
+<button id="auto" disabled>Auto setup</button>
+<button id="classic" aria-pressed="false" hidden disabled>Classic</button>
+<button id="adaptive" aria-pressed="false" hidden disabled>Air 2</button>
+<div id="airReadout"><small id="analysis">EQ + Air 2 + wired high rates</small>
+<div id="activity" hidden aria-hidden="true"><span></span></div></div>
+</div>
+<div class="row audition">
+<small>Minifunk · ADnova · 48 kHz stereo<br><span id="listening">Each play starts at 0:00</span> · 4 passes</small>
+<button id="demo" disabled>Play original</button>
+<button id="limited" disabled>Play 10 kHz cut</button>
+<button id="stop" disabled>Stop</button></div>
+<button hidden id="legacy" disabled>Stop legacy processing</button>
+</section>
+<section id="eqPanel">
+<div class="row"><h2>Equalizer</h2><small class="push" id="eqStatus"></small></div>
+<p>Pick a preset or move the sliders, then press Apply. <b>Use auto</b> selects a matching device curve or the gentle default.</p>
+<div id="presets"></div><div id="bands"></div>
+<div class="row" id="eqActions"><small id="eqNote"></small>
+<button id="reset" disabled>Use auto</button><button id="apply" disabled>Apply EQ</button></div>
 </section>
 <section class="row"><button id="mute" disabled>Mute</button><input id="volume" aria-label="System output volume" type="range" min="0" max="100" disabled><output id="level" for="volume">—</output></section>
 <footer><span>Local session · Login settings stay unchanged</span><span>PipeWire &nbsp; / &nbsp; WirePlumber</span></footer>

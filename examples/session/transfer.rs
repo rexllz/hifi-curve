@@ -4,6 +4,63 @@ use crate::{Result, Rig, Task, ensure, wait_for};
 use hifi_curve::{Engine, Profile, Stereo};
 use std::fs;
 
+#[path = "../../tests/fixtures/air.rs"]
+mod probe;
+
+// The impulse/noise transfer test exercises a closed gate. Follow it with
+// a separate sustained probe so a silent or missing neural branch fails too.
+fn append_probe(src: &mut Vec<Stereo>, rate: usize) {
+    src.extend((0..rate * 5 / 4).map(|i| {
+        let x = 0.03 * probe::carriers(i, rate);
+        let angle = std::f64::consts::TAU * 39000. * i as f64 / rate as f64;
+        let pilot = 0.06 * angle.sin() as f32;
+        [x + pilot, x - pilot]
+    }));
+    src.extend(std::iter::repeat_n([0.; 2], rate / 4));
+}
+
+fn check_probe(data: &[[f32; 4]], dry: usize, wet: usize, rate: usize) -> Result<()> {
+    // Taps start at the first impulse (0.5 s). Use 3.0–3.2 s for integer
+    // cycles after the gate settles. Independent clients can start on a
+    // different analysis hop, so measure magnitudes here.
+    let begin = 5 * rate / 2;
+    let len = rate / 5;
+    ensure(
+        data.len() >= wet.max(dry) + begin + len,
+        "truncated Air probe",
+    )?;
+    let amplitude = |start: usize, ch: usize, hz: f64| {
+        let mut a = 0.;
+        let mut b = 0.;
+        for i in 0..len {
+            let x = f64::from(data[start + begin + i][ch]);
+            let (s, c) = (std::f64::consts::TAU * hz * i as f64 / rate as f64).sin_cos();
+            a += x * s;
+            b += x * c;
+        }
+        2. * a.hypot(b) / len as f64
+    };
+    let added = |start, ch| {
+        (0..6)
+            .map(|i| amplitude(start, ch, 14500. + f64::from(i) * 1000.))
+            .fold(0., f64::max)
+    };
+    for c in 0..2 {
+        let high = added(wet, c);
+        let pilot = amplitude(wet, c, 39000.);
+        ensure(
+            added(dry, c + 2) < 1e-6 && high > 1e-5,
+            "missing Air correction",
+        )?;
+        ensure((pilot - 0.06).abs() < 1e-5, "lost native 39 kHz pilot")?;
+        eprintln!(
+            "PASS  channel {} Air peak {high:.7}, native 39 kHz pilot {pilot:.7}",
+            c + 1
+        );
+    }
+    Ok(())
+}
+
 fn stimulus(rate: usize) -> Vec<Stereo> {
     let mut x = vec![[0.; 2]; rate * 2];
     let mut seed = 781182419u32;
@@ -20,9 +77,20 @@ fn stimulus(rate: usize) -> Vec<Stereo> {
     x
 }
 
-fn measure(rig: &Rig, profile: Profile, rate: u32, quantum: u32) -> Result<i64> {
+fn measure(
+    rig: &Rig,
+    profile: Profile,
+    rate: u32,
+    quantum: u32,
+    eq: Option<&str>,
+    multi: bool,
+) -> Result<i64> {
     let frames = rate as usize;
-    let src = stimulus(frames);
+    let mut src = stimulus(frames);
+    let probe = multi && profile == Profile::AirOnly && rate == 192000;
+    if probe {
+        append_probe(&mut src, frames);
+    }
     let wave = rig.home.path().join("stimulus.pcm");
     let output = rig.home.path().join("stereo-taps.pcm");
     fs::write(
@@ -77,7 +145,7 @@ fn measure(rig: &Rig, profile: Profile, rate: u32, quantum: u32) -> Result<i64> 
         )?;
     }
     if profile != Profile::Bypass {
-        let expected = profile.delay_frames(rate);
+        let expected = profile.plan(rate, multi).1;
         wait_for("reported delay and graph sampling rate", || {
             let outputs = rig.status()?;
             if play.0.try_wait()?.is_some() {
@@ -89,8 +157,28 @@ fn measure(rig: &Rig, profile: Profile, rate: u32, quantum: u32) -> Result<i64> 
                 n["running"] == true
                     && n["profile"] == profile.name()
                     && n["filter_rate_hz"] == rate
+                    && (!rig.adaptive || n["air_status"]["tracked_streams"] == 1)
+                    && (!multi
+                        || (n["air_model_rate_hz"] == 48000
+                            && n["effective_profile"] == profile.name()))
                     && n["algorithmic_delay_frames"] == expected
                     && n["reported_delay_frames"] == expected
+            }))
+        })?;
+    }
+    if probe && rig.adaptive {
+        wait_for("adaptive meter on the limited probe", || {
+            let outputs = rig.status()?;
+            if play.0.try_wait()?.is_some() {
+                return Err(format!("no correction observed {outputs:?}").into());
+            }
+            Ok(outputs.iter().any(|n| {
+                n["air_status"]["activity_percent"]
+                    .as_u64()
+                    .is_some_and(|p| p > 10)
+                    && n["air_status"]["edge_hz"]
+                        .as_u64()
+                        .is_some_and(|edge| (12000..=16000).contains(&edge))
             }))
         })?;
     }
@@ -114,7 +202,20 @@ fn measure(rig: &Rig, profile: Profile, rate: u32, quantum: u32) -> Result<i64> 
     let first = |ch: usize| data.iter().position(|f| f[ch].abs() > 0.05);
     let dry = first(2).ok_or("missing dry tap")?;
     let wet = first(0).ok_or("missing output tap")?;
-    let mut fx = Engine::new(rate, profile);
+    let mut fx = Engine::for_graph(rate, profile, multi);
+    #[cfg(feature = "neural")]
+    if rig.adaptive {
+        fx = fx.with_adaptive(hifi_curve::adaptive::Network::bundled());
+        fx.set_route(hifi_curve::live::Route {
+            source_hz: Some(rate),
+            device_hz: Some(rate),
+            streams: 1,
+            ..Default::default()
+        });
+    }
+    if let Some(weights) = eq {
+        fx = fx.with_eq(hifi_curve::eq::parse(weights)?);
+    }
     let expected: Vec<_> = src.iter().map(|x| fx.process(*x)).collect();
     let lag = wet as i64 - dry as i64;
     ensure(data.len() >= dry.max(wet) + frames, "truncated taps")?;
@@ -146,10 +247,13 @@ fn measure(rig: &Rig, profile: Profile, rate: u32, quantum: u32) -> Result<i64> 
         db(0) < -95. && db(1) < -65.,
         "waveform does not match Rust reference",
     )?;
+    if probe {
+        check_probe(&data, dry, wet, frames)?;
+    }
     Ok(lag)
 }
 
-pub fn tests(rig: &Rig, full: bool) -> Result<()> {
+pub fn tests(rig: &Rig, full: bool, multi: bool) -> Result<()> {
     let mut cases = vec![(48000u32, 256u32)];
     if full {
         cases.extend([
@@ -159,6 +263,11 @@ pub fn tests(rig: &Rig, full: bool) -> Result<()> {
             (96000, 512),
             (192000, 1024),
         ]);
+        if multi {
+            cases.extend([(88200, 512), (176400, 1024)]);
+        }
+    } else if multi {
+        cases.push((192000, 1024));
     }
     println!("profile,rate_hz,quantum,lag_samples,lag_ms,dsp_samples,dry_error_db,output_error_db");
     for (rate, q) in cases {
@@ -166,28 +275,47 @@ pub fn tests(rig: &Rig, full: bool) -> Result<()> {
         // session, desktop metadata or hardware devices are accessible here.
         rig.metadata("clock.force-rate", rate)?;
         rig.metadata("clock.force-quantum", q)?;
-        let direct = measure(rig, Profile::Bypass, rate, q)?;
+        let direct = measure(rig, Profile::Bypass, rate, q, None, false)?;
         for profile in [
+            Profile::Eq,
+            Profile::AirOnly,
+            Profile::EqAir,
             Profile::Game,
             Profile::Balanced,
             Profile::Reference,
             Profile::Air,
         ] {
-            if !profile.available() {
+            if !profile.available()
+                || (multi && !matches!(profile, Profile::AirOnly | Profile::EqAir))
+            {
                 continue;
             }
-            let mut controller = rig.run(profile.name(), false)?;
-            let lag = measure(rig, profile, rate, q)?;
+            let mut controller = rig.run(profile.name(), multi)?;
+            let lag = measure(rig, profile, rate, q, None, multi)?;
             controller.stop()?;
             wait_for("filter teardown", || {
                 Ok(rig.status()?.iter().all(|n| n["profile"].is_null()))
             })?;
-            let dsp = Engine::new(rate, profile).latency() as i64;
+            let dsp = profile.plan(rate, multi).1 as i64;
             let extra = lag - direct - dsp;
             ensure(
                 (0..=i64::from(q)).contains(&extra),
                 "graph exceeded one extra quantum",
             )?;
+        }
+        if !multi && rate == 48000 && q == 256 {
+            let weights = Some("1.25,-1,2,0.25,-0.75");
+            let mut controller = rig.run_with_eq("game", false, weights)?;
+            let lag = measure(rig, Profile::Game, rate, q, weights, false)?;
+            controller.stop()?;
+            wait_for("EQ teardown", || {
+                Ok(rig.status()?.iter().all(|n| n["profile"].is_null()))
+            })?;
+            ensure(
+                (0..=i64::from(q)).contains(&(lag - direct)),
+                "custom EQ exceeded the buffer budget",
+            )?;
+            eprintln!("PASS  custom Game EQ matched the standalone engine");
         }
     }
     Ok(())

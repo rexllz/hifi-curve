@@ -1,0 +1,56 @@
+name: AutoEq index
+on:
+  pull_request:
+  push:
+    branches: [main]
+    paths:
+      - upstream/AutoEq
+      - .gitmodules
+      - .github/workflows/autoeq.yml
+      - .github/actions/rebuild-autoeq/action.yml
+      - examples/autoeq.rs
+      - examples/autoeq/**
+      - src/model_key.rs
+      - src/tone.rs
+      - data/autoeq.*
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  preview:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: false
+      - uses: ./.github/actions/rebuild-autoeq
+      - name: Summarize proposed changes
+        run: |
+          git diff --stat -- data/ >> "$GITHUB_STEP_SUMMARY"
+          git diff -- data/autoeq.lock >> "$GITHUB_STEP_SUMMARY"
+
+  refresh:
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    concurrency: autoeq-main
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: false
+      - uses: ./.github/actions/rebuild-autoeq
+      - name: Publish only verified generated files
+        run: |
+          git add -- data/autoeq.lock data/autoeq.tsv
+          if git diff --cached --quiet; then exit 0; fi
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git commit -m 'Refresh the embedded AutoEq index from the reviewed pin'
+          git push origin HEAD:main

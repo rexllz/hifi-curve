@@ -1,6 +1,10 @@
 use hifi_curve::{Engine, Profile};
 use std::f32::consts::TAU;
 
+#[cfg(feature = "neural")]
+#[path = "fixtures/air.rs"]
+mod probe;
+
 fn noise(state: &mut u32) -> f32 {
     *state ^= *state << 13;
     *state ^= *state >> 17;
@@ -143,5 +147,159 @@ fn air_does_not_turn_an_isolated_tone_into_a_chord() {
         if i >= N {
             assert_eq!(y, x[i - N]);
         }
+    }
+}
+
+#[test]
+fn game_preserves_nominal_samples_and_links_overloads() {
+    let mut seed = 265;
+    for rate in [44100, 48000, 96000, 192000] {
+        let mut fx = Engine::new(rate, Profile::Game);
+        assert_eq!(fx.latency(), 0);
+        for _ in 0..12000 {
+            let x = [noise(&mut seed), noise(&mut seed)];
+            assert_eq!(fx.process(x).map(f32::to_bits), x.map(f32::to_bits));
+        }
+        assert_eq!(fx.process([2., -0.5]), [1., -0.25]);
+        assert_eq!(fx.process([0.3, 0.1]), [0.3, 0.1]);
+    }
+}
+
+#[test]
+fn custom_curve_changes_game_but_not_reference() {
+    let eq = [0., 0., 3., 0., 0.];
+    let mut fx = Engine::new(48000, Profile::Game).with_eq(eq);
+    let mut a = Engine::new(48000, Profile::Reference).with_eq(eq);
+    let mut b = Engine::new(48000, Profile::Reference);
+    let mut energy = 0.;
+    for i in 0..9600 {
+        let x = 0.1 * (TAU * 2300. * i as f32 / 48000.).sin();
+        let pair = [x, -x];
+        let out = fx.process(pair);
+        assert_eq!(out[0], -out[1]);
+        assert_eq!(a.process(pair), b.process(pair));
+        if i >= 4800 {
+            energy += out[0].powi(2);
+        }
+    }
+    assert!((10. * (energy / 24.).log10() - 3.).abs() < 0.01);
+}
+
+#[test]
+fn protected_profiles_have_unity_gain_until_peaks_need_attenuation() {
+    for profile in [Profile::Balanced, Profile::Reference, Profile::Air] {
+        if !profile.available() {
+            continue;
+        }
+        for rate in [44100, 48000, 96000, 192000] {
+            let mut fx = Engine::new(rate, profile).with_eq([0.; 5]);
+            let delay = fx.latency();
+            let mut peak = 0f32;
+            for i in 0..(delay + 2048) {
+                let x = match i {
+                    0 => 0.125,
+                    1024 => 1.25,
+                    _ => 0.,
+                };
+                let [l, r] = fx.process([x, -0.5 * x]);
+                if i == delay {
+                    assert_eq!([l, r], [0.125, -0.0625], "{profile:?} at {rate}");
+                }
+                assert_eq!(r, -0.5 * l);
+                peak = peak.max(l.abs());
+            }
+            assert!(
+                (0.85..=0.89126).contains(&peak),
+                "{profile:?} at {rate}: {peak}"
+            );
+        }
+    }
+}
+
+#[test]
+fn fixed_eq_has_no_attack_or_release_and_no_adaptation() {
+    let mut eq = Engine::new(48000, Profile::Eq).with_eq([0.; 5]);
+    for _ in 0..5000 {
+        assert_eq!(eq.process([0.99, -0.2]), [0.99, -0.2]);
+    }
+    assert_eq!(eq.process([1.25, -0.625]), [1., -0.5]);
+    assert_eq!(eq.process([0.99, -0.2]), [0.99, -0.2]);
+    assert_eq!(eq.adjustment(), [0.; 5]);
+}
+
+#[cfg(feature = "neural")]
+#[test]
+fn air_and_eq_are_independent_and_follow_the_graph_clock() {
+    for rate in [44100, 48000, 96000, 192000] {
+        let mut air = Engine::new(rate, Profile::AirOnly);
+        let mut both = Engine::new(rate, Profile::EqAir);
+        let mut eq = Engine::new(rate, Profile::Eq);
+        let mut model = hifi_curve::neural::Stream::default();
+        let mut seed = 19;
+        let mut changed = false;
+        for _ in 0..12000 {
+            let x = [noise(&mut seed) * 0.2, 0.1];
+            let y = if rate == 48000 { model.push(x) } else { x };
+            assert_eq!(air.process(x), y);
+            let z = eq.process(y);
+            assert_eq!(both.process(x), z);
+            changed |= z != y;
+        }
+        assert!(changed);
+        assert_eq!(air.latency(), if rate == 48000 { 240 } else { 0 });
+        assert_eq!(both.latency(), air.latency());
+    }
+}
+
+#[cfg(feature = "neural")]
+#[test]
+fn optional_air_bridge_preserves_the_original_rate_and_resets() {
+    for (rate, lag) in [
+        (44100, 368),
+        (48000, 240),
+        (88200, 588),
+        (96000, 640),
+        (176400, 1176),
+        (192000, 1280),
+    ] {
+        let mut air = Engine::for_graph(rate, Profile::AirOnly, true);
+        let mut both = Engine::for_graph(rate, Profile::EqAir, true);
+        let mut eq = Engine::new(rate, Profile::Eq);
+        assert_eq!(air.latency(), lag);
+        assert_eq!(both.latency(), lag);
+        let mut delta = 0f32;
+        let src: Vec<_> = (0..rate)
+            .map(|i| [0.04 * probe::carriers(i as usize, rate as usize), 0.])
+            .collect();
+        for (i, x) in src.iter().enumerate() {
+            let y = air.process(*x);
+            assert_eq!(y[1], 0.);
+            assert_eq!(both.process(*x), eq.process(y));
+            if i >= lag * 2 {
+                delta = delta.max((y[0] - src[i - lag][0]).abs());
+            }
+        }
+        assert!(delta > 1e-5, "no synthesis at {rate}, peak {delta}");
+        air.reset();
+        for i in 0..lag * 3 {
+            let v = if i == 0 { [0.25, -0.125] } else { [0.; 2] };
+            assert_eq!(
+                air.process(v),
+                if i == lag { [0.25, -0.125] } else { [0.; 2] }
+            );
+        }
+    }
+}
+
+#[cfg(feature = "neural")]
+#[test]
+fn multirate_skips_unknown_clocks_and_legacy_air() {
+    for hz in [16000, 32000, 50000, 123457, 384000, u32::MAX] {
+        for p in [Profile::AirOnly, Profile::EqAir] {
+            assert_eq!(p.plan(hz, true), p.plan(hz, false));
+        }
+    }
+    for hz in hifi_curve::HIGH_RATES {
+        assert_eq!(Profile::Air.plan(hz, true), Profile::Air.plan(hz, false));
     }
 }

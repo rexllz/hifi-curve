@@ -1,299 +1,416 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; media-src data: blob:; base-uri 'none'">
-<title>Hi-Fi Curve · Listening room</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
+<title>Listening room · Hi-Fi Curve</title>
 <style>
-:root{--bg:#eae9e3;--paper:#faf9f4;--ink:#202826;--sub:#59625d;--line:#cfcfc6;--panel:#172120;--mint:#a5eac7;--em:#0c6646;--flame:#ff895f;color-scheme:light}
-*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 system-ui,sans-serif}main{max-width:1150px;margin:auto;padding:24px 28px 45px}button,label.file,select{font:inherit;color:inherit;cursor:pointer;border-radius:7px;padding:9px 14px;background:none;border:1px solid var(--line);font-weight:580;transition:background .14s}button:hover,label.file:hover{background:#dfece3;color:var(--ink)}:focus-visible{outline:3px solid #ea9443;outline-offset:4px}button:disabled{cursor:default;opacity:.45}input{accent-color:var(--em)}a{color:var(--em);text-underline-offset:4px}h1,h2,h3,p{margin:0}h1{font-size:clamp(33px,5vw,56px);font-weight:640;line-height:1.14;letter-spacing:-.04em}h2{font-size:1.42rem;line-height:1.35;letter-spacing:-.015em}p{color:var(--sub)}.mono,.kicker,code,output{font:13px/1.5 ui-monospace,monospace;font-variant-numeric:tabular-nums}.kicker{color:var(--em);font-size:12px;text-transform:uppercase;letter-spacing:.105em;font-weight:650}.flex{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}.top{padding-bottom:19px;border-bottom:1px solid #bdbfb7}.mark{display:flex;align-items:center;gap:11px;letter-spacing:-.025em;font-size:21px}.mark svg{color:var(--em)}.dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--em);margin-right:5px}header{padding:26px 0 22px}header p{margin-top:10px;max-width:830px}.deck{display:grid;grid-template-columns:1.08fr 1fr;border-radius:18px;overflow:hidden;background:var(--panel);color:#eff4ec;box-shadow:0 8px 30px #18211b0c}.deck>div{min-width:0;padding:26px}.deck .right{border-left:1px solid #354341}.deck p,.deck .mono{color:#b9c7c4}.deck .kicker{color:var(--mint)}.deck button,.deck label.file{border-color:#435453;padding:7px 12px;font-size:14px;background:#21302f}.deck button:hover,.deck label.file:hover{color:white;background:#354a44}.deck button[aria-pressed=true],.deck .play{color:#10261d;background:var(--mint);border-color:var(--mint)}.deck .play{height:46px;min-width:110px;font-size:16px}.deck .play:hover{background:#c8f6dd;color:#101917}.deck input{accent-color:var(--mint)}.name{font-size:20px;margin:20px 0 5px;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.wave{position:relative;height:91px;margin:14px 0 7px;background:#111a19;border-radius:6px;overflow:hidden}.wave canvas,#time{position:absolute;inset:0;width:100%;height:100%}#time{opacity:0;margin:0;cursor:ew-resize}#cursor{width:2px;height:100%;background:var(--flame);position:absolute;top:0;pointer-events:none}#level{max-width:103px}.modes{display:flex;gap:6px;flex-wrap:wrap;margin:17px 0 8px}.modes button{flex:1;white-space:nowrap;padding:7px 9px}#chart{display:block;width:100%;height:auto;min-height:140px}#summary{min-height:47px;font-size:14px}.help{font-size:13px;line-height:1.65;margin-top:13px}#feedback{min-height:24px;font-size:14px;color:#c4d4cb;margin-top:12px}#offsetBox{margin-top:12px}#offset{max-width:100%}#upload{position:absolute;opacity:0;width:1px;height:1px}.quiet{font-size:13px;color:var(--sub)}.route{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:23px;margin:18px 0}.stage{position:relative;border:1px solid var(--line);background:var(--paper);padding:16px;border-radius:11px}.stage:not(:last-child):after{content:"→";position:absolute;right:-19px;top:42%;color:var(--em);font:19px monospace}.stage b,.stage select{font-size:16px}.stage select{width:100%;margin:7px 0 6px;padding:6px 10px;background:white}.stage small{display:block;margin-top:4px;font-size:13px;color:var(--sub)}section{margin-top:32px}section>h2{margin-top:3px}.cmd{padding:13px 16px;background:#e1e7dd;border:1px solid #c3d1c0;border-radius:9px;margin:14px 0 9px}.cmd code{color:#153e32;overflow-wrap:anywhere;font-size:14px}.cmd button{font-size:13px;padding:5px 12px;background:var(--paper)}.smallgrid{display:grid;grid-template-columns:1fr 1fr;gap:15px;margin-top:15px}.card{background:var(--paper);border:1px solid var(--line);padding:20px 22px;border-radius:12px;min-width:0}.card h3{font-size:17px;line-height:1.4;margin-bottom:14px}.card p{font-size:14px;margin-top:12px}table{width:100%;border-collapse:collapse;font-size:14px;font-variant-numeric:tabular-nums}th,td{padding:9px 0;border-bottom:1px solid #dedfd8;text-align:right}th{font-size:12px;color:var(--sub);font-weight:550}th:first-child,td:first-child{text-align:left}.bars{display:grid;grid-template-columns:1fr auto;align-items:center;gap:3px 16px;font-size:14px;margin:12px 0}.bars>span:nth-of-type(2n){font-variant-numeric:tabular-nums;font-weight:650}.rail{height:7px;background:#e5e7df;border-radius:6px;overflow:hidden;grid-column:1/-1;margin-bottom:8px}.rail i{display:block;background:#177a55;height:100%;border-radius:6px}details{border-top:1px solid var(--line);padding:12px 0;font-size:14px}summary{font-weight:600;cursor:pointer}details p{margin:7px 0}pre{white-space:pre-wrap;overflow-wrap:anywhere;font-size:12px;max-height:260px;overflow-y:auto}.notes{padding-top:10px;margin-top:18px}.badge{border:1px solid #9dab9f;border-radius:50px;padding:5px 12px;line-height:1.3;font-size:12px}.badge span{vertical-align:1px}footer{border-top:1px solid var(--line);margin-top:14px;padding-top:15px}.hidden,[hidden]{display:none!important}
-@media(max-width:850px){main{padding:18px}.deck,.smallgrid{grid-template-columns:1fr}.deck .right{border:0;border-top:1px solid #354341}.deck>div{padding:20px}.route{grid-template-columns:1fr;gap:11px}.stage:not(:last-child):after{display:none}.card{padding:18px}.name{font-size:18px}.badge{font-size:11px}.deck .play{min-width:92px}}@media(max-width:480px){main{padding:12px}.mark{font-size:17px;gap:7px}.deck>div{padding:16px}.deck button,.deck label.file{padding:7px 9px}.top{padding:6px 0 13px}.modes button{font-size:13px}.flex{gap:8px}#level{max-width:76px}.cmd code{font-size:12px}th,td{padding:9px 3px}}
-header p{max-width:1030px;text-wrap:pretty}
-#blind{border-top:1px solid #384743;padding-top:12px;margin-top:12px}
-#blind button{min-width:54px}
-#test{margin:9px 0;font-size:13px}
-#trialMsg{font-size:14px;line-height:1.65;margin-top:10px;color:#d8e8df}
-#blindHead{margin-bottom:9px}
-#votes{margin-top:13px}
-#trialLog{font-size:13px;color:var(--mint)}
-.trial #chart,.trial #modes,.trial #lufs,.trial #summary,.trial .chartNote{display:none}
+:root{color-scheme:dark;--bg:#0d191b;--paper:#152426;--edge:#33484b;--ink:#f6f6ea;--soft:#b8cac7;--quiet:#93b0ae;--ice:#adf1d1;--gold:#ffd394;--deep:#102821;accent-color:var(--ice);font:16px/1.55 system-ui,sans-serif}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink)}[hidden]{display:none!important}
+a{color:var(--ice);text-underline-offset:.21em}button,select,input{font:inherit}button,select,.file{cursor:pointer;max-width:100%;color:var(--ink);background:#1d3032;border:1px solid #40575a;border-radius:11px;padding:.66rem .95rem;line-height:1.4;font-weight:590}
+label.file{display:inline-flex;align-items:center;gap:.42em}button:hover,select:hover,.file:hover{border-color:var(--ice);color:var(--ice)}
+:focus-visible,.file:focus-within{outline:3px solid var(--gold);outline-offset:4px}button:disabled,select:disabled{opacity:.47;cursor:default}
+header,main,footer{max-width:1144px;margin:auto;padding:0 32px}header,.row,.mark,.time{display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+header{justify-content:space-between;padding-top:24px}.mark{font-weight:750;letter-spacing:-.025em;font-size:1.18rem}.mark svg{width:37px;color:var(--ice)}
+.badge,small,.over,.time{font:650 .76rem/1.6 ui-monospace,monospace;letter-spacing:.065em}.badge{color:var(--ice);background:#19372f;padding:.38em .8em;border-radius:7px}.over{color:var(--ice);letter-spacing:.13em;margin:0;text-transform:uppercase}
+#lang{font-size:.87rem;padding:.42rem .8rem;border-radius:24px;background:transparent}.title{display:flex;align-items:center;justify-content:space-between;gap:22px;flex-wrap:wrap;margin:32px 0 24px}
+p{color:var(--soft);margin:.45rem 0}h1,h2,h3{line-height:1.16;margin:0;text-wrap:balance}
+h1{font-size:clamp(2.12rem,4.6vw,3.5rem);letter-spacing:-.055em}h2{font-size:1.38rem;letter-spacing:-.025em}h3{font-size:1.06rem}
+.grid{display:grid;grid-template-columns:minmax(0,1.88fr) minmax(286px,1fr);gap:18px}
+article,aside,.box{border:1px solid var(--edge);border-radius:22px;background:var(--paper);padding:25px;min-width:0}
+.between{justify-content:space-between}.title p{max-width:39rem}#track{overflow-wrap:anywhere;margin:7px 0}#cut{width:100%}
+#file{position:absolute;opacity:0;width:1px;height:1px}.muted,.note,details{font-size:.88rem;color:var(--soft)}.muted{color:var(--quiet)}.note{line-height:1.55}
+#scope{border-radius:14px;overflow:hidden;margin:16px 0 22px;padding:18px 17px 12px;background:#0a1719;border:1px solid #293e40}
+canvas{display:block;width:100%;height:115px}.time{justify-content:space-between;margin-top:9px;color:var(--soft);letter-spacing:.03em}
+.listen{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}.testing .listen{grid-template-columns:repeat(3,minmax(0,1fr))}
+.play{display:flex;align-items:center;gap:14px;text-align:left;padding:16px;font-size:1.1rem;position:relative;overflow:hidden}
+.play b{font:700 1.52rem/1 ui-monospace,monospace}.play .ico{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#385255;flex-shrink:0}
+.play .ico::after{content:"";border:7px solid transparent;border-left:10px solid currentColor;border-right:0;margin-left:3px}
+#listenB{background:var(--ice);color:var(--deep);border-color:var(--ice)}
+#listenB .ico{background:#8bd6b5}#listenB:hover{background:#cffce6}.testing .play,.testing #listenB{background:#264043;border-color:#4f696a;color:var(--ink);justify-content:center}.testing #listenB .ico{background:#385255}
+.play[aria-pressed=true]{outline:2px solid var(--gold);outline-offset:3px}#stop{background:transparent}#source{color:var(--gold)}
+.transport{margin:14px 0 19px;gap:9px}.transport button,.transport label{font-size:.9rem}.transport input{width:88px;vertical-align:middle;max-width:32vw}
+.status{display:flex;align-items:center;gap:20px;border-top:1px solid var(--edge);padding-top:18px}
+.numeral{font:640 1.96rem/1.12 ui-monospace,monospace;color:var(--ice);letter-spacing:-.035em}#action{flex:1}
+aside label:not(.check){display:block;color:var(--soft);font-size:.87rem;margin:17px 0 6px;font-weight:600}aside select{width:100%;font-size:.94rem}
+.check{display:flex;gap:9px;align-items:center;font-size:.93rem;margin:15px 0 10px}.check input{width:17px;height:17px;margin:0}
+#blind{margin-top:8px;width:100%;background:transparent;color:var(--ice);border-color:#51776c}
+.box{display:grid;grid-template-columns:1fr 1.1fr;gap:34px;margin:18px 0}
+#guess{margin:16px 0 0;padding:16px 0 8px;border-top:1px solid var(--edge)}
+#guess button{flex:1}.numbers{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}.numbers span{font:520 .81rem/1.55 ui-monospace,monospace;color:var(--soft)}
+#message{color:var(--gold);margin-top:10px}#message:empty{display:none}.box h2{margin-top:8px}
+footer{font-size:.82rem;padding-bottom:32px;overflow-wrap:anywhere}footer p{color:var(--quiet)}summary{cursor:pointer;color:var(--ice);margin:18px 0 8px}pre{font:13px/1.5 monospace;white-space:pre-wrap;overflow-wrap:anywhere}
+@media(max-width:880px){.grid,.box{grid-template-columns:minmax(0,1fr)}aside{display:grid;grid-template-columns:1fr 1fr;gap:0 15px}aside>div{min-width:0}aside .wide{grid-column:1/-1}.box{gap:18px}}
+@media(max-width:640px){header,main,footer{padding-left:15px;padding-right:15px}header{padding-top:16px}.badge{display:none}.title{margin:28px 0 15px;gap:10px}article,aside,.box{padding:16px;border-radius:16px}aside{display:block}.play{padding:13px 11px;gap:8px;font-size:.94rem;flex-wrap:wrap}.play b{font-size:1.2rem}.play .ico{width:28px;height:28px}.listen{gap:9px}.transport{gap:7px}.transport button{padding:10px 8px}.time{font-size:.67rem}.row{gap:9px}.status{align-items:flex-start;gap:10px;flex-direction:column}#scope{margin:12px 0 16px;padding:11px}canvas{height:82px}.box{margin-top:14px}.grid{gap:14px}.testing .play{padding:11px 6px}#timeStart{font-size:.72rem}}
 </style>
+</head>
+<body>
+<header><div class="mark"><svg viewBox="0 0 40 32" aria-hidden="true" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M3 14v5m7-12v18M17 2v28m7-19v10m7-15v20m7-13v6"/></svg>Hi-Fi Curve</div>
+<div class="row"><span class="badge" data-t="privacy"></span><button id="lang"></button></div></header>
 <main>
-<div class="top flex between"><strong class="mark"><svg width="35" height="30" viewBox="0 0 35 30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M2 12v6M8 7v16M14 3v24M20 10v10M26 5v20M32 13v4"/></svg>Hi-Fi Curve</strong><span class="badge"><span class="dot"></span> LOCAL · 0.3.0</span></div>
-<header><h1>Listen at the same loudness.</h1><p>Compare five versions of one passage. Use the same headphones throughout. The preview runs in your browser at 48 kHz and leaves desktop routing alone.</p></header>
-<div class="deck">
-<div>
-<div class="flex between"><span class="kicker">01 / Source</span><div class="flex"><button id="demo">Demo</button><input id="upload" type="file" accept="audio/*"><label class="file" for="upload" tabindex="0">Open audio</label></div></div>
-<h2 id="track" class="name">Choose a local recording</h2>
-<div class="flex between"><span id="sampleInfo" class="mono">48 kHz · Stereo</span><output id="counter">0:00 / 0:00</output></div>
-<div class="wave"><canvas id="wave"></canvas><div id="cursor"></div><input aria-label="Playback position" id="time" type="range" min="0" max="1" step=".001" value="0" disabled></div>
-<div id="offsetBox" hidden><label for="offset" id="offsetLabel"></label> <input id="offset" type="range" min="0" max="10" value="0" step="1"></div>
-<div class="flex between" style="margin-top:16px"><button id="play" class="play" disabled>▶ Play</button><div class="flex"><label for="level" class="mono">Volume</label><input id="level" type="range" min="0" max="1" value=".48" step=".01"></div></div>
-<div id="feedback" aria-live="polite"></div>
-<p class="help">Playback loops. Switching modes keeps your place. Disable any other EQ for a clean comparison. Local files stay on this device.</p>
+<div class="title"><div><h1 data-t="heading"></h1><p data-t="sub"></p></div><div class="row"><button id="demo" data-t="sample"></button><label class="file">＋ <span data-t="open"></span><input id="file" type="file" accept="audio/*,.flac,.ogg,.opus,.m4a,.wav,.mp3"></label></div></div>
+<div class="grid">
+<article id="desk" aria-busy="true">
+<div class="row between"><p class="over" data-t="preview"></p><small id="timeStart" class="muted"></small></div>
+<h2 id="track">minifunk · ADnova</h2>
+<div id="trim" hidden><label class="note" for="cut" data-t="excerpt"></label><input type="range" id="cut" value="0" min="0" step=".5"></div>
+<div id="scope"><canvas id="wave" aria-hidden="true"></canvas>
+<div class="time"><span id="pos">0:00.0</span><span id="playing" aria-live="polite"></span><span id="end">0:00.0</span></div></div>
+<div class="listen">
+<button class="play" id="listenA" disabled aria-pressed="false"><span class="ico"></span><b>A</b><span id="nameA"></span></button>
+<button class="play" id="listenB" disabled aria-pressed="false"><span class="ico"></span><b>B</b><span id="nameB"></span></button>
+<button class="play" id="listenX" disabled aria-pressed="false" hidden><span class="ico"></span><b>X</b></button>
 </div>
-<div class="right">
-<div class="flex between"><span class="kicker">02 / Processing</span><label class="mono"><input type="checkbox" id="match" checked> Match loudness</label></div>
-<div class="modes" id="modes"></div>
-<svg id="chart" role="img" aria-label="Five-band EQ response" viewBox="0 0 470 155"></svg>
-<p id="summary"></p>
-<div class="mono" style="margin-top:11px" id="lufs"></div>
-<p class="help chartNote">The graph shows the final EQ setting. It excludes volume trim, peak protection and generated high frequencies.</p>
-<div class="flex between"><button id="test" disabled>Start ABX · 12 trials</button><output id="trialLog"></output></div>
-<div id="blind" hidden>
-<div id="blindHead" class="mono"></div>
-<div id="audition" class="flex"><button>A</button><button>B</button><button>X</button></div>
-<p id="trialMsg">X is either A or B. Listen to all three, then choose which one matches X. Loudness is matched and curves stay hidden.</p>
-<div id="votes" class="flex"><button disabled>X = A</button><button disabled>X = B</button></div>
+<div class="row between transport">
+<div class="row"><button id="stop" data-t="stop" disabled></button><button id="source" data-t="original" disabled></button></div>
+<label><span data-t="volume"></span> <input type="range" id="level" min="0" max="1" step=".01" value=".68"></label></div>
+<div id="guess" hidden>
+<p id="round" class="over"></p><p class="note" data-t="listenAll"></p>
+<div class="row"><button id="guessA" disabled>X = A</button><button id="guessB" disabled>X = B</button></div>
 </div>
-</div></div>
-<section>
-<div class="flex between"><div><div class="kicker">03 / Linux</div><h2>Trace a playback path</h2></div><label class="quiet"><input type="checkbox" id="hi"> Prefer a higher rate</label></div>
-<div class="route">
-<div class="stage"><div class="kicker">A · Client</div><select aria-label="Source" id="source"><option value="48000">Web audio · 48 kHz</option><option value="48000">Game · 48 kHz</option><option value="44100">Music · 44.1 kHz</option><option value="96000">Hi-Res · 96 kHz</option></select><small>PipeWire or PulseAudio compatibility</small></div>
-<div class="stage"><div class="kicker">B · PipeWire</div><select aria-label="System profile" id="mode"></select><small id="delay"></small></div>
-<div class="stage"><div class="kicker">C · Output</div><select aria-label="Device" id="device"><option value="48">Stereo · 48 kHz</option><option value="192">USB · 192 kHz</option><option value="bt">Bluetooth · A2DP</option><option value="skip">Mono / 5.1 / 7.1</option></select><small id="result"></small></div>
+<div id="reading">
+<div class="status"><div><div class="numeral" id="duty"></div><small class="muted" id="dutyLabel"></small></div><div id="action" class="note"></div></div>
+<div id="meter" class="numbers"></div></div>
+<p id="message" role="status"></p>
+</article>
+<aside>
+<div class="wide"><div class="over" data-t="setup"></div><h2 data-t="experiment"></h2></div>
+<div><label for="damage" data-t="signal"></label><select id="damage"><option value="1" data-t="low"></option><option value="0" data-t="none"></option></select></div>
+<div><label for="pair" data-t="what"></label><select id="pair"><option data-t="pair0"></option><option data-t="pair1"></option><option data-t="pair2"></option><option data-t="pair3"></option><option data-t="pair4"></option></select></div>
+<div><label for="route" data-t="sim"></label><select id="route"><option data-t="wire"></option><option data-t="bt"></option><option data-t="mixed"></option><option data-t="unknown"></option></select></div>
+<div><label class="check"><input type="checkbox" id="match" checked><span data-t="match"></span></label><p id="matchNote" class="note"></p></div>
+<div class="wide"><button id="blind" disabled data-t="test"></button><p class="note" id="score" aria-live="polite"></p></div>
+</aside>
 </div>
-<p id="caveat"></p>
-<div class="cmd flex between"><code id="command"></code><button id="copy">Copy command</button></div>
-<p class="quiet">Illustration only. A rate request needs an idle graph and an allowed rate. Read the actual routing with <code>hifi-curve status</code>. Press Ctrl+C to stop a foreground run.</p>
-</section>
-<section>
-<div class="kicker">04 / Evidence</div><h2>What the tests found</h2>
-<div class="smallgrid"><article class="card"><h3>Five-band preference and recovery</h3>
-<div class="bars"><span>Closer to the preference</span><span>31 / 32</span><div class="rail"><i style="width:96.875%"></i></div><span>Closer to the original after a 3 dB cut</span><span>15 / 32</span><div class="rail"><i style="width:46.875%"></i></div><span>Closer after a 3 dB boost</span><span>17 / 32</span><div class="rail"><i style="width:53.125%"></i></div></div>
-<p>The test shifts 2.3 kHz before adding the same fixed curve to both paths. The adaptive layer can move the mix toward a preference without recovering its original balance.</p>
-</article><article class="card"><h3>Air · 0.2 holdout error in dB</h3>
-<table><thead><tr><th>Input</th><th>Unprocessed</th><th>Air</th><th>Improved</th></tr></thead><tbody><tr><td>AAC 96 kb/s</td><td>11.70</td><td>10.75</td><td>26 / 32</td></tr><tr><td>Opus 96 kb/s</td><td>2.45</td><td>2.45</td><td>0 / 32</td></tr><tr><td>Unencoded</td><td>0.00</td><td>0.00</td><td>0 / 32</td></tr></tbody></table>
-<p>Lower is closer to the original 12–20 kHz envelope. A smaller error is no guarantee of better sound. Air is off by default.</p>
-</article></div>
-<div class="smallgrid"><article class="card"><h3>Added delay at 48 kHz</h3>
-<table><thead><tr><th>Profile</th><th>Frames</th><th>Time</th></tr></thead><tbody><tr><td>Game</td><td>0</td><td>0 ms</td></tr><tr><td>Balanced</td><td>56</td><td>1.17 ms</td></tr><tr><td>Reference</td><td>56</td><td>1.17 ms</td></tr><tr><td>Air</td><td>296</td><td>6.17 ms</td></tr></tbody></table>
-<p>Differences from the same direct path on a virtual device at 128, 256 and 512 frames. Wireless encoding and physical hardware add further delay.</p>
-</article><article class="card"><h3>Compatibility</h3><p>Firefox Web Audio played alongside native PipeWire and PulseAudio SDL streams, routed ALSA and a Windows XAudio2 probe under Proton’s Wine loader. All four pairings passed the stereo test on a virtual output.</p><p>Exclusive ALSA playback, manual JACK links, bitstream passthrough and physical device latency require separate checks. Mono calls and surround outputs are deliberately skipped.</p></article></div>
-</section>
-<div class="notes">
-<details><summary>Does the model generalize?</summary><p>The 1,768-parameter predictor had 1.58 dB of target error in training and 4.53 dB on 32 other recordings. A linear model scored 5.00 dB on the same panel. The new gate leaves most clean and Opus examples alone. On the older regression panel it still increased error by over 1 dB in five of 320 cases. A low score cannot establish a listening preference.</p></details>
-<details><summary>Why does my DAC still show 48 kHz?</summary><p>Balanced uses up to 4× interpolation to estimate peaks between samples. This internal measurement does not change the output clock. A higher transport rate does not recreate details missing from a lossy file. Use the status command to distinguish the two.</p></details>
-<details><summary>Where did the methods come from?</summary><p><a href="https://pipewire.pages.freedesktop.org/wireplumber/policies/smart_filters.html">WirePlumber Smart Filters</a> · <a href="https://arxiv.org/abs/2607.12872">Low-Latency Neural Models for Real-Time Music Enhancement</a> · <a href="https://arxiv.org/abs/2609.28683">RESTORE</a> · <a href="https://magenta.withgoogle.com/magenta-realtime-3">Magenta RealTime 3</a></p></details>
-<details><summary>Source and licenses</summary><p id="credit"></p><pre>@@LICENSES@@</pre></details>
-</div>
-<footer class="flex between quiet"><b>Hi-Fi Curve</b><span>Rust / WebAssembly · Offline playback</span></footer>
+<div class="box"><div><p class="over" data-t="guide"></p><h2 data-t="try"></h2><p data-t="instruction"></p></div><div><h3 data-t="before"></h3><p class="note" data-t="caution"></p><p class="note" data-t="blindnote"></p></div></div>
+<noscript>JavaScript and WebAssembly are required to process the audio on this device.</noscript>
 </main>
+<footer><p><a href="https://github.com/rexllz/hifi-curve" rel="noreferrer">GitHub</a> · <a href="https://rexllz.github.io/hifi-curve/" id="guide" rel="noreferrer" data-t="learn"></a> · <a href="https://github.com/rexllz/hifi-curve/blob/main/control/assets/README.md" rel="noreferrer">ADnova — minifunk (CC0)</a></p>
+<p data-t="credit"></p><details><summary data-t="licenses"></summary><pre>@@LICENSES@@</pre></details></footer>
 <script>
 "use strict";
-const $=id=>document.getElementById(id);
-const modes=["Balanced","Game","Reference","Air","Original"];
-const notes=[
-"Fixed voicing with subtle stereo-linked adjustments. Estimated peaks include the spaces between samples.",
-"Fixed voicing and 5 dB of headroom. No adaptive processing or lookahead.",
-"Flat EQ with the same 2 dB trim and peak protection as Balanced. Use this for a fair EQ comparison.",
-"Optional 48 kHz high-band synthesis, then Balanced. Added tones may be wrong. Check cymbals and consonants.",
-"Unprocessed browser decode. The loudness control still applies when enabled."
-];
-const modeOrder=[4,2,1,0,3];
-const wasmData="@@WASM@@",demoData="@@SAMPLE@@";
-const decode=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
-const wasm=WebAssembly.instantiate(decode(wasmData),{}).then(r=>r.instance.exports);
-let selected=0,source=null,stems=[],ctx=null,master=null,playing=false,at=0,started=0,playingNodes=[],animation=0,job=0,quiz=null,resumeSeek=false;
-const rate=48000;
-let playTicket=0;
-const sec=t=>Math.floor(t/60)+":"+String(Math.floor(t%60)).padStart(2,"0");
-const duration=()=>stems[0]?.buffer.duration||0;
-const current=()=>playing?(Math.max(0,ctx.currentTime-started)+at)%duration():at;
-function chart(){
- const w=470,h=155,l=31,r=456,mid=72;
- const x=f=>l+Math.log(f/30)/Math.log(18000/30)*(r-l), y=db=>mid-34*db;
- let html="";
- const rule=(a,b,c,d)=>'<path d="M'+a+' '+b+'L'+c+' '+d+'" stroke="#41524d" stroke-width=".8"/>';
- const label=(a,b,str,anchor="middle")=>'<text x="'+a+'" y="'+b+'" fill="#afc3b9" font-size="12" font-family="monospace" text-anchor="'+anchor+'">'+str+'</text>';
- for(const n of [-1,0,1])html+=rule(l,y(n),r,y(n))+label(22,y(n)+4,n>0?"+1":String(n),"end");
- for(const f of [50,130,350,1000,2300,5000,10000])html+=rule(x(f),11,x(f),127)+label(x(f),145,f>=1000?f/1000+"k":f);
- const adjust=stems[selected]?.stats.slice(2)||[0,0,0,0,0];
- const curve=f=>{
-    if(selected===2||selected===4)return 0;
-    let re=1,im=0;
-    const w=2*Math.PI*f/rate, c=Math.cos(w),s=Math.sin(w),cc=Math.cos(2*w),ss=Math.sin(2*w);
-    [130,350,2300,5000,10000].forEach((hz,k)=>{
-      const t=2*Math.PI*hz/rate;
-      const a=Math.sin(t)/(2*[.75,.9,1.15,1.5,.85][k]);
-      const ar=(1+a)-2*Math.cos(t)*c+(1-a)*cc,ai=2*Math.cos(t)*s-(1-a)*ss;
-      const br=a*(1-cc),bi=a*ss,m=(10**([.5,-.75,1,0,.5][k]/20)-1+adjust[k])/(ar*ar+ai*ai);
-      re+=(br*ar+bi*ai)*m;im+=(bi*ar-br*ai)*m;
-    });
-    return 20*Math.log10(Math.hypot(re,im));
- };
- let path="";
- for(let i=0;i<=300;i++){let f=30*(18000/30)**(i/300);path+=(i?" L":"M")+x(f).toFixed(2)+" "+y(curve(f)).toFixed(2);}
- html+='<path d="'+path+'" stroke="#a5eac7" stroke-width="2.5" stroke-linecap="round" fill="none"/>';
- for(const f of [130,350,2300,5000,10000])html+='<circle cx="'+x(f)+'" cy="'+y(curve(f))+'" fill="#a5eac7" r="3.3"/>';
- $("chart").innerHTML=html;
+const by=id=>document.getElementById(id);
+const zh=new URLSearchParams(location.search).get("lang")==="zh"||(!location.search&&navigator.language.startsWith("zh"));
+const words={
+privacy:["LOCAL AUDIO · NO UPLOAD","本地处理 · 无需上传"],
+heading:["Listening room","同一段，听两遍"],
+sub:["Every tap starts from the same beat. Compare at a comfortable volume.","每点一次都从同一个节拍开始。请先把音量调小，再切换对比。"],
+sample:["Load demo","载入示例"],open:["Open audio","打开音频"],preview:["01 / Listening desk","01 / 试听台"],
+excerpt:["Excerpt start (seconds)","片段起点（秒）"],stop:["Stop","停止"],original:["Play original","听原片段"],volume:["Volume","音量"],
+listenAll:["Play A, B and X. Which one does X match?","播放 A、B 和 X，再选出 X 和哪一段相同。"],
+setup:["02 / Settings","02 / 设置"],experiment:["Choose a comparison","选一种对比"],
+signal:["Input to both versions","两边使用的音源"],low:["Simulated 10 kHz cutoff","模拟缺失 10 kHz 以上的高频"],none:["As recorded","原片段，不模拟损失"],
+what:["A and B","对比内容"],pair0:["Direct → Air 2","原声 → Air 2"],pair1:["Direct → EQ","原声 → EQ"],pair2:["EQ → EQ + Air 2","EQ → EQ + Air 2"],pair3:["Direct → EQ + Air 2","原声 → EQ + Air 2"],pair4:["Classic → Air 2","第一代 → Air 2"],
+sim:["Air 2 route simulation","模拟 Air 2 的播放环境"],wire:["One stereo player · wired","单路立体声 · 有线"],bt:["One stereo player · wireless","单路立体声 · 蓝牙"],mixed:["Two players at once","两路音频同时播放"],unknown:["Unknown source format","无法确认输入格式"],
+match:["Match loudness","响度对齐"],matched:["Louder clips are turned down for comparison. The meters show the original levels.","只在试听页降低较响的版本来公平对比。下方读数为对齐前的数值。"],
+unmatched:["Original levels with a common safety margin. A louder clip can seem clearer.","各版本仅保留相同的峰值余量。声音变大时，听起来也可能更清晰。"],
+quiet:["Too quiet to match reliably. Using the same safe gain for every clip.","片段太安静，无法可靠对齐。所有版本使用相同增益。"],
+test:["Start a blind test · 12 trials","开始盲听 · 共 12 轮"],cancel:["End blind test","退出盲听"],
+guide:["03 / Listening notes","03 / 怎么听"],try:["Listen for the cymbals.","先听镲片的尾音。"],
+instruction:["Play A twice, then B. Try the original for context. Switch off the simulated cutoff to hear what Air 2 does to the intact clip.","先点两次 A，再点 B，最后听原片段。关掉模拟损失，再比较 Air 2 对正常音源的影响。"],
+before:["Before you compare","试听前先确认"],
+caution:["Turn off any system effects to avoid a second pass. The browser renders 48 kHz audio here. The route menu simulates decisions without changing your devices.","先关闭系统里的音效，避免处理两次。页面按 48 kHz 渲染。播放环境菜单只模拟判断条件，不会更改设备。"],
+blindnote:["A blind test checks whether you can tell two versions apart. You may still prefer either one.","盲听检验的是你能否分辨两种声音。喜欢哪种，由你决定。"],
+credit:["The demo comes from the Classic training set. Use it for listening only. You can also open a mono or stereo file and select up to 20 seconds. Files stay in this tab.","示例来自第一代模型的训练集，只用于试听。也可以打开自己的单声道或立体声音频，每次试听最长 20 秒。文件仅在当前标签页处理。"],
+learn:["Product guide","使用指南"],licenses:["Project and dependency licenses","项目及依赖许可"],
+dry:["Direct","原声"],cut:["10 kHz cut","限带音源"],classic:["Classic","第一代"],active:["Air 2 activity","Air 2 工作占比"],flat:["Fixed EQ","固定 EQ"],
+curve:["The default curve nudges bass and presence. It cannot measure your headphones.","默认曲线轻调低频和人声清晰度。它无法直接测量耳机的频响。"],
+wait:["With more than one player or an uncertain format, Air 2 keeps the input unchanged. EQ still works if selected.","多路混音或格式不明时，Air 2 保留原声。已开启的 EQ 继续工作。"],
+nogap:["No sustained gap triggered an addition. A and B may sound the same.","这一段没有触发高频补充。两边可能听起来一样。"],
+addition:["Share of short frames with synthesized treble. A high percentage says nothing about the volume or quality of the added sound.","这个比例表示有多少个短时间窗加入了合成高频。比例越高，未必更响或更好听。"],
+wireless:["Wireless mode caps added bands at 18 kHz and reduces the effect. It cannot simulate the Bluetooth codec.","蓝牙策略把补充上限收在 18 kHz，并降低强度。这里没有模拟蓝牙编码。"],
+ready:["Ready","就绪"],render:["Preparing audio…","正在处理片段…"],playing:["Playing","播放中"],sampleName:["Original","原片段"],
+fail:["Could not decode this clip. Try a local mono or stereo audio file of at least 0.5 seconds.","未能解码这个片段。请尝试至少 0.5 秒的本地单声道或立体声文件。"],
+engine:["The audio engine could not start. Use a current browser with WebAssembly enabled.","音频处理模块加载失败，请使用支持 WebAssembly 的新版浏览器。"],
+sound:["No output. Check browser audio permissions and the playback device.","没有声音。请检查浏览器的播放权限和输出设备。"],
+large:["Choose a file up to 96 MiB. For longer recordings, cut a short excerpt first.","请选择不超过 96 MiB 的文件。较长的录音可以先截取一小段。"],
+trial:["Trial","第"],result:["Correct answers","答对"],same:["The rendered versions are identical. Try a different comparison.","两段输出完全相同，换个对比条件试试。"]
+};
+const study="@@STUDY@@";
+if(study){
+  words.heading=["Listening lab","长延时试听室"];
+  words.sub=["The experimental model reads 60 ms ahead. Both clips start on the same beat.","实验模型多看 60 毫秒。已对齐两段音频的起点，每次点击都从头播放。"];
+  words.instruction=["Compare live Air 2 (5 ms) and an offline research model (65 ms). Both process the same input. The longer wait may bring little audible change. This model is absent from desktop playback.","A 是桌面版 Air 2（5 毫秒），B 是实验模型（65 毫秒）。两边输入相同，多等这段时间，听感差异也可能很小。实验模型仅在本页试听。"];
+  words.labActive=["65 ms activity","实验版工作占比"];
 }
-function wave(){
- const canvas=$("wave"),w=canvas.width=1200,h=canvas.height=200;
- const c=canvas.getContext("2d");c.fillStyle="#88b99f";
- const a=stems[4]?.buffer.getChannelData(0);
- if(!a){c.fillRect(0,100,w,1);return;}
- let peak=1e-6;for(let i=0;i<a.length;i++)peak=Math.max(peak,Math.abs(a[i]));
- for(let x=0;x<w;x+=5){let n=0;for(let i=Math.floor(x*a.length/w);i<Math.floor((x+5)*a.length/w);i++)n=Math.max(n,Math.abs(a[i]));let v=Math.max(1,n*91/peak);c.fillRect(x,h/2-v,3,2*v);}
+const t=key=>words[key][zh?1:0];
+document.documentElement.lang=zh?"zh-Hans":"en";document.title=t("heading")+" · Hi-Fi Curve";
+document.querySelectorAll("[data-t]").forEach(el=>el.textContent=t(el.dataset.t));
+by("lang").textContent=zh?"English":"简体中文";
+by("lang").onclick=()=>{location.search=zh?"?lang=en":"?lang=zh"};
+if(zh)by("guide").href+="?lang=zh";
+const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
+const engine=WebAssembly.instantiate(bytes("@@WASM@@"),{}).then(r=>r.instance.exports);
+const framesPerSecond=48000;
+const menu=[[0,1],[0,2],[2,3],[0,3],[4,1]],labels=[t("dry"),"Air 2","EQ","EQ + Air 2",t("classic")];
+let researchEngine;
+if(study){
+  menu.push([1,5],[0,5]);
+  labels.push(zh?"实验 · 65 ms":"Lab · 65 ms");
+  for(const title of [zh?"Air 2 → 实验 65 ms":"Air 2 → Lab 65 ms", zh?"原声 → 实验 65 ms":"Direct → Lab 65 ms"]){
+    by("pair").add(new Option(title));
+  }
+  by("pair").selectedIndex=5;
 }
-function position(){
- const t=current();$("time").value=t;$("counter").textContent=sec(t)+" / "+sec(duration());
- $("cursor").style.left=(duration()?t*100/duration():0)+"%";
+const menuPair=()=>menu[by("pair").selectedIndex];
+const fmt=s=>Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0")+"."+Math.floor(s*10%10);
+const display=(ids,hide)=>ids.forEach(id=>by(id).hidden=hide);
+const lock=(ids,value)=>ids.forEach(id=>by(id).disabled=value);
+let ctx,bus,node,fade,animation=0,session=0,request=0,source=null,stems=null,game=null,wave=[],usableMatch=false;
+const common=["listenA","listenB","listenX","source","blind"];
+function reset(){
+  session++;
+  stop();
+  endBlind();
+  stems=null;
+  by("desk").setAttribute("aria-busy","true");
+  by("playing").textContent=t("render");by("message").textContent="";
+  by("score").textContent="";by("meter").textContent="";
+  by("reading").hidden=true;lock(common,true);
+  return session;
 }
-function draw(){position();if(playing)animation=requestAnimationFrame(draw);}
-function trim(k){
- if(!stems.length)return 1;
- const gain=$("match").checked?stems[k].gain:Math.min(1,10**((-1-stems[k].stats[1])/20));
- return Number.isFinite(gain)?gain:1;
+function failure(code){
+  by("desk").setAttribute("aria-busy","false");
+  by("message").textContent=t(code);
+  by("playing").textContent="—";
 }
-function update(){
- $("summary").textContent=notes[selected];
- [...$("modes").children].forEach(b=>b.setAttribute("aria-pressed",Number(b.dataset.id)===selected));
- playingNodes.forEach(({g},i)=>g.gain.setTargetAtTime(i===selected?trim(i):0,ctx.currentTime,.009));
- const item=stems[selected];
- if(item){
-  const db=20*Math.log10(trim(selected));
-  $("lufs").textContent=Number.isFinite(item.stats[0])?(item.stats[0]+db).toFixed(1)+" LUFS   ·   "+(item.stats[1]+db).toFixed(1)+" dBTP   ·   Δ "+db.toFixed(1)+" dB":"—";
- }else $("lufs").textContent="EQ · dB / Hz";
- chart();
+function makeWave(buf){
+  const data=buf.getChannelData(0),n=196;
+  wave=Array.from({length:n},(_,j)=>{
+    let peak=0;for(let i=Math.floor(data.length*j/n);i<data.length*(j+1)/n;i++)peak=Math.max(peak,Math.abs(data[i]));
+    return peak;
+  });
+  paint(0);
+}
+function paint(fraction){
+  const canvas=by("wave"),ratio=Math.min(devicePixelRatio||1,2),w=canvas.clientWidth,h=canvas.clientHeight;
+  if(!w||!h)return;
+  if(canvas.width!==Math.round(w*ratio)||canvas.height!==Math.round(h*ratio)){
+    canvas.width=Math.round(w*ratio);canvas.height=Math.round(h*ratio);
+  }
+  const g=canvas.getContext("2d");g.setTransform(ratio,0,0,ratio,0,0);g.clearRect(0,0,w,h);
+  const step=w/wave.length,scale=(h-6)/Math.max(.01,...wave);
+  for(let i=0;i<wave.length;i++){
+    const length=Math.max(2,wave[i]*scale);
+    g.fillStyle=i*step<w*fraction?"#ffd394":"#87dbb8";
+    g.fillRect(i*step,(h-length)*.5,Math.max(.85,step*.65),length);
+  }
+  if(fraction>0){g.fillStyle="#fff5dd";g.fillRect(w*fraction,0,1.5,h)}
+}
+window.addEventListener("resize",()=>{if(!node)paint(0)});
+function render(module,mode,limited,route,n){
+  const ptr=module.render_audio(mode,limited?1:0,route);
+  if(!ptr)throw Error("engine");
+  const stats=Array.from(new Float32Array(module.memory.buffer,module.statistics(),4));
+  const samples=new Float32Array(module.memory.buffer,ptr,n*2);
+  const buf=new AudioBuffer({length:n,numberOfChannels:2,sampleRate:framesPerSecond});
+  const l=buf.getChannelData(0),r=buf.getChannelData(1);
+  for(let i=0;i<n;i++){l[i]=samples[2*i];r[i]=samples[2*i+1]}
+  return {buf,stats,mode};
+}
+function identical(a,b){
+  for(let c=0;c<2;c++){
+    const x=a.getChannelData(c),y=b.getChannelData(c);
+    for(let j=0;j<x.length;j++)if(x[j]!==y[j])return false;
+  }
+  return true;
+}
+function levels(){
+  if(!stems)return;
+  const clips=Object.values(stems);
+  usableMatch=clips.every(({stats:[lufs]})=>Number.isFinite(lufs)&&lufs>=-70);
+  const peakMargin=Math.min(0,...clips.map(({stats:[,peak]})=>-1-peak));
+  const matched=usableMatch&&by("match").checked;
+  const target=matched?Math.min(...clips.map(({stats:[lufs,peak]})=>lufs+Math.min(0,-1-peak))):0;
+  for(const clip of clips)clip.gain=10**((matched?target-clip.stats[0]:peakMargin)/20);
+  by("matchNote").textContent=t(!usableMatch?"quiet":matched?"matched":"unmatched");
+}
+async function prepare(ticket){
+  try{
+    const [a,b]=menuPair();
+    const module=await engine;
+    const lab=b===5?await (researchEngine??=WebAssembly.instantiate(bytes(study),{}).then(r=>r.instance.exports)):null;
+    if(ticket!==session||!source)return;
+    const from=Math.round(+by("cut").value*framesPerSecond);
+    const n=Math.min(framesPerSecond*20,source.length-from);
+    const ptr=module.reserve_input(n);
+    if(!ptr)throw Error("clip");
+    const dst=new Float32Array(module.memory.buffer,ptr,2*n);
+    const left=source.getChannelData(0),right=source.getChannelData(source.numberOfChannels-1);
+    for(let i=0;i<n;i++){
+      const l=left[i+from],r=right[i+from];
+      if(!Number.isFinite(l)||!Number.isFinite(r)||Math.abs(l)>16||Math.abs(r)>16)throw Error("clip");
+      dst[2*i]=l;dst[2*i+1]=r;
+    }
+    if(lab){
+      const other=lab.reserve_input(n);
+      if(!other)throw Error("clip");
+      new Float32Array(lab.memory.buffer,other,2*n).set(dst);
+    }
+    const limited=by("damage").value==="1",route=by("route").selectedIndex;
+    const A=render(module,a,limited,route,n),B=render(lab||module,lab?1:b,limited,route,n);
+    if(lab&&B.stats[3]!==3120)throw Error("engine");
+    const original=limited||a!==0?render(module,0,false,route,n):A;
+    stems={A,B,original};levels();
+    by("nameA").textContent=limited&&a===0?t("cut"):labels[a];by("nameB").textContent=labels[b];
+    by("timeStart").textContent=fmt(from/framesPerSecond)+" – "+fmt((from+n)/framesPerSecond)+" · 48 kHz";
+    by("playing").textContent=t("ready");by("end").textContent=fmt(n/framesPerSecond);
+    by("pos").textContent=fmt(0);makeWave(original.buf);
+    const activity=B.stats[2];
+    by("duty").textContent=activity<0?"5 "+(zh?"段":"bands"):(activity>0&&activity<.1?"<0.1":activity.toFixed(1))+"%";
+    by("dutyLabel").textContent=t(activity<0?"flat":lab?"labActive":"active");
+    by("action").textContent=t(activity<0?"curve":route>1?"wait":!activity?"nogap":route?"wireless":"addition");
+    by("meter").replaceChildren(...[A,B].map((clip,i)=>{
+      const [l,p]=clip.stats,span=document.createElement("span");
+      span.textContent=(i?"B":"A")+"  "+(Number.isFinite(l)?l.toFixed(1):"−∞")+" LUFS · "+p.toFixed(1)+" dBTP";
+      return span;
+    }));
+    by("desk").setAttribute("aria-busy","false");by("reading").hidden=false;lock(common,false);
+    if(identical(A.buf,B.buf)){by("blind").disabled=true;by("score").textContent=t("same")}
+    if(!usableMatch)by("blind").disabled=true;
+  } catch(e) {if(ticket===session)failure(e.message==="clip"?"fail":"engine")}
+}
+const refresh=()=>{if(source){const ticket=reset();setTimeout(()=>prepare(ticket),0)}};
+async function load(file){
+  const ticket=reset();source=null;
+  by("track").textContent=file?file.name:"minifunk · ADnova";
+  by("timeStart").textContent="";by("pos").textContent=by("end").textContent="—";by("trim").hidden=true;
+  wave=[];paint(0);
+  try{
+    let decoded;
+    if(file){
+      if(file.size>96*1024*1024){failure("large");return}
+      const decoder=new OfflineAudioContext(2,1,framesPerSecond);
+      decoded=await decoder.decodeAudioData(await file.arrayBuffer());
+      if(decoded.numberOfChannels>2||decoded.duration<.5)throw Error("clip");
+    }else{
+      const data=bytes("@@SAMPLE@@"),view=new DataView(data.buffer);
+      decoded=new AudioBuffer({length:data.length/4,numberOfChannels:2,sampleRate:framesPerSecond});
+      for(let c=0;c<2;c++){
+        const channel=decoded.getChannelData(c);
+        for(let i=0;i<channel.length;i++)channel[i]=view.getInt16(i*4+2*c,true)/32768;
+      }
+    }
+    if(ticket!==session)return;
+    source=decoded;
+    by("trim").hidden=decoded.duration<=20;
+    by("cut").max=Math.max(0,Math.floor((decoded.duration-.5)*2)/2);
+    by("cut").value=0;
+    await prepare(ticket);
+  }catch{if(ticket===session)failure("fail")}
 }
 function stop(){
- ++playTicket;
- if(!playing)return;
- at=current();playing=false;cancelAnimationFrame(animation);
- for(const {b,g} of playingNodes){g.gain.setTargetAtTime(0,ctx.currentTime,.006);b.stop(ctx.currentTime+.04);}
- playingNodes=[];$("play").textContent="▶ Play";position();
+  request++;
+  cancelAnimationFrame(animation);
+  if(node){
+    const retiring=node,tail=fade,at=ctx.currentTime;
+    retiring.onended=()=>{retiring.disconnect();tail.disconnect()};
+    const current=tail.gain.value;
+    tail.gain.cancelScheduledValues(at);
+    tail.gain.setValueAtTime(current,at);
+    tail.gain.linearRampToValueAtTime(0,at+.004);
+    retiring.stop(at+.005);node=null;fade=null;
+  }
+  for(const id of ["listenA","listenB","listenX","source"])by(id).setAttribute("aria-pressed","false");
+  by("pos").textContent=fmt(0);by("stop").disabled=true;
+  if(stems)by("playing").textContent=t("ready");paint(0);
 }
-async function play(){
- if(playing){stop();return;}
- if(!stems.length)return;
- const request=++playTicket;
- if(!ctx){ctx=new AudioContext();master=ctx.createGain();master.connect(ctx.destination);}
- await Promise.race([ctx.resume(),new Promise((_,reject)=>setTimeout(()=>reject(new Error("Device timeout")),4500))]);
- if(request!==playTicket||!stems.length)return;
- master.gain.value=Number($("level").value);
- started=ctx.currentTime+.025;
- playingNodes=stems.map(({buffer},i)=>{
-   const b=ctx.createBufferSource(),g=ctx.createGain();b.buffer=buffer;b.loop=true;g.gain.value=i===selected?trim(i):0;
-   b.connect(g).connect(master);b.start(started,Math.min(duration()-.0001,Math.max(0,at)));return {b,g};
- });
- playing=true;$("play").textContent="Ⅱ Pause";draw();
+async function play(which){
+  if(!stems)return;
+  stop();const serial=request;
+  try{
+    if(!ctx||ctx.state==="closed"){
+      ctx=new AudioContext();
+      bus=ctx.createGain();bus.connect(ctx.destination);
+    }
+    if(ctx.state!=="running"){
+      let timeout;
+      try{await Promise.race([ctx.resume(),new Promise((_,reject)=>{timeout=setTimeout(reject,5000)})])}
+      finally{clearTimeout(timeout)}
+    }
+    if(serial!==request||!stems)return;
+    const clip=stems[which==="X"?game.x:which];
+    const current=ctx.createBufferSource(),start=ctx.currentTime;
+    current.buffer=clip.buf;bus.gain.value=Number(by("level").value);
+    // Taper just the preview boundaries. Repeated clicks start at sample zero.
+    fade=ctx.createGain();
+    fade.gain.setValueAtTime(0,start);
+    fade.gain.linearRampToValueAtTime(clip.gain,start+.004);
+    fade.gain.setValueAtTime(clip.gain,start+clip.buf.duration-.005);
+    fade.gain.linearRampToValueAtTime(0,start+clip.buf.duration);
+    current.connect(fade);fade.connect(bus);
+    node=current;by("message").textContent="";
+    by("playing").textContent=t("playing")+" · "+(which==="original"?t("sampleName"):which);
+    by(which==="original"?"source":"listen"+which).setAttribute("aria-pressed","true");by("stop").disabled=false;
+    current.onended=()=>{if(node===current){current.disconnect();fade.disconnect();node=null;fade=null;stop()}};
+    current.start(0,0);
+    if(game){
+      game.heard.add(which);
+      if(game.heard.size===3)lock(["guessA","guessB"],false);
+    }
+    function draw(){
+      if(node!==current)return;
+      const at=Math.max(0,Math.min(clip.buf.duration,ctx.currentTime-start));
+      by("pos").textContent=fmt(at);paint(at/clip.buf.duration);animation=requestAnimationFrame(draw);
+    }
+    draw();
+  } catch{
+    if(serial===request){stop();by("message").textContent=t("sound")}
+  }
 }
-function closeTest(done=false){
- if(!quiz)return;
- const q=quiz;
- quiz=null;selected=q.original;$("match").disabled=false;$("match").checked=q.matched;
- document.querySelector(".right").classList.remove("trial");$("blind").hidden=true;
- $("test").textContent="Start ABX · 12 trials";$("trialLog").textContent=done?q.score+" / 12":"";
- $("feedback").textContent=done?"ABX "+q.score+"/12 · This measures discrimination. Repeated attempts can inflate the score.":"";
- update();
-}
-function nextTrial(){
- const q=quiz;
- q.answer=crypto.getRandomValues(new Uint8Array(1))[0]&1;q.heard=0;
- $("trialLog").textContent=(q.number+1)+" / 12";
- $("blindHead").textContent="A · "+modes[q.pair[0]]+"   B · "+modes[q.pair[1]];
- for(const button of $("votes").children)button.disabled=true;
- for(const button of $("audition").children)button.setAttribute("aria-pressed","false");
- selected=q.pair[0];update();
-}
-$("test").onclick=()=>{
- if(quiz){closeTest();return;}
- const pair=selected===3?[0,3]:selected===2?[4,2]:selected===4?[4,0]:[2,selected];
- quiz={original:selected,matched:$("match").checked,pair,number:0,score:0};
- $("match").checked=true;$("match").disabled=true;
- document.querySelector(".right").classList.add("trial");$("blind").hidden=false;
- $("test").textContent="End test";$("feedback").textContent="";nextTrial();
+by("level").oninput=()=>{
+  if(!node||!stems)return;
+  bus.gain.setTargetAtTime(Number(by("level").value),ctx.currentTime,.01);
 };
-[...$("audition").children].forEach((b,k)=>b.onclick=async()=>{
- const q=quiz;if(!q)return;
- selected=q.pair[k===2?q.answer:k];update();
- [...$("audition").children].forEach((v,i)=>v.setAttribute("aria-pressed",i===k));
- if(!playing){try{await play();}catch(e){error(e);return;}}
- if(quiz!==q||!playing)return;
- q.heard|=1<<k;
- if(q.heard===7)for(const button of $("votes").children)button.disabled=false;
-});
-[...$("votes").children].forEach((b,k)=>b.onclick=()=>{
- if(!quiz||quiz.heard!==7)return;
- if(quiz.answer===k)quiz.score++;
- if(++quiz.number===12)closeTest(true);else nextTrial();
-});
-function error(e){$("feedback").textContent=e.message==="Device timeout"?"Audio output timed out. Check the playback device and browser permissions, then press Play again.":"Cannot play this file. Try a local WAV, FLAC or MP3 file supported by the browser.";console.warn(e.message);}
-async function prepare(ticket){
- closeTest();stop();at=0;stems=[];$("play").disabled=true;$("test").disabled=true;$("trialLog").textContent="";
- $("feedback").textContent="Preparing matched audio…";
- const fx=await wasm;
- const offset=Number($("offset").value);
- const start=offset*rate,len=Math.min(20*rate,source.length-start);
- const ptr=fx.reserve_input(len);if(!ptr)throw new Error("Length outside range");
- const samples=new Float32Array(fx.memory.buffer,ptr,2*len);
- const left=source.getChannelData(0),right=source.getChannelData(source.numberOfChannels>1?1:0);
- for(let i=0;i<len;i++){samples[i*2]=left[i+start];samples[i*2+1]=right[i+start];}
- let results=[];
- for(let k=0;k<5;k++){
-   await new Promise(resolve=>requestAnimationFrame(resolve));
-   if(ticket!==job)return;
-   const out=fx.render_audio(k);if(!out)throw new Error("Missing processing mode");
-   const buf=new Float32Array(fx.memory.buffer,out,2*len);
-   const stats=Array.from(new Float32Array(fx.memory.buffer,fx.statistics(),7));
-   const buffer=new AudioBuffer({length:len,numberOfChannels:2,sampleRate:rate});
-   const l=buffer.getChannelData(0),r=buffer.getChannelData(1);
-   for(let i=0;i<len;i++){l[i]=buf[2*i];r[i]=buf[2*i+1];}
-   results.push({buffer,stats});
- }
- const target=Math.min(...results.map(({stats:s})=>s[0]+Math.min(0,-1-s[1])));
- results.forEach(item=>item.gain=Number.isFinite(target)?Math.min(1,10**((target-item.stats[0])/20)):1);
- stems=results;$("offsetLabel").textContent="Start "+sec(offset);
- $("time").max=duration();$("time").disabled=false;$("play").disabled=false;$("test").disabled=false;
- $("feedback").textContent="Ready · "+sec(duration())+" · 48 kHz";
- wave();position();update();
+function endBlind(){
+  game=null;
+  by("desk").classList.remove("testing");
+  display(["guess","listenX"],true);
+  display(["nameA","nameB","source","reading"],false);
+  by("blind").textContent=t("test");by("match").disabled=false;
 }
-async function load(data,label){
- closeTest();stop();const ticket=++job;$("play").disabled=true;$("test").disabled=true;$("feedback").textContent="Decoding audio…";
- source=null;stems=[];at=0;resumeSeek=false;$("time").disabled=true;$("offsetBox").hidden=true;$("trialLog").textContent="";
- $("track").textContent=label;$("sampleInfo").textContent="";wave();position();update();
- try{
-  const decoder=new OfflineAudioContext(2,1,rate);
-  const audio=await decoder.decodeAudioData(await data);
-  if(ticket!==job)return;
-  if(audio.numberOfChannels>2||audio.length<rate/2)throw new Error("Choose a mono or stereo file at least half a second long");
-  source=audio;$("track").textContent=label;
-  $("sampleInfo").textContent="48 kHz · "+(source.numberOfChannels===1?"Mono × 2":"Stereo")+" · "+sec(source.duration);
-  $("offset").value=0;$("offset").max=Math.max(0,Math.floor(audio.duration-20));$("offsetBox").hidden=audio.duration<21;
-  await prepare(ticket);
- }catch(e){if(ticket===job)error(e);}
+function next(){
+  stop();game.heard.clear();
+  game.x=(crypto.getRandomValues(new Uint8Array(1))[0]&1)?"A":"B";
+  by("round").textContent=t("trial")+" "+(game.done+1)+" / 12";
+  lock(["guessA","guessB"],true);
 }
-function route(){
- const mode=Number($("mode").value),dev=$("device").value;
- const high=$("hi");
- high.disabled=![0,2].includes(mode)||dev!=="192";if(high.disabled)high.checked=false;
- const rate=high.checked?192000:dev==="192"?Number($("source").value):48000;
- const dsp=mode===1?0:(rate<=96000?32:0)+Math.min(96,Math.floor(rate/2000))+((mode===3&&rate===48000)?240:0);
- const raw=dev==="skip"||mode===4;
- $("result").textContent=raw?"Direct":(rate/1000)+" kHz"+(dev==="bt"?" · PCM → codec":" · PCM");
- $("delay").textContent=raw?"No filter":"DSP +"+(dsp*1000/rate).toFixed(2)+" ms";
- $("caveat").textContent=raw?"Leave the original channel layout intact.":dev==="bt"?"Bluetooth re-encodes the signal after filtering. Transport delay depends on the codec.":mode===3&&rate!==48000?"Air uses Balanced outside 48 kHz.":high.checked?"Suggest 192 kHz without forcing a shared clock.":"The system keeps its current default device and negotiates the rate.";
- $("command").textContent=raw?"hifi-curve status":"hifi-curve run "+["balanced","game","reference","air"][mode]+(high.checked?" --high-rate":"");
-}
-for(const i of modeOrder){
- const b=document.createElement("button");b.textContent=modes[i];b.dataset.id=i;b.onclick=()=>{selected=i;update();$("mode").value=i;route();};$("modes").append(b);
-}
-modes.forEach((text,i)=>$("mode").add(new Option(text,i)));
-for(const k of ["source","device","hi","mode"])$(k).onchange=route;
-$("play").onclick=()=>play().catch(error);
-$("match").onchange=update;
-$("level").oninput=()=>{if(master)master.gain.setTargetAtTime(+$("level").value,ctx.currentTime,.012);};
-$("time").oninput=()=>{let t=Number($("time").value);resumeSeek=resumeSeek||playing;stop();at=t;position();};
-$("time").onchange=()=>{if(resumeSeek&&!playing)play().catch(error);resumeSeek=false;};
-$("offset").onchange=()=>prepare(++job).catch(error);
-$("offset").oninput=()=>$("offsetLabel").textContent="Start "+sec(+$("offset").value);
-$("upload").onchange=async e=>{let file=e.target.files[0];if(file)await load(file.arrayBuffer(),file.name);};
-$("copy").onclick=async()=>{try{await navigator.clipboard.writeText($("command").textContent);$("copy").textContent="Copied";setTimeout(()=>$("copy").textContent="Copy command",1500);}catch{const r=document.createRange();r.selectNodeContents($("command"));getSelection().removeAllRanges();getSelection().addRange(r);}};
-$("demo").hidden=!demoData;$("demo").onclick=()=>load(decode(demoData).buffer,"BaDoink · Rock Loop 132 BPM");
-$("credit").textContent=demoData?"Local example · BaDoink, Rock Loop 132 BPM, Freesound 566507 (CC0). Six-second excerpt from an AAC 96 kb/s decode.":"No recording bundled.";
-document.querySelector(".file").onkeydown=e=>{if(["Enter"," "].includes(e.key)){e.preventDefault();$("upload").click();}};
-route();chart();wave();update();if(demoData)$("demo").click();
+by("blind").onclick=()=>{
+  stop();
+  if(game){endBlind();return}
+  if(!stems||by("blind").disabled)return;
+  by("score").textContent="";
+  game={done:0,correct:0,heard:new Set()};
+  by("desk").classList.add("testing");
+  display(["guess","listenX"],false);
+  display(["nameA","nameB","source","reading"],true);
+  by("blind").textContent=t("cancel");by("match").checked=true;by("match").disabled=true;levels();next();
+};
+for(const key of ["A","B","X"])by("listen"+key).onclick=()=>play(key);
+for(const key of ["A","B"])by("guess"+key).onclick=()=>{
+  if(!game||game.heard.size!==3)return;
+  if(key===game.x)game.correct++;
+  if(++game.done<12)next();
+  else{
+    const score=game.correct;stop();endBlind();
+    by("score").textContent=t("result")+" · "+score+" / 12";
+  }
+};
+by("source").onclick=()=>play("original");by("stop").onclick=stop;
+by("demo").onclick=()=>load();
+by("file").onchange=e=>{const file=e.target.files[0];e.target.value="";if(file)load(file)};
+by("cut").oninput=()=>{if(stems)reset();by("timeStart").textContent=fmt(+by("cut").value)};
+by("cut").onchange=refresh;
+for(const id of ["pair","damage","route"])by(id).onchange=()=>{
+  const [a,b]=menuPair(),simple=b===2||a===4;
+  if(simple)by("route").selectedIndex=0;
+  by("route").disabled=simple;
+  refresh();
+};
+by("match").onchange=()=>{stop();levels()};
+window.addEventListener("pagehide",stop);
+load();
 </script>
+</body>
 </html>

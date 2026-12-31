@@ -1,4 +1,5 @@
 {
+  "legacy": "Stop legacy processing",
   "title": "Hi-Fi Curve",
   "off": "Off",
   "balanced": "Balanced",
@@ -8,15 +9,19 @@
   "web": "Web UI",
   "idle": "Idle · Start playback to check the rate",
   "unavailable": "Default route unavailable or excluded",
-  "fallback": "  ·  Air needs 48 kHz",
+  "fallback": "  ·  Air inactive",
   "direct": "Direct playback  ·  ",
-  "prefer": "Prefer high sample rates",
-  "wired": "Up to 192 kHz on wired outputs",
-  "compatible": "Available with Balanced and Reference",
   "applying": "Applying…",
   "temporary": "Current session only",
   "unmute": "Unmute",
   "mute": "Mute",
   "loading": "Reading playback…",
-  "missing": "Install Hi-Fi Curve and hifi-control under ~/.local/bin first."
+  "missing": "Install Hi-Fi Curve and hifi-control under ~/.local/bin first.",
+  "high": "High rates",
+  "eq": "EQ",
+  "eq-air": "EQ + Air",
+  "air-only": "Air",
+  "bypass": "Direct",
+  "eq_help": "Use ‹ › to apply a preset",
+  "air_help": "48 kHz model on CPU"
 }

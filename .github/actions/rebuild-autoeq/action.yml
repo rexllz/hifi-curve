@@ -1,0 +1,24 @@
+name: Rebuild AutoEq
+description: Refresh the local index from the pinned upstream commit and validate the result
+runs:
+  using: composite
+  steps:
+    - name: Install build dependencies
+      shell: bash
+      run: |
+        sudo apt-get update -qq
+        sudo apt-get install -y --no-install-recommends libarchive-tools libclang-dev libpipewire-0.3-dev libspa-0.2-dev libsdl2-dev pkg-config
+    - name: Rebuild from pinned data
+      shell: bash
+      run: |
+        cargo run --locked --release --example autoeq -- --refresh
+        git diff --stat -- data/
+        git diff --check -- data/
+    - name: Test the embedded index and playback engine
+      shell: bash
+      run: |
+        cargo test --locked --workspace
+        cargo test --locked --workspace --all-features
+        cargo test --locked --example autoeq
+        cargo fmt --all --check
+        bash -n install.sh

@@ -1,6 +1,6 @@
 [package]
 name = "hifi-curve"
-version = "0.3.0"
+version = "0.4.0-dev"
 edition = "2024"
 rust-version = "1.89"
 description = "A low-latency, stereo-linked playback filter for PipeWire and WirePlumber"
@@ -48,6 +48,10 @@ required-features = ["neural"]
 
 [[example]]
 name = "predictors"
+required-features = ["neural"]
+
+[[example]]
+name = "guide"
 required-features = ["neural"]
 
 [workspace]

@@ -38,7 +38,9 @@ impl Drop for Task {
 }
 
 pub struct Rig {
+    pub adaptive: bool,
     children: Vec<Task>,
+    policy: Option<Task>,
     pub home: tempfile::TempDir,
     pub bin: PathBuf,
 }
@@ -56,9 +58,11 @@ impl Rig {
             return Err("build the application and library before the session test".into());
         }
         let mut rig = Self {
+            adaptive: env::args().any(|s| s == "--adaptive"),
             home,
             bin,
             children: vec![],
+            policy: None,
         };
         let path = rig.home.path().to_owned();
         let bus = format!("unix:path={}/bus", path.display());
@@ -86,8 +90,7 @@ impl Rig {
         wait_for("private bus and server", || {
             Ok(path.join("pipewire-0").exists() && path.join("bus").exists())
         })?;
-        let wp = rig.cmd("wireplumber").args(["-p", "policy"]).spawn()?;
-        rig.children.push(Task(wp));
+        rig.start_policy()?;
         let pulse = rig.cmd("pipewire-pulse").spawn()?;
         rig.children.push(Task(pulse));
         wait_for("private Pulse socket", || {
@@ -104,6 +107,19 @@ impl Rig {
         })?;
         rig.ports("fixture.main:playback_FR")?;
         Ok(rig)
+    }
+
+    pub fn start_policy(&mut self) -> Result<()> {
+        if self.policy.is_some() {
+            return Err("policy manager is already running".into());
+        }
+        let wp = self.cmd("wireplumber").args(["-p", "policy"]).spawn()?;
+        self.policy = Some(Task(wp));
+        Ok(())
+    }
+
+    pub fn stop_policy(&mut self) -> Result<()> {
+        self.policy.take().ok_or("policy manager is absent")?.stop()
     }
 
     pub fn cmd(&self, name: impl AsRef<OsStr>) -> Command {
@@ -179,9 +195,21 @@ impl Rig {
     }
 
     pub fn run(&self, profile: &str, high: bool) -> Result<Task> {
+        self.run_with_eq(profile, high, None)
+    }
+
+    pub fn run_with_eq(&self, profile: &str, high: bool, curve: Option<&str>) -> Result<Task> {
         let mut cmd = self.cmd(&self.bin);
-        cmd.args(["run", profile]);
-        if high {
+        let adaptive = self.adaptive && matches!(profile, "air-only" | "eq-air");
+        let auto = adaptive && high && profile == "eq-air";
+        cmd.args(["run", if auto { "auto" } else { profile }]);
+        if adaptive && !auto {
+            cmd.arg("--adaptive");
+        }
+        if let Some(eq) = curve {
+            cmd.arg(format!("--eq={eq}"));
+        }
+        if high && !auto {
             cmd.arg("--high-rate");
         }
         let mut task = Task(cmd.spawn()?);
@@ -189,7 +217,10 @@ impl Rig {
             if let Some(code) = task.0.try_wait()? {
                 return Err(format!("controller exited: {code}").into());
             }
-            Ok(self.status()?.iter().any(|v| v["profile"] == profile))
+            Ok(self
+                .status()?
+                .iter()
+                .any(|v| v["profile"] == profile && v["adaptive"] == adaptive))
         })?;
         Ok(task)
     }
@@ -227,6 +258,10 @@ impl Rig {
     }
 
     pub fn web(&self) -> Result<Task> {
+        self.web_page(include_str!("../../tests/browser.html"))
+    }
+
+    pub fn web_page(&self, html: &str) -> Result<Task> {
         let profile = self.home.path().join("browser");
         fs::create_dir(&profile)?;
         fs::write(
@@ -234,7 +269,7 @@ impl Rig {
             include_str!("../../tests/browser-prefs.js"),
         )?;
         let file = self.home.path().join("probe.html");
-        fs::write(&file, include_str!("../../tests/browser.html"))?;
+        fs::write(&file, html)?;
         Ok(Task(
             self.cmd("firefox")
                 .env("MOZ_HEADLESS", "1")
@@ -260,6 +295,7 @@ impl Rig {
 
 impl Drop for Rig {
     fn drop(&mut self) {
+        drop(self.policy.take());
         while let Some(task) = self.children.pop() {
             drop(task);
         }

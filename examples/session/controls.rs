@@ -1,0 +1,279 @@
+//! Use the installed command interface against an isolated graph. No settings
+//! or services in the desktop session participate in this test.
+use super::{Result, Rig, Task, ensure, wait_for};
+use serde_json::Value;
+use std::fs::File;
+
+pub fn run(rig: &Rig) -> Result<()> {
+    ensure(rig.adaptive, "use --adaptive --controls")?;
+    let control = rig.bin.with_file_name("hifi-control");
+    let read = |command: &str| -> Result<Value> {
+        let output = rig.cmd(&control).arg(command).output()?;
+        ensure(
+            output.status.success(),
+            &format!(
+                "hifi-control {command} failed on the test graph: {}",
+                String::from_utf8_lossy(&output.stderr)
+            ),
+        )?;
+        Ok(serde_json::from_slice(&output.stdout)?)
+    };
+    let expect = |state: &str, text: &str| -> Result<()> {
+        wait_for(state, || {
+            let view = read("status")?;
+            let bar = read("bar")?;
+            Ok(view["playback"]["state"] == state && bar["class"] == state && bar["text"] == text)
+        })
+    };
+    let mut filter = rig.run("eq-air", false)?;
+    expect("idle", "Idle")?;
+    for cmd in ["reload", "reload/default"] {
+        ensure(
+            !rig.cmd(&control).arg(cmd).output()?.status.success()
+                && filter.0.try_wait()?.is_none(),
+            "preview reload must leave a foreground controller alone",
+        )?;
+    }
+    wait_for("idle filter settings on the top bar", || {
+        let bar = read("bar")?;
+        Ok(bar["text"] == "Idle"
+            && bar["tooltip"]
+                .as_str()
+                .is_some_and(|s| s.contains("EQ + Air 2") && !s.contains("% active")))
+    })?;
+    let mut demo = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
+    expect("extending", "EQ+A2")?;
+    wait_for("verified activity on the top bar", || {
+        Ok(read("bar")?["tooltip"]
+            .as_str()
+            .is_some_and(|s| s.contains("% active")))
+    })?;
+    let talk = Task(
+        rig.cmd("pw-play")
+            .args([
+                "--raw",
+                "--rate=48000",
+                "--channels=2",
+                "--format=s16",
+                "--media-role=Communication",
+                "-",
+            ])
+            .stdin(File::open("/dev/zero")?)
+            .spawn()?,
+    );
+    expect("mixed", "EQ")?;
+    ensure(
+        !read("bar")?["tooltip"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("% active"),
+        "previous activity remained visible during mixed playback",
+    )?;
+    demo.stop()?;
+    expect("communication", "EQ")?;
+    drop(talk);
+    expect("idle", "Idle")?;
+    for (channels, role) in [("1", "Music"), ("2", "Production")] {
+        let ambiguous = Task(
+            rig.cmd("pw-play")
+                .args([
+                    "--raw",
+                    "--rate=44100",
+                    "--channels",
+                    channels,
+                    "--format=s16",
+                    "--media-role",
+                    role,
+                    "-",
+                ])
+                .stdin(File::open("/dev/zero")?)
+                .spawn()?,
+        );
+        expect("route-unknown", "EQ")?;
+        drop(ambiguous);
+        expect("idle", "Idle")?;
+    }
+    let _demo = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
+    expect("extending", "EQ+A2")?;
+    // Interrupt one side of the return on the isolated server.
+    let ports = rig.output("pw-link", &["-o"])?;
+    let port = ports
+        .lines()
+        .map(str::trim)
+        .find(|p| p.starts_with("hifi-curve.out.") && p.ends_with(":output_FR"))
+        .ok_or("missing right return")?;
+    rig.output("pw-link", &["-d", port, "fixture.main:playback_FR"])?;
+    wait_for("stereo recovery or direct playback", || {
+        let p = read("status")?;
+        Ok(p["playback"]["state"] == "direct" || p["playback"]["linked"] == true)
+    })?;
+    ensure(
+        filter.0.try_wait()?.is_none(),
+        "controller exited on a broken return",
+    )?;
+    filter.stop()?;
+    expect("direct", "Direct")?;
+    let mut second = rig.run("eq-air", false)?;
+    expect("extending", "EQ+A2")?;
+    // This time remove one input link from a confirmed stereo player.
+    let sources = rig.output("pw-link", &["-o"])?;
+    let source = sources
+        .lines()
+        .map(str::trim)
+        .find(|p| !p.starts_with("hifi-curve.") && p.ends_with(":output_FL"))
+        .ok_or("missing stereo source")?;
+    let inputs = rig.output("pw-link", &["-i"])?;
+    let destination = inputs
+        .lines()
+        .map(str::trim)
+        .find(|p| p.starts_with("hifi-curve.in.") && p.ends_with(":playback_FL"))
+        .ok_or("missing filter input")?;
+    rig.output("pw-link", &["-d", source, destination])?;
+    wait_for("stereo input recovery or direct playback", || {
+        let p = read("status")?;
+        Ok(p["playback"]["state"] == "direct" || p["playback"]["state"] == "extending")
+    })?;
+    ensure(
+        second.0.try_wait()?.is_none(),
+        "controller exited on a broken input",
+    )?;
+    second.stop()?;
+    expect("direct", "Direct")?;
+    let mut eq = rig.run_with_eq("eq", true, Some("1.5,0.75,0,-0.5,-0.5"))?;
+    expect("eq", "EQ")?;
+    let current = read("status")?;
+    ensure(
+        current["foreground"] == true
+            && current["preset"] == "Warm"
+            && current["high"] == true
+            && current["sink"]["manual_eq"] == "1.5,0.75,0,-0.5,-0.5"
+            && current["eq_model"]["centers_hz"] == serde_json::json!(hifi_curve::tone::CENTERS)
+            && read("bar")?["tooltip"]
+                .as_str()
+                .is_some_and(|v| v.contains("Warm")),
+        "foreground EQ, rate request or bar details did not follow the worker",
+    )?;
+    rig.add_output(
+        "fixture.voice",
+        90,
+        "FL FR",
+        "device.api=bluez5 api.bluez5.profile=headset-head-unit",
+    )?;
+    wait_for("voice output", || {
+        Ok(rig.status()?.iter().any(|v| v["call"] == true))
+    })?;
+    let list = rig.status()?;
+    let id = list
+        .iter()
+        .find(|v| v["call"] == true)
+        .ok_or("missing voice output")?["id"]
+        .to_string();
+    let main = list
+        .iter()
+        .find(|n| n["eligible"] == true)
+        .ok_or("missing main output")?["id"]
+        .to_string();
+    // Closing a link between registry enumeration and binding may return
+    // ENOENT for its proxy. It must not tear down the entire host or reader.
+    std::thread::scope(|scope| -> Result<()> {
+        let switches = scope.spawn(|| {
+            for _ in 0..18 {
+                for dev in [&id, &main] {
+                    if rig.output("wpctl", &["set-default", dev]).is_err() {
+                        return false;
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(12));
+                }
+            }
+            true
+        });
+        for _ in 0..90 {
+            rig.status()?;
+        }
+        ensure(switches.join().unwrap_or(false), "output switching failed")
+    })?;
+    expect("eq", "EQ")?;
+    let selected = read("status")?;
+    let seen = selected["output_ref"]
+        .as_str()
+        .ok_or("no output reference")?;
+    let same = read(&format!("volume/39/{seen}"))?;
+    ensure(same["volume"] == 39, "volume change missed current output")?;
+    rig.output("wpctl", &["set-default", &id])?;
+    expect("call", "Direct")?;
+    let voice = read("status")?;
+    for action in [format!("volume/43/{seen}"), format!("mute/{seen}")] {
+        let stale = rig.cmd(&control).arg(action).output()?;
+        ensure(
+            !stale.status.success()
+                && String::from_utf8_lossy(&stale.stderr).contains("Output changed"),
+            "accepted stale output",
+        )?;
+    }
+    let view = read("status")?;
+    ensure(
+        view["preset"] == "Warm" && view["high"] == true && view["foreground"] == true,
+        "eligible secondary output lost the session settings",
+    )?;
+    ensure(
+        view["playback"]["eq"] == false && view["playback"]["adding"] == false,
+        "another output supplied a stale effect",
+    )?;
+    ensure(
+        view["volume"] == voice["volume"] && view["muted"] == voice["muted"],
+        "stale change reached different output",
+    )?;
+    eq.stop()?;
+    println!(
+        "PASS  bar and dashboard agree on idle, synthesis, mixed, speech, mono, production, broken input and return links, direct, EQ and voice routes across 36 switches"
+    );
+    Ok(())
+}
+
+pub fn policy_restart(rig: &mut Rig) -> Result<()> {
+    ensure(rig.adaptive, "use --adaptive --policy-restart")?;
+    let mut filter = rig.run("eq-air", false)?;
+    let _player = Task(
+        rig.cmd("pw-play")
+            .args(["--raw", "--rate=32000", "--channels=2", "--format=s16", "-"])
+            .stdin(File::open("/dev/zero")?)
+            .spawn()?,
+    );
+    let active = |rig: &Rig| -> Result<bool> {
+        let nodes = rig.status()?;
+        Ok(nodes.len() == 1
+            && nodes[0]["filter_linked"] == true
+            && nodes[0]["streams_into_filter"] == 1
+            && nodes[0]["direct_streams"] == 0
+            && nodes[0]["air_status"]["tracked_streams"] == 1
+            && nodes[0]["air_status"]["source_hz"] == 32000
+            && nodes[0]["air_status"]["state"] == "quiet")
+    };
+    wait_for("initial filter before policy restart", || active(rig))?;
+    for _ in 0..3 {
+        rig.stop_policy()?;
+        wait_for("withdraw filters when the policy manager leaves", || {
+            let nodes = rig.status()?;
+            Ok(nodes.len() == 1
+                && nodes[0]["profile"].is_null()
+                && nodes[0]["air_status"].is_null())
+        })?;
+        ensure(
+            filter.0.try_wait()?.is_none(),
+            "controller exited during policy restart",
+        )?;
+        rig.start_policy()?;
+        wait_for("recover active playback after policy restart", || {
+            active(rig)
+        })?;
+    }
+    filter.stop()?;
+    wait_for("direct playback after recovery", || {
+        Ok(rig
+            .status()?
+            .iter()
+            .any(|n| n["profile"].is_null() && n["direct_streams"] == 1))
+    })?;
+    println!("PASS  three policy restarts with the same 32 kHz client and controller");
+    Ok(())
+}

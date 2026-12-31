@@ -6,7 +6,7 @@ This is a small engineering audit. A closer spectral match, lower error or highe
 
 The [0.2 validation report](validation.md) describes the new holdout. The original panel below now serves as regression data.
 
-The 32 files in [unseen.txt](../model/unseen.txt) are a deterministic new panel from the pinned [SoundSafari CC0 repository](https://github.com/SoundSafari/CC0-1.0-Music/tree/655388f987eacf6d08d73080fcc3e727f267bfde). The panel was fixed before evaluating this DSP version. No audio files are redistributed. File selection used these rules.
+The 32 files in [unseen.txt](../model/unseen.txt) are a deterministic new panel from the pinned [SoundSafari CC0 repository](https://github.com/SoundSafari/CC0-1.0-Music/tree/655388f987eacf6d08d73080fcc3e727f267bfde). The panel was fixed before evaluating this DSP version. No audio from this evaluation panel is redistributed. File selection used these rules.
 
 1. Select WAV paths under freesound.org of 4,500,000 to 9,000,000 bytes with simple alphanumeric filenames, dots, dashes and underscores. Sort by ascending Git blob ID.
 2. Exclude uploader handles from the 25 training, development and old test files and the 32 earlier listening-study files, including the material used to derive the five-band preference. Exclude deleted-user placeholders. Take one file per remaining uploader until 32 are selected. Handles are imperfect proxies for artist identity.

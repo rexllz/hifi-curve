@@ -1,7 +1,9 @@
 //! End-to-end test on a new, hardware-free server. No desktop configuration.
 mod client;
 mod compat;
+mod controls;
 mod game;
+mod media;
 mod server;
 mod soak;
 mod tones;
@@ -235,23 +237,45 @@ fn routes(rig: &Rig, web: bool) -> Result<()> {
     unsafe {
         libc::kill(child, libc::SIGKILL);
     }
-    wait_for("worker exit", || Ok(engine.0.try_wait()?.is_some()))?;
     wait_for("direct playback after worker crash", || connected(false))?;
+    ensure(
+        engine.0.try_wait()?.is_none(),
+        "other outputs lost their controller",
+    )?;
+    rig.add_sink("fixture.recovery", 900, "FL FR")?;
+    wait_for("a fresh output after a worker crash", || {
+        Ok(rig
+            .status()?
+            .iter()
+            .any(|n| n["id"] != id && n["profile"] == "balanced"))
+    })?;
+    engine.stop()?;
     println!("PASS  insertion, switching, unplug, exclusions, stop and both failure paths");
     Ok(())
 }
 
-fn high(rig: &Rig, web: bool) -> Result<()> {
-    let _engine = rig.run("balanced", true)?;
+fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
+    let mode = if multirate { "eq-air" } else { "balanced" };
+    let mut engine = rig.run(mode, true)?;
     let _game = rig.game("pulseaudio")?;
     let _firefox = if web { Some(rig.web()?) } else { None };
     let clients = if web { 2 } else { 1 };
     wait_for("48 kHz client on 192 kHz output", || {
         Ok(rig.status()?.iter().any(|n| {
             n["rate_hz"] == 192000
+                && (!multirate
+                    || (n["effective_profile"] == mode
+                        && n["air_model_rate_hz"] == 48000
+                        && n["filter_rate_hz"] == 192000
+                        && n["reported_delay_frames"] == 1280))
                 && n["active_filter_channels"] == 2
                 && n["streams_into_filter"] == clients
                 && n["direct_streams"] == 0
+                && (!rig.adaptive
+                    || (n["air_status"]["tracked_streams"] == clients
+                        && n["air_status"]["mixed"] == web
+                        && n["air_status"]["device_hz"] == 192000
+                        && n["air_status"]["ceiling_hz"] == 20000))
                 && n["stream_rates_hz"] == serde_json::json!([48000])
         }))
     })?;
@@ -275,9 +299,7 @@ fn high(rig: &Rig, web: bool) -> Result<()> {
         let nodes = rig.status()?;
         Ok(nodes.len() == 3
             && nodes.iter().any(|n| {
-                n["wireless"] == true
-                    && n["profile"] == "balanced"
-                    && n["best_high_rate_hz"].is_null()
+                n["wireless"] == true && n["profile"] == mode && n["best_high_rate_hz"].is_null()
             })
             && nodes
                 .iter()
@@ -306,6 +328,200 @@ fn high(rig: &Rig, web: bool) -> Result<()> {
         "unexpected wireless rate request",
     )?;
     println!("PASS  simulated Bluetooth stereo without rate request and skipped call profile");
+    if rig.adaptive {
+        let id = rig
+            .status()?
+            .iter()
+            .find(|n| n["wireless"] == true && n["eligible"] == true)
+            .and_then(|n| n["id"].as_u64())
+            .ok_or("missing stereo output")?;
+        rig.output("wpctl", &["set-default", &id.to_string()])?;
+        wait_for("adapt to wireless stereo", || {
+            Ok(rig.status()?.iter().any(|n| {
+                n["id"] == id
+                    && n["air_status"]["wireless"] == true
+                    && n["air_status"]["ceiling_hz"] == 18000
+                    && n["air_status"]["tracked_streams"] == clients
+            }))
+        })?;
+        rig.output("pw-cli", &["destroy", &id.to_string()])?;
+        wait_for("adapt after disconnect", || {
+            Ok(rig.status()?.iter().any(|n| {
+                n["wireless"] == false
+                    && n["air_status"]["ceiling_hz"] == 20000
+                    && n["air_status"]["tracked_streams"] == clients
+            }))
+        })?;
+        if web {
+            drop(_firefox);
+            wait_for("return to a single stream", || {
+                Ok(rig.status()?.iter().any(|n| {
+                    n["air_status"]["tracked_streams"] == 1 && n["air_status"]["mixed"] == false
+                }))
+            })?;
+        }
+        // Introduce a different client without restarting the filter. The
+        // renderer must discard the previous source rate while both play.
+        let _low = Task(
+            rig.cmd("pw-play")
+                .args(["--raw", "--rate=22050", "--channels=2", "--format=s16", "-"])
+                .stdin(fs::File::open("/dev/zero")?)
+                .spawn()?,
+        );
+        wait_for("mixed PCM rates", || {
+            Ok(rig.status()?.iter().any(|n| {
+                n["stream_rates_hz"] == serde_json::json!([22050, 48000])
+                    && n["air_status"]["tracked_streams"] == 2
+                    && n["air_status"]["source_hz"].is_null()
+            }))
+        })?;
+        drop(_game);
+        wait_for("new single PCM rate and quiet detector", || {
+            Ok(rig.status()?.iter().any(|n| {
+                n["air_status"]["tracked_streams"] == 1
+                    && n["air_status"]["source_hz"] == 22050
+                    && n["air_status"]["device_hz"] == 192000
+                    && n["air_status"]["state"] == "quiet"
+            }))
+        })?;
+        println!("PASS  live adaptive route, stream-count and 22.05 kHz source updates");
+    }
+    engine.stop()?;
+    Ok(())
+}
+
+fn autoeq(rig: &Rig) -> Result<()> {
+    let mut engine = rig.run("eq", false)?;
+    rig.add_sink("WH-1000XM4", 900, "FL FR")?;
+    wait_for("plugged model matched independently", || {
+        let sinks = rig.status()?;
+        Ok(sinks.len() == 2
+            && sinks.iter().all(|s| s["profile"] == "eq")
+            && sinks
+                .iter()
+                .filter(|s| s["autoeq"] == "Sony WH-1000XM4" && s["autoeq_weights"].is_string())
+                .count()
+                == 1)
+    })?;
+    engine.stop()?;
+    wait_for("detach", || {
+        Ok(rig.status()?.iter().all(|s| s["profile"].is_null()))
+    })?;
+    let _manual = rig.run_with_eq("eq", false, Some("0,0,0,0,0"))?;
+    wait_for("manual curve wins", || {
+        Ok(rig.status()?.iter().all(|s| {
+            s["profile"] == "eq"
+                && s["autoeq"].is_null()
+                && s["manual_eq"] == "0,0,0,0,0"
+                && s["high_preference"] == false
+        }))
+    })?;
+    println!("PASS  AutoEq hotplug, unknown output and manual override");
+    Ok(())
+}
+
+fn demo(rig: &Rig) -> Result<()> {
+    let mut playback = Task(
+        rig.cmd(rig.bin.with_file_name("hifi-control"))
+            .arg(if rig.adaptive {
+                "demo-limited-worker"
+            } else {
+                "demo-worker"
+            })
+            .spawn()?,
+    );
+    let started = Instant::now();
+    for mode in ["eq", "eq-air", "air-only"] {
+        if mode != "eq" && !hifi_curve::Profile::AirOnly.available() {
+            continue;
+        }
+        let mut filter = rig.run(mode, false)?;
+        wait_for("demo routed", || {
+            Ok(rig.status()?.iter().any(|o| {
+                o["profile"] == mode
+                    && o["streams_into_filter"] == 1
+                    && o["active_filter_channels"] == 2
+            }))
+        })?;
+        if rig.adaptive && mode != "eq" {
+            wait_for("band-limited demo detected at 48 kHz", || {
+                for output in rig.status()? {
+                    let report = &output["air_status"];
+                    if output["profile"] == mode
+                        && report["source_hz"] == 48000
+                        && report["device_hz"] == 48000
+                        && report["activity_percent"].as_u64().is_some_and(|p| p > 1)
+                        && report["edge_hz"]
+                            .as_u64()
+                            .is_some_and(|hz| (9000..=12000).contains(&hz))
+                    {
+                        println!("PASS  detected 10 kHz low-pass at 48 kHz {report}");
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            })?;
+        }
+        let path = rig.home.path().join("demo.f32");
+        let mut capture = Task(
+            rig.cmd("pw-cat")
+                .args([
+                    "-a",
+                    "-r",
+                    "--target",
+                    "0",
+                    "--rate",
+                    "48000",
+                    "--channels",
+                    "2",
+                    "--format",
+                    "f32",
+                    "-P",
+                    "{node.name=test.demo adapter.auto-port-config={mode=dsp position=preserve}}",
+                    "-n",
+                    "48000",
+                    "-",
+                ])
+                .stdout(fs::File::create(&path)?)
+                .spawn()?,
+        );
+        rig.ports("test.demo:input_FR")?;
+        for ch in ["FL", "FR"] {
+            rig.link(
+                &format!("fixture.main:monitor_{ch}"),
+                &format!("test.demo:input_{ch}"),
+            )?;
+        }
+        wait_for("demo capture", || Ok(capture.0.try_wait()?.is_some()))?;
+        let bytes = fs::read(path)?;
+        ensure(bytes.len() == 48000 * 8, "incomplete demo")?;
+        for ch in 0..2 {
+            ensure(
+                bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .skip(ch)
+                    .step_by(2)
+                    .any(|s| f32::from_le_bytes(*s).abs() > 0.01),
+                "silent demo",
+            )?;
+        }
+        filter.stop()?;
+        wait_for("demo teardown", || {
+            Ok(rig.status()?.iter().all(|o| o["profile"].is_null()))
+        })?;
+        println!("PASS  demo stereo playback through {mode}");
+    }
+    while playback.0.try_wait()?.is_none() {
+        ensure(started.elapsed().as_secs() < 45, "demo did not stop")?;
+        sleep(Duration::from_millis(100));
+    }
+    ensure(
+        playback.0.wait()?.success() && started.elapsed().as_secs() >= 36,
+        "demo ended early",
+    )?;
+    println!("PASS  demo finished automatically");
     Ok(())
 }
 
@@ -322,6 +538,21 @@ fn main() -> Result<()> {
         return client::worker(side == "play", rate, q);
     }
     let has = |arg: &str| opts.iter().any(|s| s == arg);
+    if has("--policy-restart") {
+        return controls::policy_restart(&mut Rig::new()?);
+    }
+    if has("--controls") {
+        return controls::run(&Rig::new()?);
+    }
+    if has("--media") {
+        return media::run();
+    }
+    if has("--autoeq") {
+        return autoeq(&Rig::new()?);
+    }
+    if has("--demo") {
+        return demo(&Rig::new()?);
+    }
     if has("--game-worker") {
         return Ok(game::play()?);
     }
@@ -334,17 +565,29 @@ fn main() -> Result<()> {
     if has("--alsa") {
         return compat::run(&Rig::new()?, has("--browser"), None);
     }
+    if let Some(i) = opts.iter().position(|s| s == "--live-soak") {
+        let seconds: u32 = opts.get(i + 1).ok_or("provide soak duration")?.parse()?;
+        return soak::live(&Rig::new()?, seconds, has("--high-rate"));
+    }
     if let Some(i) = opts.iter().position(|s| s == "--soak") {
         let seconds: u32 = opts.get(i + 1).ok_or("provide soak duration")?.parse()?;
         let mode = opts.get(i + 2).ok_or("provide soak profile")?;
         return soak::run(&Rig::new()?, seconds, mode, has("--browser"));
     }
+    let multi = has("--multirate") || has("--adaptive");
+    if multi && !hifi_curve::Profile::AirOnly.available() {
+        return Err(
+            "Build the controller, library and session example with --features neural".into(),
+        );
+    }
     if !has("--timing-only") {
-        routes(&Rig::new()?, has("--browser"))?;
-        high(&Rig::new()?, has("--browser"))?;
+        if !multi {
+            routes(&Rig::new()?, has("--browser"))?;
+        }
+        high(&Rig::new()?, has("--browser"), multi)?;
     }
     if !has("--routes-only") {
-        transfer::tests(&Rig::new()?, has("--matrix"))?;
+        transfer::tests(&Rig::new()?, has("--matrix"), multi)?;
     }
     Ok(())
 }

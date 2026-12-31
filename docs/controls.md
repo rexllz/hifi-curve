@@ -1,6 +1,6 @@
 # Session controls
 
-Hi-Fi Curve 0.3 ships a Rust controller, a browser dashboard and an optional Noctalia panel. They use the same installed engine. Start by closing any foreground `hifi-curve run`. Keep the physical output selected.
+The development build ships a Rust controller, a browser dashboard and an optional Noctalia panel. They use the same installed engine. Start by closing any foreground `hifi-curve run`. Keep the physical output selected.
 
 ## Install
 
@@ -8,7 +8,7 @@ Use Linux with PipeWire, WirePlumber including `wpctl`, systemd user services an
 
 ### Prebuilt bundle
 
-The 0.3 binary targets x86-64 Linux with glibc 2.43 or newer. Check with `uname -m` and `getconf GNU_LIBC_VERSION`. Use the source build for other systems. Review the release and installer before running it. From a new download directory, run the following commands.
+The 0.3 binary has the original profile selector. Build from current source for independent switches. The 0.3 binary targets x86-64 Linux with glibc 2.43 or newer. Check with `uname -m` and `getconf GNU_LIBC_VERSION`. Use the source build for other systems. Review the release and installer before running it. From a new download directory, run the following commands.
 
 ```sh
 set -e
@@ -32,20 +32,59 @@ Use the [build prerequisites](../README.md#build-and-try). Choose one installer 
 | Command | Result |
 | --- | --- |
 | `./install.sh` | Engine, DSP library, user service and dashboard |
-| `./install.sh --control-only` | Only the dashboard and control command for an existing 0.2 or newer installation in `~/.local/bin` |
+| `./install.sh --control-only` | Only the dashboard and control command for the matching development engine in `~/.local/bin` |
 | `./install.sh --noctalia` | Standard install plus the enabled panel |
 | `./install.sh --bind-volume` | Standard install, enabled panel and middle-click action |
 | `./install.sh --noctalia-files` | Standard install and panel files, with enablement left to your desktop configuration |
 
-Combine `--control-only` with a panel option to keep an existing engine. Source builds also accept `--without-neural`. Selecting Air then returns an error before stopping a running filter. Installation leaves playback and login startup unchanged. Close existing dashboards and reopen them after updating.
+Combine `--control-only` with a panel option to keep an existing engine. Source builds also accept `--without-neural`. Selecting Air then returns an error before stopping a running filter. Installation leaves playback and login startup unchanged. Close existing dashboards and reopen them after updating. A running filter still has its old code until restarted. If the dashboard preview is running, use `~/.local/bin/hifi-control reload` while playback is paused. It reopens the same session settings with the installed binaries. A failed start triggers a second attempt with the prior settings. Keep the previous install if you may need to restore its binaries.
+
+For a running login service, use `systemctl --user restart hifi-curve.service` instead. A foreground session can be stopped with Ctrl+C and started again with the same command. Skip these steps when processing is already off.
 
 ## Web UI
 
-Run `~/.local/bin/hifi-control web`. Select a profile to start processing. Changes can interrupt playback briefly. The profile covers eligible stereo devices. The dashboard follows the default device and refreshes every three seconds while visible. Actual input, output, profile and algorithm delay appear during playback. The chart describes the fixed EQ. Dynamic adjustments, trim and peak limiting are excluded. Air falls back to Balanced when the filter clock differs from 48 kHz. High-rate requests apply to Balanced and Reference on supported wired outputs.
+Run `~/.local/bin/hifi-control web`. Switch EQ and Air independently. Both off removes the session filter. Air adds 240 frames at 48 kHz. With high rates off, Classic runs only at 48 kHz and Air 2 follows all six supported clocks. Unsupported Air clocks keep EQ if selected. The switches show the request. **Current path** and **DSP delay** show the running route. An ≈ marks an estimate. The dashboard refreshes every two seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
 
-![Session dashboard showing a stereo test signal](control.png)
+Enable **High rates** while EQ or Air is active to suggest a higher graph rate for capable wired devices. This also allows [CPU Air processing](design.md#multirate-air) at 44.1, 88.2, 96, 176.4 and 192 kHz. A Bluetooth link retains its negotiated transport. The preference follows effect toggles and preset edits until both effects are off. Selecting an exact CLI mode replaces the preference. The legacy `air` mode keeps its original behavior. Upgrade both the engine and controls before using multirate Air.
 
-The controls run a transient user service. A profile change stops any active installed Hi-Fi Curve service for this session. **Off** stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
+With Air off, **Auto setup** enables EQ, [Adaptive Air](adaptive.md) and high rates. It keeps the session's EQ choice. Use **Use auto** under Equalizer to clear a manual curve. With Air on, select **Classic** or **Air 2**. The Air switch starts with the route-aware Air 2 renderer and remembers your selection for this login in `$XDG_RUNTIME_DIR/hifi-control.air`. The explicit `air-only` and `eq-air` commands select Classic for compatibility.
+
+Air 2 shows a recent activity bar, an estimated spectral edge when available, and a synthesis ceiling. The ceiling describes the highest band the processor can add on this route. The percentage shows how often synthesis ran over roughly 200 ms. Neither value measures hearing, quality or volume. The model updates inside the filter every 2.5 ms while the panel samples its status periodically.
+
+![Session dashboard on a virtual stereo output with the filtered music demo](control.png)
+
+The controls run a transient user service. A profile change stops any active installed Hi-Fi Curve service for this session. Turning both switches off stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
+
+When a foreground command such as `hifi-curve run eq --high-rate --eq=1.5,0.75,0,-0.5,-0.5` owns the filters, both UIs show its settings and lock effect changes. The demo and output volume remain available. Stop the foreground process with Ctrl+C to edit the session. New workers also publish the current EQ choice on the live bar tooltip. A worker from a prior build can lack these fields. Stop it and start the new build once.
+
+## Audition a preset
+
+Press **Play original** or **Play 10 kHz cut** in either panel. Both control one local music stream through PipeWire's `pw-play`. Each press starts from zero, including repeated presses of the same button. The [CC0 stereo excerpt](../control/assets/README.md) plays four times (about 37 seconds total). **Stop** ends just that stream. Closing the panel or disabling EQ leaves it playing until it finishes. Use Bluetooth stereo for comparisons. Headset call routes can play the sample without any effects.
+
+Both variants use the same 48 kHz stereo format and duration. A symmetric 97-tap filter reduces content above 10 kHz in the second one. Both play through your current effects. To isolate synthesis, disable EQ, keep the output volume fixed and replay the cut version after each change. The original can serve as a reference with both effects off.
+
+In Noctalia the arrows immediately apply the previous or next preset, enable EQ and keep Air unchanged. The Web UI lets you preview a curve before applying. Changes can cause a brief gap while the filter reconnects. A clean recording may not trigger audible Air synthesis.
+
+To check the demo on a private virtual output, build the whole workspace with `cargo build --locked --release --workspace --lib --bins --example session --features neural` and run `target/release/examples/session --demo`. Add `--adaptive` to verify that the filter detects the controlled cut while both PCM rates remain 48 kHz.
+
+## Session equalizer
+
+Select one of eight presets or drag the sliders and press **Apply EQ** (or **Enable EQ**). Applying enables EQ and keeps Air as selected. **Use auto** enables EQ and clears the manual override. Each eligible output uses its own [offline AutoEq match](../data/README.md) or Default. The panel shows AutoEQ only for a matched filter. Bluetooth call mode bypasses both effects. The last applied weights are remembered in `$XDG_RUNTIME_DIR/hifi-control.eq` for this login, even across direct playback. The chart shows only the fixed EQ. Its center frequencies, Q and reference gains come from the same Rust constants as the playback engine. The displayed peak is the largest boost sampled along that response curve. An actual track can still clip at a different frequency or with less boost.
+
+Neither switch applies a full-band volume envelope, fixed trim or lookahead limiter. Adaptive Air controls the level of its own synthetic addition. A stereo sample pair above full scale is scaled together for that frame only. This can distort loud peaks and leaves intersample overs possible. Reduce boosts if needed. The presets are listening preferences without device-specific calibration.
+
+**Default** uses a mild curve of +0.50, −0.75, +1.00, 0 and +0.50 dB. **Flat** sets every band to 0 dB and overrides device matching. Turning EQ off skips the EQ stage. With EQ and Air both off the graph returns to ordinary direct playback.
+
+The five weights are in dB at 130, 350, 2300, 5000 and 10000 Hz. Each accepts −4 to +4. The bands overlap, so actual response can exceed an individual weight. Examples for one session follow.
+
+```sh
+hifi-control eq/1.5,0.5,0,-0.5,0
+hifi-control eq/default
+hifi-control off
+hifi-curve run eq-air --eq=0,-0.5,1,0,0
+```
+
+Run `hifi-control eq-on/default` to restore automatic selection and keep the Air switch unchanged. The five-band approximation cannot reproduce a full parametric correction. Avoid stacking corrections.
 
 ## Noctalia and Niri
 
@@ -56,7 +95,7 @@ Run the panel installer while Noctalia is running. The optional middle-click act
 middle = "panel-toggle rexllz/hifi-curve:panel"
 ```
 
-Open the panel without a mouse using `noctalia msg panel-toggle rexllz/hifi-curve:panel`. The panel shows the effective filter rate, output rate and DSP delay. It can request profiles, toggle system mute and launch the Web UI. The [panel source](../noctalia/hifi-curve/) calls the controller by its installed path.
+Open the panel without a mouse using `noctalia msg panel-toggle rexllz/hifi-curve:panel`. The panel shows the effective filter rate, output rate and DSP delay. It can switch EQ and Air independently, toggle system mute and launch the Web UI. The [panel source](../noctalia/hifi-curve/) calls the controller by its installed path.
 
 In Niri you can open the dashboard directly. Add the shortcut inside your existing `binds` block, picking an unused key combination. Validate your changes with `niri validate`.
 
@@ -66,15 +105,62 @@ binds {
 }
 ```
 
+## Read the top bar at a glance
+
+All three displays use one Rust implementation. The two switches say what you selected for the session. The label says what the default output is doing now. Other active outputs appear separately in the dashboard. A superscript ⁺ on the bar means another output or a direct stream is active too.
+
+| Bar text | Meaning |
+| --- | --- |
+| `EQ+A2` or `A2` | Air 2 is adding high frequencies to this stereo stream. |
+| `EQ` | The equalizer is active. Air 2 may be waiting for evidence, a complete route or a single source. |
+| `Dry` | The filter retains its delay but is adding no treble or EQ. |
+| `Direct` | Playback bypasses this filter. Call and unsupported output layouts stay direct. |
+| `A1` or `EQ+A1` | Classic is in the path. This older renderer has no synthesis meter. |
+| `Idle` or `?` | No active playback or insufficient routing information. |
+
+Running `hifi-control bar` prints one JSON object with a short label and tooltip. For a Noctalia installation with the optional `tordex/stdout` plugin, add the following widget to your configuration and include `"hifi-status"` beside `"volume"` in the appropriate bar group. The normal volume shortcut and Web UI work without this widget.
+
+```toml
+[widget.hifi-status]
+type = "tordex/stdout:bar"
+cmd = "$HOME/.local/bin/hifi-control bar"
+interval = 2
+interval_units = "1"
+json = true
+
+[widget.hifi-status.actions]
+left = "panel-toggle rexllz/hifi-curve:panel"
+right = "exec $HOME/.local/bin/hifi-control web"
+```
+
+Input PCM describes the rates exposed by the players. DSP and Out refer to the filter clock and the device's negotiated PCM rate. Hover the badge to see the attached filter’s settings even when idle. During playback the tooltip also shows input rates and the same verified cutoff, synthesis ceiling and activity summary as the panel and Web UI. Activity averages about 200 ms. It may remain above zero just after the current path has switched from synthesis back to EQ or dry.
+
+The Web UI and panel refresh independently. A brief difference is possible between snapshots, especially during a transient or a device change. A disconnected control clears its live reading. A badge alone cannot measure fidelity.
+
+### When the output changes
+
+The desktop controls compare both the PipeWire node number and its per-session object serial. A stale volume or mute command is rejected if the default changed. Wait for the current device and try again. The dashboard clears an unfinished EQ draft when the output changes.
+
+After a persistent link fault, the filter on that output is withdrawn. If a service is running and an eligible default output has no filter, **Retry session** starts a new preview with the same effects, curve and rate preference. This manual restart can briefly interrupt other outputs. It leaves login settings untouched. A call, an unknown source format or an unsupported layout does not require a retry.
+
 ## Command reference
 
 | `hifi-control` argument | Action |
 | --- | --- |
-| `status` | JSON with selected profile, default device, volume, mute state and route |
+| `status` | JSON with requested settings, volume, mute, current `playback` and `other_outputs` |
+| `bar` | One JSON badge for the active route |
+| `reload` | Reopen a running dashboard preview after an upgrade with the same effects, curve and rate preference |
+| `retry` | Reopen the current session if the default eligible output is missing its filter |
 | `web` | Open a local dashboard |
-| `balanced`, `reference`, `game`, `air` | Select a session profile |
-| `balanced-high`, `reference-high` | Request up to 192 kHz |
-| `off` | Stop the preview or active user service for this session |
+| `auto` | Select EQ, Adaptive Air and high rates for this session |
+| `adaptive-on`, `adaptive-off` | Choose Air 2 or Classic while Air is on |
+| `demo-play`, `demo-limited`, `demo-stop` | Restart original, restart the 10 kHz cut, or stop the demo |
+| `preset-prev`, `preset-next` | Apply the adjacent preset and enable EQ |
+| `eq-on`, `eq-off`, `air-on`, `air-off` | Change one effect and keep the other |
+| `eq`, `air-only`, `eq-air` | Select an exact combination |
+| `high-on`, `high-off` | Change the rate preference while keeping the selected EQ and Air switches |
+| `eq-high`, `air-only-high`, `eq-air-high` | Select effects and request up to 192 kHz on wired outputs |
+| `off` | Stop the preview or active user service for this session, including during a PipeWire outage. The result can show `unavailable` until audio returns. |
 | `mute`, `volume/35` | Toggle mute or set the default output to 35%. Range 0–100 |
 | `--version`, `--help` | Check installation and usage |
 

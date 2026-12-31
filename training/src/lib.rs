@@ -1,0 +1,239 @@
+//! Aligned pairs used only in the offline training workspace.
+use hifi_curve::Stereo;
+use sha2::{Digest, Sha256};
+use std::{
+    collections::BTreeSet,
+    fs,
+    path::{Path, PathBuf},
+};
+
+pub const RATE: usize = 48000;
+pub const SECONDS: usize = 20;
+pub const EXTENDED_SECONDS: usize = 60;
+pub const ROW: usize = hifi_curve::adaptive::INPUT + hifi_curve::adaptive::OUTPUT;
+pub const CSV_HEADER: &str = "split,id,case,frames,lag,correlation,edge_hz,active_pct,delta_db,delta_peak,new_overflows,low_delta_db,ref8_db,dry8_error_pct,wet8_error_pct,ref12_db,dry12_error_pct,wet12_error_pct";
+
+// A seekable container and decoder should preserve the time origin. Check
+// the low band on a sparse grid so the fit never learns a decoder offset.
+pub fn alignment(reference: &[Stereo], input: &[Stereo]) -> (isize, f64) {
+    let end = reference.len().min(input.len()) - 512;
+    let score = |lag: isize| {
+        let mut xy = 0.;
+        let mut xx = 0.;
+        let mut yy = 0.;
+        let step = (end / 2048).max(1);
+        for t in (512..end).step_by(step) {
+            let u = t.checked_add_signed(lag).unwrap();
+            for c in 0..2 {
+                let x = f64::from(reference[t][c] + reference[t + 1][c] + reference[t + 2][c]);
+                let y = f64::from(input[u][c] + input[u + 1][c] + input[u + 2][c]);
+                xx += x * x;
+                yy += y * y;
+                xy += x * y;
+            }
+        }
+        xy / (xx * yy).sqrt().max(1e-20)
+    };
+    let zero = score(0);
+    if zero > 0.95 {
+        return (0, zero);
+    }
+    let mut best = (0, zero);
+    for lag in [-256, -128, -64, -32, -2, -1, 1, 2, 32, 64, 128, 256] {
+        let s = score(lag);
+        if s > best.1 + 0.02 {
+            best = (lag, s);
+        }
+    }
+    best
+}
+pub const CASES: &[&str] = &[
+    "clean",
+    "mp348",
+    "mp364",
+    "mp396",
+    "mp3128",
+    "aac64",
+    "aac96",
+    "aac160",
+    "opus48",
+    "opus96",
+    "vorbis",
+    "aac96opus64",
+    "mp364aac128",
+    "lp8",
+    "lp11",
+    "lp16",
+];
+
+// Additional training conditions deliberately outside the fixed test panel.
+pub const EXTRA: &[&str] = &["mp380", "aac80", "opus32", "lp_lo", "lp_hi", "lp_aac"];
+
+pub fn variants(varied: bool) -> impl Iterator<Item = &'static str> {
+    CASES
+        .iter()
+        .chain(if varied { EXTRA } else { &[] })
+        .copied()
+}
+
+#[derive(Clone)]
+pub struct Track {
+    pub split: String,
+    pub id: String,
+    pub sha: String,
+    pub path: String,
+}
+pub fn tracks(manifest: &Path) -> Vec<Track> {
+    parse_tracks(&fs::read_to_string(manifest).expect("read manifest"))
+}
+fn parse_tracks(contents: &str) -> Vec<Track> {
+    let mut ids = BTreeSet::new();
+    let mut hashes = BTreeSet::new();
+    let mut handles = BTreeSet::new();
+    let mut canonical = BTreeSet::new();
+    contents
+        .lines()
+        .filter(|s| !s.is_empty() && !s.starts_with('#'))
+        .map(|s| {
+            let f: Vec<_> = s.split_ascii_whitespace().collect();
+            let [split, id, sha, path, page, ..] = f.as_slice() else {
+                panic!("invalid manifest entry")
+            };
+            assert!(matches!(
+                *split,
+                "train" | "dev" | "test" | "reserve" | "audit"
+            ));
+            assert!(
+                !id.is_empty()
+                    && id.bytes().all(|b| b.is_ascii_digit())
+                    && ids.insert(id.to_string())
+            );
+            assert!(
+                sha.len() == 64
+                    && sha.bytes().all(|b| b.is_ascii_hexdigit())
+                    && hashes.insert(sha.to_string())
+            );
+            assert!(
+                path.starts_with(&format!("freesound.org/{id}__"))
+                    && path
+                        .bytes()
+                        .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b))
+                    && !path.contains("..")
+            );
+            assert!(
+                handles.insert(path.split("__").nth(1).unwrap().to_ascii_lowercase()),
+                "repeated uploader {id}"
+            );
+            assert!(
+                page.starts_with("https://freesound.org/people/")
+                    && page.ends_with(&format!("/sounds/{id}/"))
+            );
+            assert!(
+                canonical.insert(page.split('/').nth(4).unwrap().to_ascii_lowercase()),
+                "repeated creator {id}"
+            );
+            Track {
+                split: split.to_string(),
+                id: id.to_string(),
+                sha: sha.to_string(),
+                path: path.to_string(),
+            }
+        })
+        .collect()
+}
+pub fn pcm(root: &Path, id: &str, name: &str) -> PathBuf {
+    root.join("pairs").join(id).join(format!("{name}.pcm"))
+}
+// The marker binds each cached recording to the pinned source and to
+// the decoder and recipe used by prepare. Publish it last.
+pub fn pair_key(root: &Path, t: &Track) -> String {
+    let marker = root.join("pairs").join(&t.id).join("complete");
+    let stamp = fs::read_to_string(marker).expect("run prepare first");
+    let (source, recipe) = stamp
+        .split_once(' ')
+        .expect("run prepare to update PCM cache");
+    assert_eq!(source, t.sha, "cached recording changed, rerun prepare");
+    let code = recipe.strip_suffix(" varied").unwrap_or(recipe);
+    assert!(code == recipe || t.split == "train");
+    assert_eq!(code.len(), 64);
+    stamp
+}
+
+pub fn feature_path(root: &Path, t: &Track, ahead: bool) -> PathBuf {
+    assert!(matches!(t.split.as_str(), "train" | "dev"));
+    let mut key = Sha256::new();
+    key.update(pair_key(root, t));
+    key.update(include_bytes!("bin/extract.rs"));
+    // Bump the schema for changes to the shared DSP feature definitions.
+    key.update(b"air-features-v1");
+    if ahead {
+        key.update(b"ahead-8-v1");
+    }
+    root.join("features")
+        .join(format!("{}-{}-{:x}", t.split, t.id, key.finalize()))
+}
+
+pub fn read(root: &Path, id: &str, name: &str) -> Vec<Stereo> {
+    let bytes = fs::read(pcm(root, id, name)).unwrap_or_else(|e| panic!("{id} {name}: {e}"));
+    assert!(bytes.len().is_multiple_of(8));
+    let x: Vec<_> = bytes
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .map(|b| {
+            [
+                f32::from_le_bytes(b[..4].try_into().unwrap()),
+                f32::from_le_bytes(b[4..].try_into().unwrap()),
+            ]
+        })
+        .collect();
+    assert!(
+        x.len() >= RATE
+            && x.len() <= RATE * (EXTENDED_SECONDS + 2)
+            && x.as_flattened().iter().all(|s| s.is_finite())
+    );
+    x
+}
+
+#[cfg(test)]
+mod recipe_tests {
+    use super::*;
+    #[test]
+    fn audit_panels_are_disjoint_and_recreate_the_hash_split() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../model/adaptive");
+        let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
+        let base = read("sources.txt");
+        let first = read("supplementary.txt");
+        let last = read("independent.txt");
+        // Reject repeated file hashes, IDs and handles (both archive and
+        // source page) across the original partitions and all later panels.
+        let challenge = read("challenge.txt");
+        let all = parse_tracks(&[&base[..], &first, &last, &challenge].join("\n"));
+        assert_eq!(all.len(), 286 + 44 + 87 + 38);
+        assert!(parse_tracks(&challenge).iter().all(|t| t.split == "audit"));
+        assert_eq!(
+            format!("{:x}", Sha256::digest(challenge.as_bytes())),
+            "52527687600b1517255e038d15634bf9ac5fd6a4e0b318e45a1a4a823c536d4e"
+        );
+        let mut audit = parse_tracks(&first);
+        assert_eq!(audit.len(), 44);
+        let first_hashes: BTreeSet<_> = audit.iter().map(|t| t.sha.clone()).collect();
+        audit.extend(parse_tracks(&last));
+        assert_eq!(audit.len(), 131);
+        audit.sort_by(|a, b| a.sha.cmp(&b.sha));
+        for (i, track) in audit.iter().enumerate() {
+            assert_eq!(track.split, "audit");
+            assert_eq!(first_hashes.contains(&track.sha), i % 3 == 0);
+        }
+    }
+
+    #[test]
+    fn extra_training_variants_do_not_affect_the_evaluation_panel() {
+        assert!(variants(false).eq(CASES.iter().copied()));
+        assert_eq!(variants(true).count(), CASES.len() + EXTRA.len());
+        assert_eq!(
+            variants(true).collect::<BTreeSet<_>>().len(),
+            variants(true).count()
+        );
+    }
+}

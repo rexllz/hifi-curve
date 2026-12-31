@@ -288,11 +288,22 @@ pub fn target(clean: &Energy, damaged: &Energy) -> Output {
 pub const MIX: f32 = 0.22;
 static WEIGHTS: std::sync::OnceLock<Model> = std::sync::OnceLock::new();
 
+use crate::adaptive::Context;
+
+struct Lookahead {
+    context: Context,
+    dry: Vec<[Stereo; HOP]>,
+}
+
 pub struct Stream {
     fx: Processor<'static>,
+    adaptive: Option<crate::adaptive::Processor>,
+    ahead: Option<Lookahead>,
     frame: [Stereo; N],
     render: [Stereo; N],
     out: [Stereo; HOP],
+    dry: [Stereo; HOP],
+    skip: u8,
     index: usize,
     ready: bool,
 }
@@ -301,15 +312,70 @@ impl Default for Stream {
     fn default() -> Self {
         Self {
             fx: Processor::new(WEIGHTS.get_or_init(Model::load)),
+            adaptive: None,
+            ahead: None,
             frame: [[0.; 2]; N],
             render: [[0.; 2]; N],
             out: [[0.; 2]; HOP],
+            dry: [[0.; 2]; HOP],
+            skip: 0,
             index: 0,
             ready: false,
         }
     }
 }
 impl Stream {
+    /// Select the learned, content-aware renderer before the first sample.
+    pub fn adaptive(network: Arc<crate::adaptive::Network>) -> Self {
+        Self {
+            adaptive: Some(crate::adaptive::Processor::new(network)),
+            ..Self::default()
+        }
+    }
+    pub fn lookahead(network: Arc<crate::adaptive::Network>) -> Self {
+        Self {
+            ahead: Some(Lookahead {
+                context: Context::default(),
+                dry: vec![[[0.; 2]; HOP]; Context::HOPS],
+            }),
+            skip: Context::HOPS as u8,
+            ..Self::adaptive(network)
+        }
+    }
+    pub fn latency(&self) -> usize {
+        if self.ahead.is_some() {
+            N + Context::DELAY
+        } else {
+            N
+        }
+    }
+    pub fn set_route(&mut self, route: crate::live::Route) {
+        if self.route() != Some(route) {
+            self.change_route(route);
+        }
+    }
+    pub(crate) fn route(&self) -> Option<crate::live::Route> {
+        self.adaptive.as_ref().map(|p| p.route)
+    }
+    pub(crate) fn change_route(&mut self, route: crate::live::Route) {
+        if let Some(p) = &mut self.adaptive {
+            p.change_route(route);
+            // Drop synthesized overlap immediately, never a queued dry frame.
+            self.render.fill([0.; 2]);
+            self.out.fill([0.; 2]);
+            // A route can change between any two samples, even mid-window.
+            self.skip = if self.index == 0 { 0 } else { 2 };
+            if self.ahead.is_some() {
+                self.skip += Context::HOPS as u8;
+            }
+        }
+    }
+    pub fn report(&self) -> Option<crate::live::Report> {
+        self.adaptive
+            .as_ref()
+            .filter(|_| self.ready)
+            .map(|p| p.report)
+    }
     /// Identical synthesis with the source-level gate disabled, for ablation.
     pub fn ungated() -> Self {
         let mut state = Self::default();
@@ -319,28 +385,78 @@ impl Stream {
     pub fn reset(&mut self) {
         self.index = 0;
         self.ready = false;
+        self.skip = 0;
+        if let Some(ahead) = &mut self.ahead {
+            ahead.dry.fill([[0.; 2]; HOP]);
+            // All queued spectra get replaced during priming.
+            self.skip = Context::HOPS as u8;
+        }
         self.fx.prev = None;
         self.fx.smoothed.fill(0.);
         self.fx.bins.fill(0.);
         self.fx.envelope = 0.;
+        if let Some(p) = &mut self.adaptive {
+            p.reset();
+        }
     }
     #[inline]
     pub fn push(&mut self, input: Stereo) -> Stereo {
+        self.advance(input, false)
+    }
+    #[inline]
+    pub(crate) fn push_residual(&mut self, input: Stereo) -> Stereo {
+        self.advance(input, true)
+    }
+    #[inline]
+    fn advance(&mut self, input: Stereo, residual_only: bool) -> Stereo {
         let y = if self.ready {
-            self.out[self.index - HOP]
+            let i = self.index - HOP;
+            if self.adaptive.is_some() && !residual_only {
+                crate::adaptive::mix(self.dry[i], self.out[i])
+            } else {
+                self.out[i]
+            }
         } else {
             [0.; 2]
         };
         self.frame[self.index] = input;
-        self.render[self.index] = input;
+        self.render[self.index] = if self.adaptive.is_some() {
+            [0.; 2]
+        } else {
+            input
+        };
         self.index += 1;
         if self.index == N {
-            self.fx.process(&self.frame, &mut self.render);
-            for i in 0..HOP {
-                self.out[i] = from_fn(|c| {
-                    let x = self.frame[i][c];
-                    x + MIX * (self.render[i][c] - x)
-                });
+            if let Some(p) = &mut self.adaptive {
+                self.dry.copy_from_slice(&self.frame[..HOP]);
+                let held = p.held();
+                let mut spectrum = if held {
+                    [[C::default(); BINS]; 2]
+                } else {
+                    self.fx.stft.analyze(&self.frame)
+                };
+                if let Some(ahead) = &mut self.ahead {
+                    let slot = ahead.context.rotate(&mut spectrum);
+                    std::mem::swap(&mut self.dry, &mut ahead.dry[slot]);
+                }
+                if self.skip > 0 {
+                    self.skip -= 1;
+                } else if !held {
+                    let mut r = [[C::default(); BINS]; 2];
+                    if p.residual(&spectrum, &mut r, self.ahead.as_ref().map(|a| &a.context)) {
+                        self.fx.stft.add_frame(&mut r, &mut self.render);
+                    }
+                }
+                self.out.copy_from_slice(&self.render[..HOP]);
+            } else {
+                self.fx.process(&self.frame, &mut self.render);
+                for i in 0..HOP {
+                    self.out[i] = from_fn(|c| {
+                        let x = self.frame[i][c];
+                        let delta = MIX * (self.render[i][c] - x);
+                        if residual_only { delta } else { x + delta }
+                    });
+                }
             }
             self.frame.copy_within(HOP.., 0);
             self.render.copy_within(HOP.., 0);
