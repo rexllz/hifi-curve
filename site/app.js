@@ -22,7 +22,7 @@
     const example = sampleCase();
     $("inputLabel").textContent = example.id === "cut" ? tr("10 kHz cut","截掉高频") : tr("Compressed","压缩音源");
     $("fraction").textContent = example.identical ? tr("A = B · unchanged","A = B · 原样通过") :
-      tr("Air 2 active ", "Air 2 参与 ") + example.activity.toFixed(1) + "%";
+      tr("Air+ active ", "Air+ 参与 ") + example.activity.toFixed(1) + "%";
   }
   function drawPlot() {
     audioCaption();
@@ -226,36 +226,36 @@
     idle: ["Paused","暂停播放"]
   };
   const reasons = {
-    film: ["Air 2 Film is active", "Air 2 Film 正在补高频",
+    film: ["Film is active", "Film 正在补高频",
       "A second model uses the next few frames to refine the added treble. It can reduce it, leave it out or add a little more.",
       "第二个模型会多听后面一小段，再决定哪些高频需要少补、不补，或者多补一点。"],
     direct: ["Direct playback", "系统直连",
       "Both switches are off. The session filters are removed. The operating system can still mix or resample audio.",
       "两个开关都关闭，移除本次会话的滤镜。操作系统仍可能进行混音或重采样。"],
     eq: ["Only EQ is on", "只调音色",
-      "The five-band equalizer is active. Air 2 adds no treble or buffering.",
-      "五段均衡器正在工作。Air 2 已关闭，没有额外的高频合成或缓冲。"],
-    extending: ["Air 2 is active", "Air 2 正在补高频",
-      "This example has one stereo stream with a clear cutoff. Air 2 estimates a small addition from the remaining frequencies.",
-      "示例中只有一路双声道声音，高频有明显截断。Air 2 用还在的频段估计合适的补充量。"],
+      "The five-band equalizer is active. Air+ adds no treble or buffering.",
+      "五段均衡器正在工作。Air+ 已关闭，没有额外的高频合成或缓冲。"],
+    extending: ["Air+ is active", "Air+ 正在补高频",
+      "This example has one stereo stream with a clear cutoff. Air+ estimates a small addition from the remaining frequencies.",
+      "示例中只有一路双声道声音，高频有明显截断。Air+ 用还在的频段估计合适的补充量。"],
     "no-gap": ["No obvious cutoff", "没有发现明显的高频截断",
-      "Air 2 keeps the original signal aligned and adds nothing. An enabled EQ still works. This can also happen on high-quality music.",
-      "Air 2 保持原声对齐，暂时不添加内容。已打开的 EQ 仍会工作。高品质音乐也常遇到这种情况。"],
+      "Air+ keeps the original signal aligned and adds nothing. An enabled EQ still works. This can also happen on high-quality music.",
+      "Air+ 保持原声对齐，暂时不添加内容。已打开的 EQ 仍会工作。高品质音乐也常遇到这种情况。"],
     uncertain: ["Keep a quiet passage intact", "不确定时保留原声",
-      "Some music naturally has little treble. In this example the cutoff is uncertain. Air 2 waits, and the session keeps the existing 44.1 kHz clock.",
-      "有些音乐本来就没有多少高频。此例中截频证据不足，Air 2 保持等待，系统继续使用 44.1 kHz。"],
-    mixed: ["Air 2 waits for a single stream", "等到只剩一路声音",
+      "Some music naturally has little treble. In this example the cutoff is uncertain. Air+ waits, and the session keeps the existing 44.1 kHz clock.",
+      "有些音乐本来就没有多少高频。此例中截频证据不足，Air+ 保持等待，系统继续使用 44.1 kHz。"],
+    mixed: ["Air+ waits for a single stream", "等到只剩一路声音",
       "Music and a game overlap. The model avoids treating the combined spectrum as one recording. It checks again when one stops.",
-      "音乐和游戏同时出声，混合频谱容易误判。Air 2 暂停补高频，等其中一路结束后重新判断。"],
+      "音乐和游戏同时出声，混合频谱容易误判。Air+ 暂停补高频，等其中一路结束后重新判断。"],
     communication: ["Let speech pass", "给通话让路",
-      "Communication or notification tags put Air 2 on hold. EQ can continue on this stereo output. The microphone is untouched.",
-      "音频被标记为通话或提示音，Air 2 暂停。双声道输出上的 EQ 可以继续。麦克风不参与处理。"],
+      "Communication or notification tags put Air+ on hold. EQ can continue on this stereo output. The microphone is untouched.",
+      "音频被标记为通话或提示音，Air+ 暂停。双声道输出上的 EQ 可以继续。麦克风不参与处理。"],
     indirect: ["A mixer may have combined sources", "经过了其他混音器",
-      "One connection can carry several apps or an earlier effect. When a player identifies itself as virtual or linked, Air 2 leaves the signal alone.",
-      "混音器的一路声音可能已经叠加了多个应用或经过其他音效。播放端标记为虚拟设备或关联节点时，Air 2 暂停补高频。"],
+      "One connection can carry several apps or an earlier effect. When a player identifies itself as virtual or linked, Air+ leaves the signal alone.",
+      "混音器的一路声音可能已经叠加了多个应用或经过其他音效。播放端标记为虚拟设备或关联节点时，Air+ 暂停补高频。"],
     "route-unknown": ["Wait for a verified route", "等待确认输入格式",
-      "If the input rate or stereo layout is unclear, Air 2 stays quiet. A valid stereo output can keep its selected EQ.",
-      "输入采样率或声道信息不明确时，Air 2 不补高频。只要输出双声道正常，仍可保留选中的 EQ。"],
+      "If the input rate or stereo layout is unclear, Air+ stays quiet. A valid stereo output can keep its selected EQ.",
+      "输入采样率或声道信息不明确时，Air+ 不补高频。只要输出双声道正常，仍可保留选中的 EQ。"],
     call: ["Headset call mode", "耳机进入蓝牙通话模式",
       "Both effects bypass this output. The Bluetooth call profile limits bandwidth. Check whether you can return to stereo playback after the call.",
       "这种输出直接播放，两个效果都不接入。通话协议本身限制了带宽，通话结束后可检查设备有没有切回双声道。"],
@@ -374,7 +374,7 @@
   }
   function language() {
     document.documentElement.lang = zh ? "zh-CN" : "en";
-    document.title = tr("Otofex · Everyday audio, ready for Hi-Fi","Otofex · 不用找无损，普通音源开箱就好听");
+    document.title = tr("Otofex · One dashboard for everything your computer plays","Otofex · 一个面板，调好整台电脑的声音");
     $("lang").textContent = tr("中文", "English");
     $("lang").lang = tr("zh-CN","en");
     for (const e of all("[data-zh]")) e.textContent = tr(e.dataset.en,e.dataset.zh);

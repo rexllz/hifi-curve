@@ -1,16 +1,17 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 916 190" fill="none" role="img" aria-label="Otofex">
-  <!-- Layered acoustic resonance emblem (light theme) -->
-  <g stroke-linecap="round" stroke-linejoin="round">
-    <!-- Restored upper-air outer wave -->
-    <path d="M138 30C169 47 187 70 187 95C187 120 169 143 138 160" stroke="#99b3b0" stroke-width="15"/>
-    <!-- Mid harmonic wave -->
-    <path d="M111 45C136 58 151 75 151 95C151 115 136 132 111 145" stroke="#53666c" stroke-width="16"/>
-    <!-- Solid acoustic transducer core -->
-    <path d="M78 44C49 44 26 67 26 95C26 123 49 146 78 146C96 146 112 135 120 120C111 124 101 126 91 124C72 121 59 109 59 95C59 81 72 69 91 66C101 64 111 66 120 70C112 55 96 44 78 44Z" fill="#1e2529"/>
-    <circle cx="94" cy="95" r="14" fill="#1e2529"/>
-    <!-- Upper-air restored harmonic spark -->
-    <circle cx="177" cy="40" r="10.5" fill="#149674"/>
+  <defs>
+    <linearGradient id="ring" x1="34" y1="25" x2="174" y2="165" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#149674"/>
+      <stop offset="1" stop-color="#d48a28"/>
+    </linearGradient>
+  </defs>
+  <!-- Unified circular acoustic-wave emblem (light theme) -->
+  <circle cx="104" cy="95" r="70" stroke="url(#ring)" stroke-width="10"/>
+  <g stroke="#1e2529" stroke-width="12" stroke-linecap="round">
+    <path d="M62 85v20M83 68v54M104 51v88M125 70v50"/>
   </g>
+  <path d="M146 75v40" stroke="#d48a28" stroke-width="12" stroke-linecap="round"/>
+  <circle cx="146" cy="53" r="7.5" fill="#d48a28"/>
   <!-- Bold geometric wordmark: O T O F E X -->
   <g stroke="#1e2529" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
     <ellipse cx="276" cy="95" rx="40" ry="47"/>
