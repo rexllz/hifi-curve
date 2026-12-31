@@ -56,6 +56,12 @@ Changes below 1 pp in either direction count as small. The largest losses were 0
 
 The study and decision rule were frozen at `9bd8888`. Rebuilding the earlier 495 references with the stricter preparation tool reproduced every clean excerpt. Repeating extraction and fitting gave the same selected weights and development scores on this host. Repeating the external comparison with three and six workers produced identical reports.
 
+## Rechecking the earlier panels
+
+The same checkpoint and gate gave a less encouraging result on the earlier 209 external recordings. This [retrospective check](../../docs/results/adaptive/severity-regression.csv) includes 158 qualifying recordings × 15 conditions. At 12–20 kHz Opus 48 and 96 improved on average by 1.550 and 0.628 pp. Eight cases worsened by at least 1 pp, including some plucked strings, bells and glass. The largest loss was 3.72 pp. At 8–20 kHz the means were +0.917 and +0.240 pp and five cases worsened by at least 1 pp. One unencoded recording changed by more than −60 dB, at −59.59 dB.
+
+**Keep this checkpoint offline.** The smaller panel missed real failure cases. The 209 recordings are the concatenation of the supplementary, independent, challenge and context manifests, in that order. Reuse the external comparison commands below with this concatenated panel to repeat the check.
+
 ## Reproduce
 
 Use a full Git checkout with `116457c` and the [training prerequisites](../README.md). Keep current preparation and statistics tools for the format checks, short external clips and per-condition intervals. Apply the study patches in a separate directory. Omit the second patch to test the encoded approach.

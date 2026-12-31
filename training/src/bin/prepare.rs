@@ -3,7 +3,6 @@ use air_training::{CASES, EXTENDED_SECONDS, EXTRA, RATE, SECONDS, Track, pcm, tr
 use rayon::prelude::*;
 use sha2::{Digest, Sha256};
 use std::{env, fs, path::Path, process::Command};
-const ROOT: &str = "https://raw.githubusercontent.com/SoundSafari/CC0-1.0-Music/655388f987eacf6d08d73080fcc3e727f267bfde";
 
 // A WAV suffix alone cannot rule out a lossy codec. Keep the reference
 // formats narrow, including on a rerun with a populated pair cache.
@@ -114,7 +113,7 @@ fn prepare(root: &Path, track: &Track, download: bool, recipe: &str, seconds: us
                 "-o",
             ])
             .arg(&part)
-            .arg(format!("{ROOT}/{}", track.path))
+            .arg(track.url())
             .status()
             .unwrap();
         assert!(

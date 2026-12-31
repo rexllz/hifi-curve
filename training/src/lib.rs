@@ -85,6 +85,41 @@ pub struct Track {
     pub sha: String,
     pub path: String,
 }
+const SAMPLE_ROOT: &str = "https://theremin.music.uiowa.edu";
+const ARCHIVE_ROOT: &str = "https://raw.githubusercontent.com/SoundSafari/CC0-1.0-Music/655388f987eacf6d08d73080fcc3e727f267bfde";
+
+fn instrument_path(path: &str, page: &str) -> bool {
+    let Some(suffix) = page
+        .strip_prefix(SAMPLE_ROOT)
+        .and_then(|p| p.strip_prefix('/'))
+        .and_then(|p| p.strip_suffix(".html"))
+    else {
+        return false;
+    };
+    // Some campus media paths include spaces or an ampersand. Limit
+    // escaping to those two characters and keep every path relative.
+    let plain = path.replace("%20", " ").replace("%26", "&");
+    suffix.to_ascii_lowercase().starts_with("mis")
+        && suffix.bytes().all(|c| c.is_ascii_alphanumeric())
+        && plain.starts_with("sound files/MIS/")
+        && (plain.ends_with(".aif") || plain.ends_with(".aiff"))
+        && !plain.contains("..")
+        && plain
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"-_./ &".contains(&c))
+}
+
+impl Track {
+    pub fn url(&self) -> String {
+        let root = if self.id.starts_with("mis-") {
+            SAMPLE_ROOT
+        } else {
+            ARCHIVE_ROOT
+        };
+        format!("{root}/{}", self.path)
+    }
+}
+
 pub fn tracks(manifest: &Path) -> Vec<Track> {
     parse_tracks(&fs::read_to_string(manifest).expect("read manifest"))
 }
@@ -105,35 +140,40 @@ fn parse_tracks(contents: &str) -> Vec<Track> {
                 *split,
                 "train" | "dev" | "test" | "reserve" | "audit"
             ));
-            assert!(
-                !id.is_empty()
-                    && id.bytes().all(|b| b.is_ascii_digit())
-                    && ids.insert(id.to_string())
-            );
+            assert!(ids.insert(id.to_string()), "repeated recording");
             assert!(
                 sha.len() == 64
                     && sha.bytes().all(|b| b.is_ascii_hexdigit())
                     && hashes.insert(sha.to_string())
             );
-            assert!(
-                path.starts_with(&format!("freesound.org/{id}__"))
-                    && path
-                        .bytes()
-                        .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b))
-                    && !path.contains("..")
-            );
-            assert!(
-                handles.insert(path.split("__").nth(1).unwrap().to_ascii_lowercase()),
-                "repeated uploader {id}"
-            );
-            assert!(
-                page.starts_with("https://freesound.org/people/")
-                    && page.ends_with(&format!("/sounds/{id}/"))
-            );
-            assert!(
-                canonical.insert(page.split('/').nth(4).unwrap().to_ascii_lowercase()),
-                "repeated creator {id}"
-            );
+            if id.starts_with("mis-") {
+                // Only the instrument audit may contain multiple takes by
+                // one player. Its identifiers and media root are separate.
+                assert_eq!(*split, "audit");
+                assert_eq!(*id, format!("mis-{}", &sha[..16]));
+                assert!(instrument_path(path, page), "unexpected sample path");
+            } else {
+                assert!(!id.is_empty() && id.bytes().all(|b| b.is_ascii_digit()));
+                assert!(
+                    path.starts_with(&format!("freesound.org/{id}__"))
+                        && path
+                            .bytes()
+                            .all(|b| b.is_ascii_alphanumeric() || b"-_./".contains(&b))
+                        && !path.contains("..")
+                );
+                assert!(
+                    handles.insert(path.split("__").nth(1).unwrap().to_ascii_lowercase()),
+                    "repeated uploader {id}"
+                );
+                assert!(
+                    page.starts_with("https://freesound.org/people/")
+                        && page.ends_with(&format!("/sounds/{id}/"))
+                );
+                assert!(
+                    canonical.insert(page.split('/').nth(4).unwrap().to_ascii_lowercase()),
+                    "repeated creator {id}"
+                );
+            }
             Track {
                 split: split.to_string(),
                 id: id.to_string(),
@@ -245,6 +285,43 @@ mod recipe_tests {
         for (i, track) in audit.iter().enumerate() {
             assert_eq!(track.split, "audit");
             assert_eq!(first_hashes.contains(&track.sha), i % 3 == 0);
+        }
+    }
+
+    #[test]
+    fn independent_instrument_audit() {
+        let data = include_str!("../../model/adaptive/instruments.txt");
+        assert_eq!(
+            format!("{:x}", Sha256::digest(data.as_bytes())),
+            "3ec89b7873dd424188188e1929f016b3a421d81d0b86a7ee99a2559662d9e9e6"
+        );
+        let samples = parse_tracks(data);
+        assert_eq!(samples.len(), 69);
+        assert!(
+            samples
+                .iter()
+                .all(|s| s.split == "audit" && s.url().starts_with(SAMPLE_ROOT))
+        );
+    }
+
+    #[test]
+    fn instrument_samples_are_pinned_and_excluded_from_fit_partitions() {
+        let digest = "b".repeat(64);
+        let path = "sound%20files/MIS/Percussion/gongs%20%26%20tamtams/test-01.aif";
+        let page = format!("{SAMPLE_ROOT}/MISexample.html");
+        let row = format!("audit mis-{} {digest} {path} {page}", &digest[..16]);
+        let tracks = parse_tracks(&row);
+        assert_eq!(tracks[0].url(), format!("{SAMPLE_ROOT}/{path}"));
+        for invalid in [
+            row.replace("audit", "train"),
+            row.replace("audit", "dev"),
+            row.replace("mis-b", "mis-0"),
+            row.replace("%26", "%2f"),
+            row.replace("gongs", ".."),
+            row.replace("aif", "wav"),
+            row.replace("uiowa.edu", "uiowa.edu.invalid"),
+        ] {
+            assert!(std::panic::catch_unwind(|| parse_tracks(&invalid)).is_err());
         }
     }
 

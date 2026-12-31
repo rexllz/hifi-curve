@@ -144,6 +144,10 @@ done
 
 Use [the study build](studies/README.md#reproduce-the-65-ms-candidate) for the 65 ms supplementary run. The original adaptive renderer used the evaluator at `db4d2d0` with the current independent manifest. The [new report](../docs/adaptive.md#final-87-recording-check) includes both unsuccessful and successful trials.
 
+## Isolated instruments
+
+The [instrument panel](../model/adaptive/README.md#separate-instrument-check) stresses clean tones and transients. Use the ordinary preparation and evaluation commands with `../model/adaptive/instruments.txt` and the `audit` split. These files come from the pinned university sample paths. The fitter only loads train and development rows. Each instrument is evaluated in the same 16 conditions as a song.
+
 ## Engineering checks
 
 ```sh

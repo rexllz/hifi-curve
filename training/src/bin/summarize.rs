@@ -319,6 +319,30 @@ mod tests {
         assert_eq!((lo, hi), interval(&clips));
     }
     #[test]
+    fn recheck_covers_each_earlier_audit_recording() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let ids = ["supplementary", "independent", "challenge", "context"]
+            .into_iter()
+            .flat_map(|name| tracks(&root.join(format!("model/adaptive/{name}.txt"))))
+            .map(|t| t.id)
+            .collect();
+        let result =
+            fs::read_to_string(root.join("docs/results/adaptive/severity-regression.csv")).unwrap();
+        let rows = read(&result, "audit", &ids);
+        assert_eq!(rows.len(), 209 * CASES.len());
+        for (b, failures) in [5, 8].into_iter().enumerate() {
+            assert_eq!(
+                rows.iter()
+                    .filter(|r| r.condition != "clean"
+                        && r.ref12 >= TREBLE_DB
+                        && r.wet[b] - r.dry[b] >= 1.)
+                    .count(),
+                failures
+            );
+        }
+    }
+
+    #[test]
     fn later_panels_match_the_frozen_comparisons() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         for (panel, count, models) in [
