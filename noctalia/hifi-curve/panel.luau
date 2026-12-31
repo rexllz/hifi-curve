@@ -4,9 +4,7 @@ local tool = noctalia.expandPath("~/.local/bin/hifi-control")
 local data, failure, open, busy, reading = nil, nil, false, false, false
 local round, sequence = 0, 0
 local render
-local function rate(hz)
-  return hz and (hz / 1000 .. " kHz") or "—"
-end
+local showDemo = false
 
 local function request(cmd)
   local read = cmd == "status"
@@ -32,8 +30,13 @@ local function request(cmd)
       if read then data = nil end
       failure = result.stderr ~= "" and noctalia.string.trim(result.stderr) or noctalia.tr("missing")
     elseif cmd ~= "web" then
-      data = noctalia.json.decode(result.stdout)
-      failure = nil
+      local ok, value = pcall(noctalia.json.decode, result.stdout)
+      if ok and type(value) == "table" and type(value.playback) == "table"
+          and type(value.air_choices) == "table" and #value.air_choices == 3 then
+        data, failure = value, nil
+      else
+        data, failure = nil, noctalia.tr("unreadable")
+      end
     end
     render()
   end, 15000) then
@@ -49,7 +52,8 @@ render = function()
   local rows = {
     ui.row({ gap = 9, align = "center" }, {
       ui.glyph({ name = "volume", size = 20, color = "primary" }),
-      ui.label({ text = noctalia.tr("title"), fontWeight = "semibold", flexGrow = 1 }),
+      ui.label({ text = noctalia.tr("title"), fontWeight = "semibold" }),
+      ui.label({ text = data and data.control_version or "", flexGrow = 1, fontSize = 12, color = "on_surface_variant" }),
       ui.button({ text = noctalia.tr("web"), controlSize = "sm", enabled = not busy,
         onClick = function() request("web") end }),
     }),
@@ -58,21 +62,30 @@ render = function()
     table.insert(rows, ui.label({ text = failure, maxLines = 4, color = "error" }))
   end
   if data then
-    local sink, route = data.sink, data.playback
+    local route = data.playback
     -- Keep the output tied to this rendering, even during a later poll.
     local output = data.output_ref
     local detail = route.detail
     if route.live and route.source_rates and route.source_rates ~= "" then detail ..= " · In " .. route.source_rates end
     local transport = route.transport or data.codec
-    local path = {
-      ui.label({ text = data.name, fontWeight = "semibold", maxLines = 1 }),
-      ui.label({ text = detail, color = route.adding and "primary" or "on_surface_variant", maxLines = 2 }),
-    }
+    local idle = route.state == "idle"
+    local path = {}
+    if idle then
+      table.insert(path, ui.row({ gap = 8, align = "center" }, {
+        ui.label({ text = data.name, fontWeight = "semibold", flexGrow = 1, maxLines = 1 }),
+        ui.label({ text = detail, color = "on_surface_variant" }),
+      }))
+    else
+      table.insert(path, ui.label({ text = data.name, fontWeight = "semibold", maxLines = 1 }))
+      table.insert(path, ui.label({ text = detail, color = route.adding and "primary" or "on_surface_variant", maxLines = 2 }))
+    end
     if route.pcm then
       table.insert(path, ui.label({ text = route.pcm, fontSize = 12, color = "on_surface_variant", maxLines = 3 }))
     end
-    table.insert(path, ui.label({ text = (transport and (transport .. " · ") or "") .. route.reason,
-      fontSize = 12, color = "on_surface_variant", maxLines = transport and 3 or 2 }))
+    if not idle or transport then
+      local reason = idle and transport or ((transport and (transport .. " · ") or "") .. route.reason)
+      table.insert(path, ui.label({ text = reason, fontSize = 12, color = "on_surface_variant", maxLines = 3 }))
+    end
     if route.latency_note then
       table.insert(path, ui.label({ text = route.latency_note, fontSize = 12, color = "primary", maxLines = 3 }))
     end
@@ -95,79 +108,74 @@ render = function()
       table.insert(rows, ui.button({ text = "Filter unavailable · Retry session", enabled = not busy,
         onClick = function() request("retry") end }))
     end
+    local function switch(id, checked, enabled)
+      return ui.toggle({ key = id .. "-" .. tostring(checked) .. "-" .. round, checked = checked, enabled = enabled and editable,
+        onChange = function(value)
+          local on = value == true or value == "true"
+          if on ~= checked then request(id .. (on and "-on" or "-off")) end
+        end,
+      })
+    end
     if data.legacy then
-      table.insert(rows, ui.button({ text = noctalia.tr("legacy"), enabled = editable,
-        onClick = function() request("off") end }))
-    end
-    local function effect(id, checked, help, enabled)
-      table.insert(rows, ui.row({ align = "center", gap = 8 }, {
-        ui.column({ flexGrow = 1, gap = 2 }, {
-          ui.label({ text = noctalia.tr(id) }),
-          ui.label({ text = help, fontSize = 12, color = "on_surface_variant", maxLines = 1 }),
-        }),
-        ui.toggle({ key = id .. "-" .. tostring(checked) .. "-" .. round, checked = checked, enabled = enabled and editable,
-          onChange = function(value)
-            local on = value == true or value == "true"
-            if on ~= checked then request(id .. (on and "-on" or "-off")) end
-          end,
-        }),
-      }))
-    end
-    local tuning = (not data.foreground and data.eq_readable ~= false) and route.eq_note or nil
-    effect("eq", data.eq_on, tuning or (sink and sink.autoeq) or noctalia.tr("eq_help"), true)
-    local model = data.film and "Air 2 Film" or data.preferred_adaptive and "Air 2" or "Classic"
-    effect("air", data.air_on, model .. " · 48 kHz CPU", true)
-    if not data.legacy then
-      local high = sink and sink.best_high_rate_hz
-      local help = high and ("Wired · up to " .. rate(high)) or "Wired devices only"
-      effect("high", data.high, help, data.profile ~= "off")
-    end
-    if data.air_on and not data.legacy then
-      local function choice(title, command, current)
-        return ui.button({ text = title, controlSize = "sm", variant = current and "primary" or "ghost",
-          enabled = editable, onClick = function() if not current then request(command) end end })
+      table.insert(rows, ui.label({ text = noctalia.tr("legacy"), fontSize = 12, maxLines = 2 }))
+    else
+      local choices = {}
+      for _, option in ipairs(data.air_choices) do
+        local command = option.command
+        table.insert(choices, ui.button({
+          key = option.id .. "-" .. command, text = option.label, flexGrow = 1,
+          controlSize = "sm", variant = option.selected and "primary" or "ghost",
+          enabled = editable, onClick = function() request(command) end,
+        }))
       end
-      table.insert(rows, ui.row({ align = "center", gap = 6 }, {
-        choice("Classic", "adaptive-off", not data.adaptive),
-        choice("Air 2", "adaptive-on", data.adaptive and not data.film),
-        choice("Film · ~90 ms", "film-on", data.film),
-      }))
+      table.insert(rows, ui.row({ align = "center", gap = 4, padding = 4, radius = 10, fill = "primary/0.08" }, choices))
+      if data.film and not route.latency_note then
+        table.insert(rows, ui.label({ text = noctalia.tr("film_delay"), fontSize = 12, maxLines = 2 }))
+      end
       if route.analysis then
         table.insert(rows, ui.label({ text = route.analysis, fontSize = 12, maxLines = 2 }))
       end
       if route.addition then
         table.insert(rows, ui.label({ text = route.addition, fontSize = 12, maxLines = 2 }))
       end
-      if data.film then
-        table.insert(rows, ui.label({ text = "Film buffers all apps. Choose Air 2 for games.", fontSize = 12, maxLines = 2 }))
-      end
-    else
-      table.insert(rows, ui.button({ text = "Auto · EQ + Air 2 + high rates", controlSize = "sm", enabled = editable,
-        onClick = function() request("auto") end }))
+      local preset = data.eq_on and data.eq_detail or (data.preset .. " · " .. noctalia.tr("eq_off"))
+      table.insert(rows, ui.row({ align = "center", gap = 8 }, {
+        ui.label({ text = noctalia.tr("eq") }),
+        ui.button({ text = "‹", controlSize = "sm", enabled = editable,
+          onClick = function() request("preset-prev") end }),
+        ui.label({ text = preset, fontSize = 12, color = "on_surface_variant", flexGrow = 1, maxLines = 1 }),
+        ui.button({ text = "›", controlSize = "sm", enabled = editable,
+          onClick = function() request("preset-next") end }),
+        switch("eq", data.eq_on, true),
+      }))
+      table.insert(rows, ui.row({ align = "center", gap = 8 }, {
+        ui.label({ text = noctalia.tr("high") }),
+        ui.label({ text = data.rate_note, flexGrow = 1, fontSize = 12, color = "on_surface_variant", maxLines = 1 }),
+        switch("high", data.high, data.profile ~= "off"),
+      }))
     end
-    table.insert(rows, ui.row({ align = "center", gap = 6 }, {
-      ui.button({ text = "‹", controlSize = "sm", enabled = editable,
-        onClick = function() request("preset-prev") end }),
-      ui.label({ text = data.eq_detail or data.preset, fontWeight = "semibold", flexGrow = 1, maxLines = 1 }),
-      ui.button({ text = "›", controlSize = "sm", enabled = editable,
-        onClick = function() request("preset-next") end }),
-    }))
-    table.insert(rows, ui.row({ align = "center", gap = 6 }, {
-      ui.button({ text = "Play original", controlSize = "sm", enabled = not busy,
-        onClick = function() request("demo-play") end }),
-      ui.button({ text = "Play 10 kHz cut", controlSize = "sm", enabled = not busy,
-        onClick = function() request("demo-limited") end }),
-      ui.button({ text = "Stop", controlSize = "sm", enabled = not busy and data.demo,
-        onClick = function() request("demo-stop") end }),
-    }))
+    local volume = data.volume ~= nil and (tostring(data.volume) .. "%") or "—"
+    local demo = data.demo and noctalia.tr("playing") or noctalia.tr("demo")
     table.insert(rows, ui.row({ align = "center", gap = 8 }, {
-      ui.button({ text = busy and noctalia.tr("applying") or "Turn off", controlSize = "sm", enabled = editable and data.profile ~= "off",
-        onClick = function() request("off") end }),
-      ui.label({ text = "Session", fontSize = 12, color = "on_surface_variant", flexGrow = 1 }),
-      ui.button({ key = "mute-" .. (output or "none"), text = (data.muted and noctalia.tr("unmute") or noctalia.tr("mute")) .. " · " .. tostring(data.volume or "—") .. "%",
+      ui.button({ text = demo .. (showDemo and " ▾" or " ▸"), controlSize = "sm",
+        onClick = function() showDemo = not showDemo; render() end }),
+      ui.box({ flexGrow = 1 }),
+      ui.button({ key = "mute-" .. (output or "none"), text = (data.muted and noctalia.tr("unmute") or noctalia.tr("mute")) .. " · " .. volume,
         variant = "ghost", controlSize = "sm", enabled = not busy and data.volume ~= nil and output ~= nil,
         onClick = function() if output then request("mute/" .. output) end end }),
+      ui.button({ text = busy and noctalia.tr("applying") or noctalia.tr("off"), controlSize = "sm", enabled = editable and data.profile ~= "off",
+        onClick = function() request("off") end }),
     }))
+    if showDemo then
+      table.insert(rows, ui.row({ align = "center", gap = 6 }, {
+        ui.button({ text = noctalia.tr("original"), flexGrow = 1, controlSize = "sm", enabled = not busy,
+          onClick = function() request("demo-play") end }),
+        ui.button({ text = noctalia.tr("limited"), flexGrow = 1, controlSize = "sm", enabled = not busy,
+          onClick = function() request("demo-limited") end }),
+        ui.button({ text = noctalia.tr("stop"), controlSize = "sm", enabled = not busy and data.demo,
+          onClick = function() request("demo-stop") end }),
+      }))
+    end
   elseif not failure then
     table.insert(rows, ui.label({ text = noctalia.tr("loading") }))
   end
@@ -175,7 +183,7 @@ render = function()
 end
 
 function onOpen()
-  open, failure, data = true, nil, nil
+  open, failure, data, showDemo = true, nil, nil, false
   noctalia.setUpdateInterval(2000)
   render()
   request("status")

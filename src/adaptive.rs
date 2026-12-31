@@ -123,7 +123,7 @@ impl History {
         for (i, v) in self.bins.iter_mut().enumerate() {
             let now = z[0][i].norm_sqr() + z[1][i].norm_sqr();
             side += (z[0][i] - z[1][i]).norm_sqr();
-            *v += alpha * (now - *v);
+            crate::neural::smooth(v, now, alpha);
             smooth[i / PER_BAND] += *v;
             input[i] = bin_feature(now / level);
         }

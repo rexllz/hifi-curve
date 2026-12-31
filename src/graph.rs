@@ -76,18 +76,27 @@ fn stereo(position: Option<&str>, channels: Option<&str>) -> bool {
 
 fn bluetooth(p: &DictRef) -> bool {
     p.get("device.api").is_some_and(|v| v.starts_with("bluez"))
-        || p.get("api.bluez5.profile").is_some()
-        || p.get("api.bluez5.codec").is_some()
+        || p.get("device.bus")
+            .is_some_and(|v| v.eq_ignore_ascii_case("bluetooth"))
+        || ["api.bluez5.profile", "api.bluez5.codec"]
+            .iter()
+            .any(|k| p.get(k).is_some_and(|v| !v.trim().is_empty()))
 }
 fn call_route(p: &DictRef) -> bool {
     bluetooth(p)
         && p.get("api.bluez5.profile")
+            .filter(|s| !s.trim().is_empty())
             .or_else(|| p.get("device.profile.name"))
             .is_some_and(|v| {
-                let role = v.split(['-', '_']).next().unwrap_or_default();
-                ["headset", "handsfree", "hsp", "hfp"]
-                    .iter()
-                    .any(|name| role.eq_ignore_ascii_case(name))
+                let mut parts = v.trim().split(['-', '_']);
+                let role = parts.next().unwrap_or_default();
+                (role.eq_ignore_ascii_case("bap")
+                    && parts
+                        .next()
+                        .is_some_and(|s| s.eq_ignore_ascii_case("duplex")))
+                    || ["headset", "handsfree", "hsp", "hfp"]
+                        .iter()
+                        .any(|name| role.eq_ignore_ascii_case(name))
             })
 }
 
@@ -251,8 +260,8 @@ struct Graph {
     monitors: BTreeSet<u32>,
     links: BTreeMap<u32, (u32, u32, bool)>,
     ports: BTreeMap<u32, (u32, u32)>,
-    // Node info arrives asynchronously after its registry entry. Only
-    // remember the left/right tags belonging to playback nodes.
+    // A reused port ID can precede its parent in the registry. Drop tags
+    // outside playback at the sync barrier, before using the graph.
     playback_nodes: BTreeSet<u32>,
     sides: BTreeMap<u32, (u32, Side)>,
     workers: BTreeMap<u32, Worker>,
@@ -304,9 +313,17 @@ impl StereoPair {
                 .get(&port)
                 .and_then(|&(parent, side)| (parent == node).then_some(side))
         };
-        if let (Some(source), Some(sink)) = (position(a, from), position(b, to)) {
-            self.invalid |= source != sink || self.sides[source as usize];
-            self.sides[source as usize] = true;
+        if let Some(sink) = position(b, to) {
+            // A mono source may carry either channel tag. Verify its two
+            // destinations independently and leave synthesis to stereo PCM.
+            if !mono {
+                let Some(source) = position(a, from) else {
+                    return;
+                };
+                self.invalid |= source != sink;
+            }
+            self.invalid |= self.sides[sink as usize];
+            self.sides[sink as usize] = true;
         }
     }
 
@@ -359,6 +376,29 @@ impl Path {
 }
 
 impl Graph {
+    fn port(&mut self, id: u32, node: u32, channel: Option<&str>) -> bool {
+        let side = match channel {
+            Some("FL") => Side::Left,
+            Some("FR") => Side::Right,
+            _ => return false,
+        };
+        self.sides.insert(id, (node, side));
+        true
+    }
+
+    fn finish_registry(&mut self) {
+        self.sides
+            .retain(|_, (node, _)| self.playback_nodes.contains(node));
+    }
+
+    fn remove_ports(&mut self, id: u32) -> bool {
+        let port = self.sides.remove(&id).is_some();
+        if self.playback_nodes.remove(&id) {
+            self.sides.retain(|_, (node, _)| *node != id);
+        }
+        port
+    }
+
     fn path(&self, id: u32, target: u64) -> Path {
         let mut path = Path::default();
         for (&n, endpoint) in &self.nodes {
@@ -677,7 +717,7 @@ impl Graph {
             let name = inlet.and_then(|n| n.meter.as_deref());
             let film = name.is_some_and(meter::is_film);
             let classic_meter = name.is_some_and(meter::is_classic);
-            let air_meter = name.filter(|n| !meter::is_eq(n));
+            let air_meter = name.filter(|n| meter::is_air(n));
             let plan = input
                 .zip(rate)
                 .map(|((_, mode, multi), rate)| mode.plan_for(rate, multi, film));
@@ -828,6 +868,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 if stopping.get() || id != pw::core::PW_ID_CORE || seq != pending.get() {
                     return;
                 }
+                graph.borrow_mut().finish_registry();
                 if let Some(host) = &host {
                     let policy = enable.borrow();
                     if let Some(wait) = graph
@@ -890,17 +931,10 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 if obj.type_ == ObjectType::Port {
                     if let Some(p) = obj.props
                         && let Some(node) = p.get("node.id").and_then(|s| s.parse().ok())
-                        && graph.borrow().playback_nodes.contains(&node)
+                        && graph.borrow_mut().port(id, node, p.get("audio.channel"))
+                        && follow
                     {
-                        let side = match p.get("audio.channel") {
-                            Some("FL") => Side::Left,
-                            Some("FR") => Side::Right,
-                            _ => return,
-                        };
-                        graph.borrow_mut().sides.insert(id, (node, side));
-                        if follow {
-                            query();
-                        }
+                        query();
                     }
                     return;
                 }
@@ -1107,10 +1141,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 let mut state = graph_remove.borrow_mut();
                 let removed_node = state.nodes.remove(&id).is_some();
                 let removed_monitor = state.monitors.remove(&id);
-                let removed_side = state.sides.remove(&id).is_some();
-                if state.playback_nodes.remove(&id) {
-                    state.sides.retain(|_, (node, _)| *node != id);
-                }
+                let removed_side = state.remove_ports(id);
                 if removed_node {
                     for worker in state.workers.values_mut() {
                         worker.forget_source(id);
@@ -1221,6 +1252,60 @@ mod tests {
             None,
         ] {
             assert_eq!(player_kind(role), Kind::Player);
+        }
+    }
+
+    #[test]
+    fn sync_resolves_early_ports_and_forgets_unrelated_or_reused_ids() {
+        let mut g = Graph::default();
+        g.port(12, 59, Some("FL"));
+        g.port(13, 59, Some("FR"));
+        g.port(22, 73, Some("FR"));
+        g.port(8, 73, Some("FL"));
+        g.playback_nodes.extend([59, 73]);
+        g.port(17, 93, Some("FL"));
+        g.port(32, 59, Some("FL"));
+        assert!(!g.port(37, 59, Some("AUX0")));
+        assert!(g.remove_ports(32));
+        g.finish_registry();
+        assert_eq!(g.sides.len(), 4);
+        g.ports.extend([(1, (12, 8)), (2, (13, 22))]);
+        let verified = |g: &Graph| {
+            let mut pair = StereoPair::default();
+            pair.add(g, 1, 59, 73, false);
+            pair.add(g, 2, 59, 73, false);
+            pair.verified()
+        };
+        assert!(verified(&g));
+        g.remove_ports(59);
+        g.playback_nodes.insert(59);
+        g.finish_registry();
+        assert!(!verified(&g));
+        g.port(13, 59, Some("FR"));
+        g.port(12, 59, Some("FL"));
+        g.finish_registry();
+        assert!(verified(&g));
+    }
+
+    #[test]
+    fn bluetooth_transport_and_duplex_profiles_require_meaningful_properties() {
+        let mut p = pw::properties::PropertiesBox::new();
+        p.insert("api.bluez5.profile", " ");
+        p.insert("api.bluez5.codec", "");
+        p.insert("device.profile.name", "headset-head-unit");
+        assert!(!bluetooth(p.dict()));
+        assert!(!call_route(p.dict()));
+        p.insert("device.bus", "bluetooth");
+        assert!(bluetooth(p.dict()));
+        assert!(call_route(p.dict()));
+        for profile in ["bap-duplex", "BAP_DUPLEX", "hfp-hf", "handsfree_audio"] {
+            p.insert("api.bluez5.profile", profile);
+            assert!(call_route(p.dict()));
+        }
+        for profile in ["bap-sink", "a2dp-sink", "bap-source", "future-stereo"] {
+            p.insert("api.bluez5.profile", profile);
+            assert!(bluetooth(p.dict()));
+            assert!(!call_route(p.dict()));
         }
     }
 
@@ -1339,6 +1424,11 @@ mod tests {
         let held = |g: &Graph| g.route(1, &g.path(1, 200), false).hold();
         use hifi_curve::live::State;
         assert_eq!(held(&graph), None);
+        graph.nodes.get_mut(&2).unwrap().meter = Some("future-unknown".into());
+        let out = &graph.snapshot()["outputs"][0];
+        assert_eq!(out["adaptive"], false);
+        assert_eq!(out["air_hold"], Value::Null);
+        graph.nodes.get_mut(&2).unwrap().meter = None;
         // Another direct stream on this output is legitimate. A copy of
         // an input stream invalidates the route even with distinct ports.
         graph.links.insert(31, (5, 1, true));
@@ -1436,6 +1526,15 @@ mod tests {
         graph.ports.extend([(12, (87, 44)), (13, (87, 45))]);
         assert!(!graph.path(1, 200).broken_path());
         assert_eq!(held(&graph), Some(State::NoRoute));
+        for label in [Left, Right] {
+            graph.sides.insert(87, (4, label));
+            assert_eq!(graph.path(1, 200).fault(), None);
+            assert_eq!(held(&graph), Some(State::NoRoute));
+        }
+        graph.sides.insert(45, (2, Left));
+        assert_eq!(graph.path(1, 200).fault(), Some("stereo"));
+        graph.sides.insert(45, (2, Right));
+        graph.sides.remove(&87);
         graph.ports.insert(13, (87, 44));
         assert!(graph.path(1, 200).broken_path());
         graph.ports.extend([(12, (57, 44)), (13, (61, 45))]);

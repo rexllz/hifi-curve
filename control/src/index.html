@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hi-Fi Curve · Playback</title>
+<title>Otofex · Playback</title>
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:dark;--mint:#acedd2;--dim:#acc1b9;--edge:#304942;--ink:#eff8f4}
@@ -32,7 +32,7 @@ h2{font-size:17px;font-weight:560;margin:0 0 14px}
 .metrics,.profiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 .metrics{margin-top:12px;padding-top:16px;border-top:1px solid var(--edge)}
 .metrics b{font-size:19px;font-weight:500;font-variant-numeric:tabular-nums}
-.profiles{grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
+.profiles{grid-template-columns:repeat(2,minmax(0,1fr))}
 .profiles label{cursor:pointer;padding:14px 18px;border:1px solid var(--edge);border-radius:14px}
 .profiles label:has(:checked){background:#203d34;border-color:var(--mint)}
 .profiles b{font-size:18px}
@@ -47,17 +47,26 @@ input[type=range]{width:100%;min-width:40px;flex:1}
 output{min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
 footer{justify-content:space-between}
 #mute{min-width:99px}
-#airMode,.audition{margin:16px 0 0;flex-wrap:wrap;gap:9px}
-#airMode{background:#10201b;padding:13px;border-radius:14px}
+#airMode,.audition{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+#airMode{margin-bottom:14px}
+#choices{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));flex:1;min-width:min(290px,100%);gap:4px;background:#0e1e19;padding:5px;border-radius:15px}
+#choices button{padding:8px 4px;background:transparent;border-color:transparent;font-size:16px;font-weight:550;border-radius:11px}
+#choices button:hover{border-color:var(--mint)}
+#choices button[aria-pressed=true]{background:var(--mint);color:#102b22}
+#extras{margin-top:14px;display:flex;gap:10px;align-items:center}
+#auto{margin-left:auto;font-size:13px;padding:6px 12px}
+#audition{flex:1;min-width:0}
+#audition:not([open]) .audition{display:none}
+#audition[open]+#auto{display:none}
+#audition summary{cursor:pointer;color:var(--mint);width:fit-content;padding:6px 0}
+.audition{margin:10px 0 2px}
 #airReadout{flex:1;min-width:185px;line-height:1.6}
 #airReadout:has(#activity:not([hidden])){min-height:56px}
 #addition{color:var(--mint);font-variant-numeric:tabular-nums}
 #activity{margin-top:6px;width:100%;height:5px;background:#2c433c;border-radius:6px;overflow:hidden}
 #activity span{display:block;height:100%;width:0;background:var(--mint)}
-#airMode button,.audition button{padding:8px 12px;font-size:14px}
-#airMode button[aria-pressed=true]{background:var(--mint);color:#102b22}
-#filmNote{flex-basis:100%;line-height:1.5}
-#filmNote.active{color:var(--mint)}
+.audition button{padding:8px 12px;font-size:14px}
+#filmNote{flex-basis:100%;line-height:1.5;color:#ffdb97}
 .audition small{flex:1;min-width:160px}
 [hidden]{display:none!important}
 @media(max-width:700px){main{padding:18px 0}.metrics,.profiles{grid-template-columns:repeat(2,1fr)}section{padding:17px}.row,header{gap:9px}#chart text{font-size:20px}footer{display:block}.profiles{grid-template-columns:1fr}.profiles label{padding:10px}header small{font-size:12px}}
@@ -87,8 +96,11 @@ footer{justify-content:space-between}
 </style>
 <script src="/panel.js" defer></script></head>
 <body><main>
-<header><svg width="40" height="32" viewBox="0 0 40 32" aria-hidden="true"><path d="M3 14v5m7-12v18M17 2v28m7-19v10m7-15v20m7-13v6" fill="none" stroke="#acedd2" stroke-width="3.4" stroke-linecap="round"/></svg>
-<strong>Hi-Fi Curve</strong><small class="push" id="live">Connecting</small></header>
+<header><svg width="36" height="36" viewBox="0 0 88 88" fill="none" aria-hidden="true" stroke-linecap="round">
+<circle cx="44" cy="44" r="39" stroke="#8ef0c8" stroke-width="4"/>
+<path d="M21 39v10M32 30v28M44 21v46M56 31v26" stroke="#8ef0c8" stroke-width="5"/>
+<path d="M67 34v20M67 23v1" stroke="#f8ca82" stroke-width="5"/></svg>
+<strong>Otofex</strong><small id="version" title="Dashboard version"></small><small class="push" id="live">Connecting</small></header>
 <section>
 <div class="row"><div id="device"><div class="tag">Default output</div><h1 id="name">Reading device…</h1></div><button id="off" disabled>Turn off</button></div>
 <p id="notice" role="alert" hidden></p>
@@ -104,26 +116,29 @@ footer{justify-content:space-between}
 <button id="retry" hidden disabled>Filter unavailable · Retry session</button>
 </section>
 <section>
-<div class="profiles">
-<label class="row"><span><b>EQ</b><small>Five bands · presets or custom</small></span><input type="checkbox" role="switch" id="eq" disabled></label>
-<label class="row"><span><b>Air</b><small id="airHelp">48 kHz model · CPU</small></span><input type="checkbox" role="switch" id="air" disabled></label>
-<label class="row"><span><b>High rates</b><small id="rateHelp">Wired · up to 192 kHz</small></span><input type="checkbox" role="switch" id="high" disabled></label>
+<div id="airMode">
+<div id="choices" role="group" aria-label="High-frequency enhancement. Select the current mode again to turn it off.">
+<button id="classic" aria-pressed="false" title="Air · Classic model" disabled>Air</button>
+<button id="adaptive" aria-pressed="false" title="Air+ · Air 2 adaptive model" disabled>Air+</button>
+<button id="film" aria-pressed="false" title="Film · 90–94 ms of buffering" disabled>Film</button>
 </div>
-<div id="airMode" class="row">
-<button id="auto" disabled>Auto setup</button>
-<button id="classic" aria-pressed="false" hidden disabled>Classic</button>
-<button id="adaptive" aria-pressed="false" hidden disabled>Air 2</button>
-<button id="film" aria-pressed="false" aria-describedby="filmNote" hidden disabled>Film</button>
-<div id="airReadout"><small id="analysis">EQ + Air 2 + wired high rates</small>
+<div id="airReadout"><small id="analysis">Select one mode or leave all three off.</small>
 <div id="activity" hidden aria-hidden="true"><span></span></div>
 <small id="addition" hidden title="Air's added signal compared with the original over the last 200 ms, before EQ. The original keeps its level."></small></div>
-<small id="filmNote" hidden>Film trial · 90–94 ms of buffering in all filtered apps. Use Air 2 for games or if sound lags behind video.</small>
+<small id="filmNote" hidden>Film adds 90–94 ms of buffering to filtered playback. Use Air or Air+ for games.</small>
 </div>
-<div class="row audition">
+<div class="profiles">
+<label class="row"><span><b>EQ</b><small>Five bands · presets or custom</small></span><input type="checkbox" role="switch" id="eq" disabled></label>
+<label class="row"><span><b>High rates</b><small id="rateHelp">Wired · up to 192 kHz</small></span><input type="checkbox" role="switch" id="high" disabled></label>
+</div>
+<div id="extras">
+<details id="audition"><summary id="demoTitle">Demo</summary>
+<div class="audition">
 <small>Minifunk · ADnova · 48 kHz stereo<br><span id="listening">Each play starts at 0:00</span> · 4 passes</small>
 <button id="demo" disabled>Play original</button>
 <button id="limited" disabled>Play 10 kHz cut</button>
-<button id="stop" disabled>Stop</button></div>
+<button id="stop" disabled>Stop</button></div></details>
+<button id="auto" title="Enable EQ, Air+ and wired high rates" hidden disabled>Auto setup</button></div>
 <button hidden id="legacy" disabled>Stop legacy processing</button>
 </section>
 <section id="eqPanel">

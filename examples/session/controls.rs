@@ -67,11 +67,11 @@ fn cross_pair(rig: &Rig, inlet: bool) -> Result<()> {
 pub fn run(rig: &Rig) -> Result<()> {
     let control = rig.bin.with_file_name("hifi-control");
     let (active_badge, selected) = if rig.film {
-        ("EQ+Film", "EQ + Air 2 Film")
+        ("EQ+Film", "EQ + Film")
     } else if rig.adaptive {
-        ("EQ+A2", "EQ + Air 2")
+        ("EQ+A2", "EQ + Air+")
     } else {
-        ("EQ+A1", "EQ + Classic")
+        ("EQ+A1", "EQ + Air")
     };
     let read = |command: &str| -> Result<Value> {
         let output = rig.cmd(&control).arg(command).output()?;
@@ -402,12 +402,11 @@ pub fn run(rig: &Rig) -> Result<()> {
             &format!("fixture.main:playback_{side}"),
         )?;
     }
-    let duplicate_view = read("status")?;
-    ensure(
-        duplicate_view["playback"]["linked"] == false
-            && duplicate_view["playback"]["adding"] != true,
-        "duplicate direct and filtered playback passed verification",
-    )?;
+    // pw-link can return before the second link becomes active.
+    wait_for("withdraw duplicate direct and filtered playback", || {
+        let view = read("status")?;
+        Ok(view["playback"]["linked"] == false && view["playback"]["adding"] != true)
+    })?;
     expect("direct", "Direct")?;
     ensure(
         duplicate.0.try_wait()?.is_none(),

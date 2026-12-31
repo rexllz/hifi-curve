@@ -140,7 +140,7 @@ impl Host {
             .write(true)
             .open(runtime.join("session.lock"))?;
         lock.try_lock()
-            .map_err(|_| "another Hi-Fi Curve session is active")?;
+            .map_err(|_| "another Otofex session is active")?;
         Ok(Self {
             profile,
             high,

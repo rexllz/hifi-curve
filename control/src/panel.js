@@ -11,7 +11,8 @@ let centers=[], base=[], resonance=[], bandsUI=[];
 const weights = s => (s.sink?.autoeq_weights || s.saved_eq)?.split(",").map(Number) || base;
 let draft = null;
 function edit(values) {
-  draft = values.slice();
+  const current = weights(state);
+  draft = values.every((v,i)=>v===current[i]) ? null : values.slice();
   displayEq(state);
   controls();
 }
@@ -57,7 +58,7 @@ function displayEq(s) {
   const confirmed=s.playback.eq && rate>=32000 && s.eq_readable!==false && !s.legacy;
   const current=confirmed?weights(s):null;
   const reason=s.eq_readable===false?"EQ reading unavailable":s.legacy?"Legacy mode":
-    !s.eq_on?"EQ off":!s.playback.live?"No playback":"EQ bypassed";
+    !s.eq_on?"EQ off":!s.playback.live?"No playback":s.playback.eq?"EQ active · response unavailable at this rate":"EQ bypassed";
   chart(db,rate>=32000?rate:48000,current,reason);
 }
 $("reset").onclick=()=>request("eq-on/default");
@@ -111,22 +112,25 @@ function chart(db,rate,current,reason) {
   $("chart").setAttribute("aria-label",caption);
 }
 function drawAir(s) {
-  const p = s.playback, choose = s.air_on && !s.legacy;
+  const p = s.playback;
+  const selected = s.air_choices.find(choice=>choice.selected);
+  const model = selected?.label;
   const report = p.verified && s.sink?.air_status;
-  $("classic").hidden = $("adaptive").hidden = $("film").hidden = $("filmNote").hidden = !choose;
-  $("filmNote").classList.toggle("active",!!s.film);
-  $("auto").hidden = choose;
-  $("classic").setAttribute("aria-pressed",!s.adaptive);
-  $("adaptive").setAttribute("aria-pressed",s.adaptive && !s.film);
-  $("film").setAttribute("aria-pressed",!!s.film);
-  const model = s.film?"Air 2 Film":s.preferred_adaptive?"Air 2":"Classic";
-  $("airHelp").textContent = model+" · 48 kHz CPU";
+  $("airMode").hidden = !!s.legacy;
+  for (const choice of s.air_choices) {
+    const button = $(choice.id);
+    button.textContent=choice.label;
+    button.setAttribute("aria-pressed",choice.selected);
+    button.onclick=()=>request(choice.command);
+  }
+  $("filmNote").hidden = !s.film || !!p.latency_note;
+  $("auto").hidden = !!selected || !!s.legacy;
   $("activity").hidden = !report;
   $("addition").textContent = p.addition || "";
   $("addition").hidden = !p.addition;
   $("activity").firstChild.style.width = (report?.activity_percent || 0)+"%";
   $("analysis").textContent = p.analysis || (
-    !choose ? "Auto setup selects EQ, Air 2 and a wired high-rate preference." :
+    !selected ? "Select a mode to add missing highs. Select it again to turn it off." :
     p.state === "classic" ? p.reason :
     s.can_retry ? model+" is waiting for the filter. Use Retry session." :
     ["incomplete","timing","unavailable","checking"].includes(p.state) ? model+" selected. Check the playback path." :
@@ -138,6 +142,7 @@ function draw(s) {
   const out=s.sink, p=s.playback;
   if (!chips.length) { initPresets(s.presets); initEqualizer(s.eq_model); }
   drawAir(s);
+  $("version").textContent=s.control_version || "";
   $("name").textContent=s.name;
   $("retry").hidden=!s.can_retry;
   $("live").textContent=p.label;
@@ -152,10 +157,8 @@ function draw(s) {
   $("delay").title=p.delay_confirmed?"Delay reported by the audio server":"Estimated DSP buffering. Device and transport delays are separate.";
   $("legacy").hidden=!s.legacy;
   $("eq").checked=s.eq_on;
-  $("air").checked=s.air_on;
   $("high").checked=s.high;
-  $("rateHelp").textContent=s.legacy || s.profile==="off" ? "Enable EQ or Air first" :
-    out?.wireless ? "Wired devices only" : out?.best_high_rate_hz ? "Wired · up to "+khz(out.best_high_rate_hz) : "No higher rate advertised";
+  $("rateHelp").textContent=s.rate_note;
   $("hint").textContent=[p.transport || s.codec,p.reason].filter(Boolean).join(" · ");
   for (const [id,text] of [["guard",p.peak_warning],["latencyNote",p.latency_note]]) {
     if ($(id).textContent!==(text||"")) $(id).textContent=text||"";
@@ -170,6 +173,7 @@ function draw(s) {
   for (const other of s.other_outputs) notes.push(other.line);
   $("others").textContent=notes.join("\n");
   $("others").hidden=!notes.length;
+  $("demoTitle").textContent=s.demo?"Demo · Playing":"Demo";
   $("listening").textContent=s.demo?"Playing · click to restart":"Each play starts at 0:00";
   if (!dragging) {
     $("volume").value = s.volume ?? 0;
@@ -190,7 +194,7 @@ function controls() {
   $("mute").disabled ||= state.volume==null || !state.output_ref;
   $("retry").disabled ||= !state.can_retry;
   if (state.foreground) {
-    for (const el of document.querySelectorAll(".profiles input,#airMode button,#legacy,#eqPanel button,#eqPanel input,#off")) el.disabled=true;
+    for (const el of document.querySelectorAll(".profiles input,#airMode button,#auto,#legacy,#eqPanel button,#eqPanel input,#off")) el.disabled=true;
   }
 }
 async function request(action="status") {
@@ -198,12 +202,19 @@ async function request(action="status") {
   const seq = ++sequence;
   writing = action!=="status";
   if (writing) controls();
+  let rejected = false, expired = false;
   try {
     const res = await fetch("/api/"+action,{method:"POST",headers:{"X-Session":key||""},signal:AbortSignal.timeout(12000)});
-    if (res.status===403) throw Error("Open a new panel from the volume menu.");
+    expired = res.status===403;
+    if (expired) throw Error("Open a new panel from the volume menu.");
     const s = await res.json();
     if (seq!==sequence) return;
-    if (!res.ok) throw Error(s.error);
+    if (!res.ok) {
+      // Only a complete, explicit action rejection leaves the prior
+      // settings usable. An expired session or partial body has no state.
+      rejected = writing && res.status===400 && typeof s?.error==="string";
+      throw Error(s?.error || "Playback state unavailable.");
+    }
     if (state && (s.foreground!==state.foreground || state.output_ref!==s.output_ref || state.saved_eq!==s.saved_eq || (writing && action.includes("/") && !action.startsWith("volume/") && !action.startsWith("mute/")))) {
       draft=null;
     }
@@ -212,7 +223,7 @@ async function request(action="status") {
     delete $("notice").dataset.network;
   } catch (err) {
     if (seq!==sequence) return;
-    if (!writing || err instanceof TypeError || err.name==="TimeoutError") {
+    if (!rejected) {
       state = null; draft=null; dragging=false; muteTarget=null;
       $("retry").hidden=true;
       $("eqStatus").textContent="No current settings";
@@ -224,13 +235,16 @@ async function request(action="status") {
       $("pcm").open=false;
       $("pcmText").textContent="";
       $("listening").textContent="Demo state unknown";
+      $("demoTitle").textContent="Demo";
       $("notice").dataset.network = "true";
       for (const id of ["input","output","effective","delay"]) $(id).textContent="—";
       $("hint").textContent="Playback state unavailable.";
       $("analysis").textContent="No live reading";
       $("activity").hidden=true;
-      for(const id of ["classic","adaptive","film","filmNote","auto"]) $(id).hidden=true;
-      $("airHelp").textContent="No current settings";
+      $("filmNote").hidden=$("auto").hidden=true;
+      $("activity").firstChild.style.width="0";
+      for(const button of document.querySelectorAll("#choices button,#presets button")) button.setAttribute("aria-pressed","false");
+      for(const [input,output] of bandsUI) { input.value=0; output.textContent="—"; }
       $("rateHelp").textContent="No current settings";
       $("mute").textContent="Mute";
       $("legacy").hidden=true;
@@ -243,27 +257,24 @@ async function request(action="status") {
       for(const id of ["path","area","preview"]) $(id).setAttribute("d","");
       $("caption").textContent="EQ reading unavailable";
       $("chart").setAttribute("aria-label",$("caption").textContent);
-      for(const id of ["eq","air","high"]) $(id).checked=false;
+      for(const id of ["eq","high"]) $(id).checked=false;
       $("live").classList.remove("active");
     }
     if (state) draw(state);
-    $("notice").textContent = state ? err.message : "Disconnected. Open the Web UI again from the volume menu.";
+    $("notice").textContent = state || expired ? err.message : "Disconnected. Open the Web UI again from the volume menu.";
     $("notice").hidden = false;
     if(!state) $("live").textContent="Disconnected";
   } finally {
     if (seq===sequence) { writing=false; controls(); }
   }
 }
-for(const id of ["eq","air","high"]) {
+for(const id of ["eq","high"]) {
   $(id).onchange=()=>request(id+($(id).checked?"-on":"-off"));
 }
 $("demo").onclick=()=>request("demo-play");
 $("limited").onclick=()=>request("demo-limited");
 $("stop").onclick=()=>request("demo-stop");
 $("auto").onclick=()=>request("auto");
-$("adaptive").onclick=()=>request("adaptive-on");
-$("film").onclick=()=>request("film-on");
-$("classic").onclick=()=>request("adaptive-off");
 $("legacy").onclick=$("off").onclick=()=>request("off");
 $("retry").onclick=()=>request("retry");
 // A device can change between press and release. Use the reference from

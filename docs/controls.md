@@ -1,37 +1,37 @@
 # Session controls
 
-Hi-Fi Curve includes a local dashboard, a command line and an optional Noctalia panel. They use the same installed engine. Start by closing any foreground `hifi-curve run`. Keep the physical output selected.
+Otofex includes a local dashboard, a command line and an optional Noctalia panel. They use the same installed engine. To keep upgrades from Hi-Fi Curve working, the archive prefix, executable names, `hifi-curve.service`, configuration paths and Noctalia ID `rexllz/hifi-curve` stay the same. Start by closing any foreground `hifi-curve run`. Keep the physical output selected.
 
 ## Install
 
-Use Linux with PipeWire, WirePlumber including `wpctl`, systemd user services and `xdg-open`. The dashboard needs a local graphical browser. The panel targets Noctalia 5.8, plugin API 60. The Web UI works without Noctalia or Niri.
+Use Linux with PipeWire, WirePlumber including `wpctl`, systemd user services and `xdg-open`. Set a local graphical browser as the HTML file handler. The dashboard uses a private `XDG_RUNTIME_DIR` for its [one-time launch page](../SECURITY.md). The panel targets Noctalia 5.8, plugin API 60. The Web UI works without Noctalia or Niri.
 
 ### Prebuilt bundle
 
-The prebuilt bundle targets x86-64 Linux with glibc 2.43 or newer. Check with `uname -m` and `getconf GNU_LIBC_VERSION`. Use the source build for other systems. Review the release and installer before running it. From a new download directory, run the following commands.
+The prebuilt bundle targets x86-64 Linux with glibc 2.43 or newer. Check with `uname -m` and `getconf GNU_LIBC_VERSION`. Use the source build for other systems. Review the release and installer before running it. This installs files for your user only and leaves login startup unchanged.
 
 Run in a fresh directory. This checks the archive against the published checksum before extracting it.
 
 ```sh
 (
 set -eu
-url=https://github.com/rexllz/hifi-curve/releases/download/v0.4.0
-file=hifi-curve-0.4.0-linux-x86_64.tar.gz
+url=https://github.com/rexllz/otofex/releases/download/v0.4.1
+file=hifi-curve-0.4.1-linux-x86_64.tar.gz
 curl -fLO "$url/$file"
 curl -fLO "$url/SHA256SUMS"
 grep "  $file$" SHA256SUMS | sha256sum -c -
 tar -xzf "$file"
-cd hifi-curve-0.4.0-linux-x86_64
+cd hifi-curve-0.4.1-linux-x86_64
 ./install.sh --prebuilt
 ~/.local/bin/hifi-control web
 )
 ```
 
-For the volume shortcut use `./install.sh --prebuilt --bind-volume` in that directory. The checksum verifies file integrity against this release. It is unsigned.
+If the Noctalia panel is already installed, use `./install.sh --prebuilt --noctalia` in the extracted directory to update it too. See [restarting active sessions](#source-and-upgrades) before reopening the dashboard. For the volume shortcut use `./install.sh --prebuilt --bind-volume` in that directory. The checksum verifies file integrity against this release. It is unsigned.
 
 ### Source and upgrades
 
-Use the [build prerequisites](../README.md#build-and-try). Choose one installer invocation from the checkout.
+Use the [build prerequisites](../README.md#build-from-source). Choose one installer invocation from the checkout.
 
 | Command | Result |
 | --- | --- |
@@ -62,39 +62,49 @@ Only use these commands if you want persistent processing. End the dashboard ses
 
 ## Web UI
 
-Run `~/.local/bin/hifi-control web`. Switch EQ and Air independently. Both off removes the session filter. Classic and regular Air 2 add 240 frames at 48 kHz. With high rates off, Classic runs only at 48 kHz and Air 2 follows all six supported clocks. Unsupported Air clocks keep EQ if selected. The switches show the request. **Current path** and **DSP delay** show the running route. An ≈ marks an estimate. The dashboard refreshes every two seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
+Run `~/.local/bin/hifi-control web`. The header in both the dashboard and the Noctalia panel shows the version of `hifi-control`. Use `~/.local/bin/hifi-curve --version` to check the installed engine. Choose **Air**, **Air+** or **Film**. Click the highlighted mode again to turn off treble enhancement. EQ stays as you set it. With EQ off and no mode selected, playback is direct.
+
+| Button | Processing | Delay at 48 kHz |
+| --- | --- | ---: |
+| Air | Classic model | 5 ms |
+| Air+ | Air 2 adaptive model, with cutoff detection | 5 ms |
+| Film | Air 2 plus a second model with more context | 90.33 ms |
+
+The [0.4.0 binary bundle](https://github.com/rexllz/otofex/releases/tag/v0.4.0) has the earlier layout. Enable its Air switch and select **Classic**, **Air 2** or **Film** respectively. Upgrade the engine, dashboard and any installed panel together for the single row of buttons in 0.4.1.
+
+With high rates off, Classic runs only at 48 kHz and Air+ follows all six supported clocks. Unsupported Air clocks keep EQ if selected. The screenshots here use sample readings for illustration. The buttons show the request. **Current path** and **DSP delay** show the running route. An ≈ marks an estimate. The dashboard refreshes every two seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
 
 Enable **High rates** while EQ or Air is active to suggest a higher graph rate for capable wired devices. This also allows [CPU Air processing](design.md#multirate-air) at 44.1, 88.2, 96, 176.4 and 192 kHz. A Bluetooth link retains its negotiated transport. The preference follows effect toggles and preset edits until both effects are off. Selecting an exact CLI mode replaces the preference. The legacy `air` mode keeps its original behavior. Upgrade both the engine and controls before using multirate Air.
 
-With Air off, **Auto setup** enables EQ, [Adaptive Air](adaptive.md) and high rates. It keeps the session's EQ choice. Use **Use auto** under Equalizer to clear a manual curve. With Air on, select **Classic**, **Air 2** or **Film**. The Air switch starts with the route-aware Air 2 renderer and remembers Classic or regular Air 2 for this login in `$XDG_RUNTIME_DIR/hifi-control.air`. The explicit `air-only` and `eq-air` commands select Classic for compatibility.
+When no mode is selected, the dashboard's **Auto setup** enables EQ, [Air+](adaptive.md) and high rates. It keeps the session's EQ choice. **Use auto** under Equalizer clears a manual curve. The CLI command `air-on` remembers Classic or regular Air 2 for this login in `$XDG_RUNTIME_DIR/hifi-control.air` and initially selects Air+. The explicit `air-only` and `eq-air` commands select Classic for compatibility.
 
 Every current Air renderer shows an activity bar and a synthesis ceiling. Air 2 and Film can also estimate a spectral edge. Classic reports its gate activity without estimating a cutoff. The ceiling describes the highest band the processor can add on this route. The percentage shows how often synthesis ran over roughly 200 ms. Neither value measures hearing, quality or volume. Regular Air 2 updates every 2.5 ms. Film evaluates a second stage roughly every 10.7 ms and reports the surviving edits on the delayed output. The panels sample status periodically.
 
-**How much is Air adding?** Hover over the bar, open the panel or look below the activity bar in the dashboard. In the screenshot, Air ran for 73% of the recent analysis steps, yet its added signal was 54 dB below the original. That is about one five-hundredth of the original's RMS amplitude. Nothing turned the track down by 54 dB. The level describes the extra sound only, measured before EQ. It cannot predict how much you will like the result.
+**How much is Air adding?** Hover over the bar, open the panel or look below the activity bar in the dashboard. In the illustrated example, Air ran for 73% of the recent analysis steps, yet its added signal was 54 dB below the original. That is about one five-hundredth of the original's RMS amplitude. Nothing turned the track down by 54 dB. The level describes the extra sound only, measured before EQ. It cannot predict how much you will like the result.
 
 The [meter](adaptive.md#reading-the-live-status) needs 200 ms of aligned output on a verified single-source route. A gap of a few milliseconds in processing no longer hides the Air badge when recent activity and a measured edit agree. An invalid route, another player or a call clears the reading. If the signal is too quiet or no measurable addition is present, the level can be blank. Switching EQ alone does not change this measurement.
 
 ![Classic active on a single 48 kHz stream with EQ](control-classic.png)
 
-**Film is a listening trial.** Its second model can soften, omit or strengthen an Air 2 addition. Select it only if you can accept **90–94 ms of DSP buffering in every filtered app**, even when the model is waiting or several streams are playing. A movie player may compensate. Check speech against the picture. Use **Air 2** for interactive playback or if speech lags. The [listening room](https://rexllz.github.io/hifi-curve/listening-room.html?compare=film) aligns the alternatives for a listening test. It cannot demonstrate lip sync.
+**Film is a listening trial.** Its second model can soften, omit or strengthen an Air 2 addition. Select it only if you can accept **90–94 ms of DSP buffering in every filtered app**, even when the model is waiting or several streams are playing. A movie player may compensate. Check speech against the picture. Use **Air+** for interactive playback or if speech lags. The [listening room](https://rexllz.github.io/otofex/listening-room.html?compare=film) aligns the alternatives for a listening test. It cannot demonstrate lip sync.
 
 EQ edits, rate changes, Retry and Reload preserve Film. Turning Air off, selecting Auto setup or starting a new login clears the trial. Closing a panel leaves the session running. Film has no login-service option.
 
-![Session dashboard with Air 2 and Warm active on the filtered demo through a virtual stereo output](control.png)
+![Example dashboard with Air+ and Warm selected on a stereo output](control.png)
 
-The controls run a transient user service. A profile change stops any active installed Hi-Fi Curve service for this session. Turning both switches off stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
+The controls run a transient user service. A profile change stops any active installed Otofex service for this session. Clearing the selected mode and disabling EQ stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
 
 When a foreground command such as `hifi-curve run eq --high-rate --eq=1.5,0.75,0,-0.5,-0.5` owns the filters, both UIs show its settings and lock effect changes. The demo and output volume remain available. Stop the foreground process with Ctrl+C to edit the session. New workers also publish the current EQ choice on the live bar tooltip. A worker from a prior build can lack these fields. Stop it and start the new build once.
 
 ## Audition a preset
 
-Press **Play original** or **Play 10 kHz cut** in either panel. Both control one local music stream through PipeWire's `pw-play`. Each press starts from zero, including repeated presses of the same button. The [CC0 stereo excerpt](../control/assets/README.md) plays four times (about 37 seconds total). **Stop** ends just that stream. Closing the panel or disabling EQ leaves it playing until it finishes. Use Bluetooth stereo for comparisons. Headset call routes can play the sample without any effects.
+Expand **Demo** in either panel, then press **Play original** or **Play 10 kHz cut**. Opening and closing the controls leaves playback alone. Both control one local music stream through PipeWire's `pw-play`. Each press starts from zero, including repeated presses of the same button. The [CC0 stereo excerpt](../control/assets/README.md) plays four times (about 37 seconds total). **Stop** ends just that stream. Closing the panel or disabling EQ leaves it playing until it finishes. Use Bluetooth stereo for comparisons. Headset call routes can play the sample without any effects.
 
 Both variants use the same 48 kHz stereo format and duration. A symmetric 97-tap filter reduces content above 10 kHz in the second one. Both play through your current effects. To isolate synthesis, disable EQ, keep the output volume fixed and replay the cut version after each change. The original can serve as a reference with both effects off.
 
 In Noctalia the arrows immediately apply the previous or next preset, enable EQ and keep Air unchanged. The Web UI lets you preview a curve before applying. A clean recording may not trigger audible Air synthesis.
 
-For a continuous comparison, enable EQ once, then switch between **Flat** and a preset while the same passage plays. In a current dashboard session, the controls say **Presets blend without reconnecting.** Manual bands and **Use auto** use the same 20 ms transition. The audio keeps moving through the filter at its existing delay. Flat leaves Air intact. To compare with direct playback, turn both effects off.
+For a continuous comparison, enable EQ once, then switch between **Flat** and a preset while the same passage plays. In a current dashboard session, the Web UI says **Presets blend without reconnecting.** Manual bands and **Use auto** use the same 20 ms transition. The audio keeps moving through the filter at its existing delay. Flat leaves Air intact. To compare with direct playback, turn both effects off.
 
 Changing effects, renderer or rate preference, reloading or retrying can briefly interrupt playback. An older engine, an existing login service or a manual value that cannot be represented in steps of 0.0025 dB can also require a reconnect. If the EQ readout becomes unknown, check the session and retry before assuming a preset took effect.
 
@@ -108,7 +118,7 @@ The solid green line shows the EQ on the current playback path. Selecting a diff
 
 Select one of eight presets or drag the sliders and press **Apply EQ** (or **Enable EQ**). Applying enables EQ and keeps Air as selected. **Use auto** enables EQ and clears the manual override. Each eligible output uses its own [offline AutoEq match](../data/README.md) or Default. The panel shows AutoEQ only for a matched filter. Bluetooth call mode bypasses both effects. The last applied weights are remembered in `$XDG_RUNTIME_DIR/hifi-control.eq` for this login, even across direct playback. The chart shows only the fixed EQ. Its center frequencies, Q and reference gains come from the same Rust constants as the playback engine. The displayed peak is the largest boost sampled along that response curve. An actual track can still clip at a different frequency or with less boost.
 
-Neither switch applies a full-band volume envelope, fixed trim or lookahead limiter. Adaptive Air controls the level of its own synthetic addition. A stereo sample pair above full scale is scaled together for that frame only. This can distort loud peaks and leaves intersample overs possible. Reduce boosts if needed. The presets are listening preferences without device-specific calibration.
+Neither effect applies a full-band volume envelope, fixed trim or lookahead limiter. Adaptive Air controls the level of its own synthetic addition. A stereo sample pair above full scale is scaled together for that frame only. This can distort loud peaks and leaves intersample overs possible. Reduce boosts if needed. The presets are listening preferences without device-specific calibration.
 
 **Default** uses a mild curve of +0.50, −0.75, +1.00, 0 and +0.50 dB. **Flat** sets every band to 0 dB and overrides device matching. Turning EQ off skips the EQ stage. With EQ and Air both off the graph returns to ordinary direct playback.
 
@@ -121,7 +131,7 @@ hifi-control off
 hifi-curve run eq-air --eq=0,-0.5,1,0,0
 ```
 
-Run `hifi-control eq-on/default` to restore automatic selection and keep the Air switch unchanged. The five-band approximation cannot reproduce a full parametric correction. Avoid stacking corrections.
+Run `hifi-control eq-on/default` to restore automatic selection and keep the Air mode unchanged. The five-band approximation cannot reproduce a full parametric correction. Avoid stacking corrections.
 
 ## Noctalia and Niri
 
@@ -132,7 +142,7 @@ Run the panel installer while Noctalia is running. The optional middle-click act
 middle = "panel-toggle rexllz/hifi-curve:panel"
 ```
 
-Open the panel without a mouse using `noctalia msg panel-toggle rexllz/hifi-curve:panel`. The panel shows the effective filter rate, output rate and DSP delay. It can switch EQ and Air independently, toggle system mute and launch the Web UI. The [panel source](../noctalia/hifi-curve/) calls the controller by its installed path.
+Open the panel without a mouse using `noctalia msg panel-toggle rexllz/hifi-curve:panel`. The panel shows the effective filter rate, output rate and DSP delay. Pick one mode or click the selected one to clear it. The arrows next to EQ change presets. The panel can also toggle system mute and launch the Web UI. The [panel source](../noctalia/hifi-curve/) calls the controller by its installed path.
 
 In Niri you can open the dashboard directly. Add the shortcut inside your existing `binds` block, picking an unused key combination. Validate your changes with `niri validate`.
 
@@ -144,16 +154,16 @@ binds {
 
 ## Read the top bar at a glance
 
-All three displays use one Rust implementation. The two switches say what you selected for the session. The label says what the default output is doing now. Other active outputs appear separately by their temporary PipeWire ID in the tooltip, panel and dashboard. A pinned player can keep playing on a second device while the default is idle. A superscript ⁺ on the bar means another output or a direct stream is active too.
+All three displays use one Rust implementation. The mode buttons and switches show what you selected for the session. The label says what the default output is doing now. Other active outputs appear separately by their temporary PipeWire ID in the tooltip, panel and dashboard. A pinned player can keep playing on a second device while the default is idle. A superscript ⁺ on the bar means another output or a direct stream is active too.
 
 | Bar text | Meaning |
 | --- | --- |
 | `EQ+Film` or `Film` | The optional second stage is contributing to this stream. |
-| `EQ+A2` or `A2` | Air 2 is adding high frequencies to this stereo stream. |
+| `EQ+A2` or `A2` | Air+ (Air 2) is adding high frequencies to this stereo stream. |
 | `EQ` | The equalizer is active. Air may be waiting for evidence, a complete route or a single source. |
 | `Dry` | The filter retains its delay but is adding no treble or EQ. |
 | `Direct` | Playback bypasses this filter. Call and unsupported output layouts stay direct. |
-| `A1` or `EQ+A1` | Classic is adding high frequencies on a verified stereo route. Older workers must restart before they can report activity. |
+| `A1` or `EQ+A1` | Air (Classic) is adding high frequencies on a verified stereo route. Older workers must restart before they can report activity. |
 | `!` at the end | [Peak guard](peak-guard.png) acted on a recent stereo frame. Check the tooltip for the affected output. |
 | `Idle` or `?` | No active playback or insufficient routing information. |
 
@@ -184,11 +194,11 @@ If more than one player is active, the controls pair the observed rates and form
 
 The Web UI and panel refresh independently. A brief difference is possible between snapshots, especially during a transient or a device change. A disconnected control clears its live reading. A badge alone cannot measure fidelity.
 
-If a player marks itself as a game and its audio crosses the Film buffer, the bar tooltip, panel and dashboard [suggest regular Air 2](film-game.png). Select **Air 2** to reduce the delay. This applies even when synthesis is waiting and the badge says **EQ** or **Dry**. Some games omit this tag. The controls leave the choice to you because changing the filter during a game can briefly interrupt other players too.
+If game audio crosses the Film buffer, the bar tooltip, panel and dashboard [show a delay reminder](film-game.png). Select **Air** or **Air+** to reduce the delay. This applies even when synthesis is waiting and the badge says **EQ** or **Dry**. Some games omit this tag. The controls leave the choice to you because changing the filter during a game can briefly interrupt other players too.
 
 ### When Bluetooth sounds like a phone call
 
-Open the panel or hover over the badge. The dashboard, panel and tooltip identify the Bluetooth transport and show its codec when available. A player can send 48 kHz stereo while a headset uses 16 kHz for a call. Check the output and profile together. A low-rate music file playing over a stereo connection is a different case. For a call profile, Hi-Fi Curve leaves playback direct, even if you selected EQ and Air for your session. After a call, select the stereo profile in your system sound settings if it did not return. The app leaves the microphone and profile selection alone.
+Open the panel or hover over the badge. The dashboard, panel and tooltip identify the Bluetooth transport and show its codec when available. A player can send 48 kHz stereo while a headset uses 16 kHz for a call. Check the output and profile together. A low-rate music file playing over a stereo connection is a different case. For a call profile, Otofex leaves playback direct, even if you selected EQ and Air for your session. After a call, select the stereo profile in your system sound settings if it did not return. The app leaves the microphone and profile selection alone.
 
 ![Virtual call profile with 48 kHz player PCM, 16 kHz output and MSBC](bluetooth-call.png)
 
@@ -196,7 +206,7 @@ Open the panel or hover over the badge. The dashboard, panel and tooltip identif
 
 The device name, main path and volume follow the default output. Other active outputs appear separately in the dashboard, panel and bar tooltip. For example, a browser on the default headphones can be using Film while a player pinned to another output gets EQ alone. When the browser pauses, the default shows idle and the other output remains visible until playback there ends.
 
-![Film on the selected headphones and a separate EQ stream on a second virtual output](other-output.png)
+![Idle default headphones and an active EQ and Air+ stream on a second output](other-output.png)
 
 The Web UI remembers which output you pressed Mute on or started dragging the volume slider on. The desktop controls compare both the PipeWire node number and its per-session object serial. A stale volume or mute command is rejected if the default changed. Wait for the current device and try again. The dashboard clears an unfinished EQ draft when the output changes.
 
@@ -216,13 +226,14 @@ If a stereo or duplicate link error persists for 400 ms, the controller withdraw
 | `retry` | Reopen the current session if the default eligible output is missing its filter |
 | `web` | Open a local dashboard |
 | `auto` | Select EQ, Adaptive Air and high rates for this session |
+| `air-classic`, `air-plus`, `air-film` | Select Air, Air+ or Film directly while keeping EQ and the rate preference. Use `air-off` to clear the selection. |
 | `adaptive-on`, `adaptive-off` | Choose regular Air 2 or Classic while Air is on |
 | `film-on`, `film-off` | With Air enabled, start the longer trial or return from Film to regular Air 2 |
 | `demo-play`, `demo-limited`, `demo-stop` | Restart original, restart the 10 kHz cut, or stop the demo |
 | `preset-prev`, `preset-next` | Apply the adjacent preset and enable EQ |
 | `eq-on`, `eq-off`, `air-on`, `air-off` | Change one effect and keep the other |
 | `eq`, `air-only`, `eq-air` | Select an exact combination |
-| `high-on`, `high-off` | Change the rate preference while keeping the selected EQ and Air switches |
+| `high-on`, `high-off` | Change the rate preference while keeping the selected EQ and Air mode |
 | `eq-high`, `air-only-high`, `eq-air-high` | Select effects and request up to 192 kHz on wired outputs |
 | `off` | Stop the preview or active user service for this session, including during a PipeWire outage. The result can show `unavailable` until audio returns. |
 | `mute`, `volume/35` | Toggle mute or set the default output to 35%. Range 0–100 |

@@ -19,6 +19,17 @@ impl Renderer {
         }
     }
 
+    pub fn label(self, eq: bool) -> &'static str {
+        match (self, eq) {
+            (Self::Classic, false) => "Air",
+            (Self::Classic, true) => "EQ + Air",
+            (Self::Adaptive, false) => "Air+",
+            (Self::Adaptive, true) => "EQ + Air+",
+            (Self::Film, false) => "Film",
+            (Self::Film, true) => "EQ + Film",
+        }
+    }
+
     pub fn adaptive(self) -> bool {
         self != Self::Classic
     }
@@ -111,16 +122,10 @@ pub fn pcm_line(node: &Value, include_rate: bool) -> Option<String> {
 // separate from the actual path and from settings on a different device.
 fn selection(node: &Value) -> Option<String> {
     let renderer = Renderer::from_status(node);
-    let adaptive = renderer.adaptive();
-    let film = renderer == Renderer::Film;
     let mode = match node["profile"].as_str()? {
         "eq" => "EQ",
-        "air-only" if film => "Air 2 Film",
-        "air-only" if adaptive => "Air 2",
-        "air-only" => "Classic",
-        "eq-air" if film => "EQ + Air 2 Film",
-        "eq-air" if adaptive => "EQ + Air 2",
-        "eq-air" => "EQ + Classic",
+        "air-only" => renderer.label(false),
+        "eq-air" => renderer.label(true),
         "reference" | "balanced" | "game" | "air" => "Legacy",
         _ => return None,
     };
@@ -193,10 +198,14 @@ pub fn describe(node: &Value) -> Value {
     let hz = rate(&node["filter_rate_hz"]);
     let output = rate(&node["rate_hz"]);
     let transport = (node["wireless"] == true).then(|| {
-        node["bluetooth_codec"].as_str().map_or_else(
-            || "Bluetooth".to_owned(),
-            |name| format!("Bluetooth · {name}"),
-        )
+        node["bluetooth_codec"]
+            .as_str()
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map_or_else(
+                || "Bluetooth".to_owned(),
+                |name| format!("Bluetooth · {name}"),
+            )
     });
     let report = &node["air_status"];
     let renderer = Renderer::from_status(node);
@@ -278,12 +287,7 @@ pub fn describe(node: &Value) -> Value {
         "idle" => "Idle",
         "call" | "excluded" | "direct" => "Direct",
         _ if matches!(effective, Some("reference" | "balanced" | "game" | "air")) => "Legacy",
-        _ if adding && eq && film => "EQ + Film",
-        _ if adding && film => "Film",
-        _ if adding && eq && classic_meter => "EQ + Classic",
-        _ if adding && classic_meter => "Classic",
-        _ if adding && eq => "EQ + Air 2",
-        _ if adding => "Air 2",
+        _ if adding => renderer.label(eq),
         _ if eq => "EQ",
         _ => "Dry",
     };
@@ -334,10 +338,12 @@ pub fn describe(node: &Value) -> Value {
         "quiet" => "Quiet passage. No added treble.",
         "no-gap" => "No clear cutoff. No added treble.",
         "uncertain" => "Low confidence. No added treble.",
-        "extending" if adding && recent => "Air added high frequencies in the past 200 ms.",
-        "extending" if adding && film => "Air 2 Film is adding high frequencies.",
-        "extending" if adding && classic_meter => "Classic is adding high frequencies.",
-        "extending" if adding => "Air 2 is adding high frequencies.",
+        "extending" if adding && report["state"] != "extending" => {
+            "Air added high frequencies in the past 200 ms."
+        }
+        "extending" if adding && film => "Film is adding high frequencies.",
+        "extending" if adding && classic_meter => "Air is adding high frequencies.",
+        "extending" if adding => "Air+ is adding high frequencies.",
         _ => "No verified Air activity.",
     };
     let delay_ms = if linked {
@@ -394,18 +400,20 @@ pub fn describe(node: &Value) -> Value {
         ("Checking", _) => "?",
         (_, false) => "Idle",
         ("EQ + Film", _) => "EQ+Film",
-        ("EQ + Air 2", _) => "EQ+A2",
-        ("Air 2", _) => "A2",
-        ("EQ + Classic", _) => "EQ+A1",
-        ("Classic", _) => "A1",
+        ("EQ + Air+", _) => "EQ+A2",
+        ("Air+", _) => "A2",
+        ("EQ + Air", _) => "EQ+A1",
+        ("Air", _) => "A1",
         ("Direct", _) => "Direct",
         (s, _) => s,
     };
     // A game shares the Film buffer even while a mixed route holds
     // synthesis. A direct player on the same device does not.
-    let latency_note =
-        (air && film && node["filtered_game"] == true && delay_ms.is_some_and(|d| d > 0.))
-            .then_some("Game audio is using Film buffering. Select Air 2 for a shorter delay.");
+    let latency_note = (air
+        && film
+        && node["filtered_game"] == true
+        && delay_ms.is_some_and(|d| d > 0.))
+    .then_some("Game audio is using Film buffering. Select Air or Air+ for a shorter delay.");
     let warning = (known
         && node["peak_guard_recent"] == true
         && matches!(effective, Some("eq" | "eq-air" | "air-only")))
@@ -436,7 +444,7 @@ pub fn describe(node: &Value) -> Value {
 
 pub fn bar(play: &Value, others: &[Value]) -> Value {
     let mut tips = vec![
-        json!(["Hi-Fi Curve", play["detail"]]),
+        json!(["Otofex", play["detail"]]),
         json!(["Playback", play["reason"]]),
     ];
     if let Some(label) = play["transport"].as_str() {
@@ -466,11 +474,11 @@ pub fn bar(play: &Value, others: &[Value]) -> Value {
     if let Some(summary) = play["analysis"].as_str() {
         tips.push(json!([
             if play["film"] == true {
-                "Air 2 Film"
+                "Film"
             } else if play["classic_meter"] == true {
-                "Classic"
+                "Air"
             } else {
-                "Air 2"
+                "Air+"
             },
             summary
         ]));
@@ -517,6 +525,33 @@ mod tests {
         "adaptive":true,"filter_linked":true,"stream_rates_hz":[44100],
         "air_status":{"tracked_streams":1,"mixed":false,"state":"extending","device_hz":192000,"source_hz":44100}})
     }
+    #[test]
+    fn current_renderer_and_recent_additions_are_distinct() {
+        let mut n = fixture();
+        n["wireless"] = json!(true);
+        n["bluetooth_codec"] = json!(" ");
+        n["air_status"]["activity_percent"] = json!(72);
+        n["air_status"]["addition_db"] = json!(-39.);
+        for (name, classic, film) in [
+            ("Air", true, false),
+            ("Air+", false, false),
+            ("Film", false, true),
+        ] {
+            n["classic_meter"] = json!(classic);
+            n["adaptive"] = json!(!classic);
+            n["film"] = json!(film);
+            n["air_status"]["state"] = json!("extending");
+            let view = describe(&n);
+            assert_eq!(view["transport"], "Bluetooth");
+            assert_eq!(
+                view["reason"],
+                format!("{name} is adding high frequencies.")
+            );
+            n["air_status"]["state"] = json!("quiet");
+            assert!(describe(&n)["reason"].as_str().unwrap().contains("200 ms"));
+        }
+    }
+
     #[test]
     fn a_short_lull_does_not_contradict_the_measured_window_or_hide_a_hold() {
         let mut n = fixture();
@@ -665,11 +700,11 @@ mod tests {
         assert_eq!(describe(&n)["badge"], "EQ");
         n["classic_meter"] = json!(true);
         let active = describe(&n);
-        assert_eq!(active["chain"], "EQ + Classic");
+        assert_eq!(active["chain"], "EQ + Air");
         assert_eq!(active["adding"], true);
         let tip = bar(&active, &[]);
         assert_eq!(tip["text"], "EQ+A1");
-        assert!(tip["tooltip"].as_str().unwrap().contains("Classic  52%"));
+        assert!(tip["tooltip"].as_str().unwrap().contains("Air  52%"));
         n["air_hold"] = json!("indirect");
         assert_eq!(describe(&n)["badge"], "EQ");
         assert!(describe(&n)["analysis"].is_null());
@@ -698,7 +733,7 @@ mod tests {
         let timing = describe(&n);
         assert_eq!(timing["state"], "timing");
         assert_eq!(timing["adding"], false);
-        assert_eq!(timing["selection"], "EQ + Air 2 Film");
+        assert_eq!(timing["selection"], "EQ + Film");
         n["reported_delay_frames"] = json!(4336);
         let active = describe(&n);
         assert_eq!(active["chain"], "EQ + Film");
@@ -775,7 +810,7 @@ mod tests {
         assert!(describe(&n)["addition"].is_null());
         n["running"] = json!(false);
         let idle = describe(&n);
-        assert_eq!(idle["selection"], "EQ + Air 2 · prefer high wired rates");
+        assert_eq!(idle["selection"], "EQ + Air+ · prefer high wired rates");
         assert!(idle["eq_detail"].is_null() && idle["analysis"].is_null());
         let badge = bar(&idle, &[]);
         assert_eq!(badge["text"], "Idle");

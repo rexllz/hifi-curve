@@ -25,6 +25,7 @@ unsafe extern "C" {
         latency_us: c_uint,
     ) -> c_int;
     fn snd_pcm_writei(p: Pcm, buffer: *const c_void, frames: c_ulong) -> c_long;
+    fn snd_pcm_recover(p: Pcm, err: c_int, silent: c_int) -> c_int;
     fn snd_pcm_close(p: Pcm) -> c_int;
 }
 
@@ -63,14 +64,22 @@ fn main() {
             0
         );
         let mut frames = 0;
+        let mut retries = 0;
         while frames < 20 * RATE && !dir.join("stop.alsa32").exists() {
             let offset = frames % RATE;
             let count = (RATE - offset).min(1024);
             let n = snd_pcm_writei(p, audio[offset..].as_ptr().cast(), count as c_ulong);
+            // ALSA handles EINTR, underruns and suspension. Retry the same
+            // samples and bound consecutive failures on a broken stream.
+            if n < 0 && retries < 4 && snd_pcm_recover(p, n as c_int, 1) == 0 {
+                retries += 1;
+                continue;
+            }
             assert!(
                 n > 0 && n <= count as c_long,
                 "32-bit ALSA write failed ({n})"
             );
+            retries = 0;
             frames += n as usize;
         }
         assert_eq!(snd_pcm_close(p), 0);

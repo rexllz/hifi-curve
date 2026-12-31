@@ -90,6 +90,10 @@ pub fn is_film(name: &str) -> bool {
     valid(name, FILM_PREFIX)
 }
 
+pub fn is_air(name: &str) -> bool {
+    valid(name, PREFIX) || is_film(name) || is_classic(name)
+}
+
 pub fn is_classic(name: &str) -> bool {
     valid(name, CLASSIC_PREFIX)
 }
@@ -99,7 +103,7 @@ pub fn is_eq(name: &str) -> bool {
 }
 
 fn open(dir: &Path, name: &str, write: bool) -> io::Result<File> {
-    if !valid(name, PREFIX) && !is_film(name) && !is_classic(name) && !is_eq(name) {
+    if !is_air(name) && !is_eq(name) {
         return Err(io::Error::other("invalid meter name"));
     }
     open_private(&dir.join(name), SIZE, write)
@@ -253,6 +257,7 @@ mod tests {
             assert_eq!(session(name), Some(id));
             assert_eq!(is_eq(name), !air);
             assert_eq!(is_classic(name), air && !adaptive);
+            assert_eq!(is_air(name), air);
             assert_eq!(is_film(name), film);
             assert!(Meter::reading(dir, name).is_ok());
             for bad in [

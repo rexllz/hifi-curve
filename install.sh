@@ -99,4 +99,4 @@ if ! noctalia config validate || [[ "$(middle_action)" != "$wanted" ]]; then
   exit 1
 fi
 noctalia msg config-reload
-echo "Middle-click the volume icon to open Hi-Fi Curve."
+echo "Middle-click the volume icon to open Otofex."

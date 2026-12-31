@@ -75,7 +75,7 @@ impl Plugin for Curve {
     // Private development range. The launcher always selects by explicit path and label.
     const UNIQUE_ID: u32 = 0x48f1c802;
     const LABEL: &'static str = "hifi_curve";
-    const NAME: &'static str = "Hi-Fi Curve";
+    const NAME: &'static str = "Otofex";
     const MAKER: &'static str = "Hi-Fi Curve contributors";
     const COPYRIGHT: &'static str = "MIT";
     fn ports() -> &'static [PortDescriptor] {
