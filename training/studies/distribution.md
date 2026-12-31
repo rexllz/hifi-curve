@@ -30,6 +30,20 @@ Compare this single setting against decoded audio, in isolation, without EQ or t
 
 Require both Opus means to stay positive in both bands on each panel, with no loss of 1 pp or more on any qualifying damaged example, no new sample overs, and all clean and weak controls at or below −60 dB. A passing offline result would still need a streaming comparison against Film and listening tests.
 
+## External check
+
+We froze the selection in `c8c3a67`. The patched tree reproduced the original development report byte for byte. Positive values below indicate lower error against the clean reference, in percentage points. Each ratio in the two Opus columns gives the 12–20 / 8–20 kHz result. Counts in the last column compare each eligible damaged recording to decoded audio at 12–20 kHz. The middle group changed by less than 1 pp.
+
+| Panel | Eligible | Opus 48 | Opus 96 | All variants, better / small / worse |
+| --- | ---: | ---: | ---: | ---: |
+| [Earlier recordings](../../docs/results/adaptive/distribution-recheck.csv) | 196 / 264 | +1.045 / +0.622 | +0.546 / +0.253 | 149 / 2,790 / 1 |
+| [Treble](../../docs/results/adaptive/distribution-treble.csv) | 32 / 37 | +0.942 / +0.539 | +0.619 / +0.289 | 23 / 457 / 0 |
+| [Instruments](../../docs/results/adaptive/distribution-instruments.csv) | 60 / 69 | +1.310 / +0.943 | +0.815 / +0.583 | 68 / 831 / 1 |
+
+All 69 unencoded instrument tests stayed at the numerical floor. Two earlier unencoded clips changed by more than −60 dB. The largest was −57.71 dB. The largest weak-control edit was −75.14 dB. There were no new sample overs. Across all encodings, the median effect in each panel was zero to two decimal places. The mean improvements over all 15 conditions at 12–20 kHz were 0.113, 0.109 and 0.149 pp.
+
+**Keep the projection model offline.** Glass tinkles lost 1.93 pp and a balloon pop lost 1.98 pp at 12–20 kHz, both at Opus 96. The balloon also lost 1.05 pp at 8–20 kHz. Both had zero estimated time offset. We retained 3, 0 and 13 cases flagged by the sparse alignment check across the three panels. Omitting flagged Opus cases on the instrument panel leaves 53 examples at 48 kb/s and 57 at 96 kb/s, with 12–20 kHz means of +1.327 and +0.789 pp. This sensitivity check preserves both failures.
+
 ## Reproduce
 
 Follow the [first study](fullband.md#reproduce), applying [distribution.patch](distribution.patch) just after `severity.patch`. This also adds the manifest reader for the instrument check. Use `--features gpu,projection` to train the projection target. Use `--features gpu` for the first target. The frozen weights work in either renderer. For the external checks, keep the current preparation and summary binaries and replace the previous panel step with the following. Reuse cached PCM only when its source and recipe match.

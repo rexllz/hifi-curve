@@ -343,6 +343,53 @@ mod tests {
     }
 
     #[test]
+    fn projection_check_retains_both_impulsive_failures() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
+        let panel = |name: &str| tracks(&root.join(format!("model/adaptive/{name}.txt")));
+        let mut recheck: Vec<_> = panel("sources")
+            .into_iter()
+            .filter(|t| matches!(t.split.as_str(), "test" | "reserve"))
+            .collect();
+        for p in ["supplementary", "independent", "challenge", "context"] {
+            recheck.extend(panel(p));
+        }
+        let mut seen = BTreeSet::new();
+        for (name, list, count, above, failures) in [
+            ("recheck", recheck, 264, 2, [0, 1]),
+            ("treble", panel("treble"), 37, 0, [0, 0]),
+            ("instruments", panel("instruments"), 69, 0, [1, 1]),
+        ] {
+            let ids = list.into_iter().map(|t| t.id).collect::<BTreeSet<_>>();
+            assert_eq!(ids.len(), count);
+            assert!(ids.iter().all(|id| seen.insert(id.clone())));
+            let path = root.join(format!("docs/results/adaptive/distribution-{name}.csv"));
+            let data = fs::read_to_string(path).unwrap();
+            let rows = read(&data, "audit", &ids);
+            assert!(rows.iter().all(|r| r.overflows == 0));
+            assert_eq!(
+                rows.iter()
+                    .filter(|r| r.condition == "clean" && r.delta_db > -60.)
+                    .count(),
+                above
+            );
+            for (b, n) in failures.into_iter().enumerate() {
+                let mut worse = 0;
+                for r in rows
+                    .iter()
+                    .filter(|r| r.condition != "clean" && r.ref12 >= TREBLE_DB)
+                {
+                    if r.wet[b] - r.dry[b] >= 1. {
+                        assert_eq!(r.condition, "opus96");
+                        assert_eq!(r.alignment[1], 0.);
+                        worse += 1;
+                    }
+                }
+                assert_eq!(worse, n);
+            }
+        }
+    }
+
+    #[test]
     fn later_panels_match_the_frozen_comparisons() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         for (panel, count, models) in [
