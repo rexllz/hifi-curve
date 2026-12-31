@@ -560,6 +560,10 @@ fn main() -> Result<()> {
     if has("--alsa") {
         return compat::run(&Rig::new()?, has("--browser"), None);
     }
+    if let Some(i) = opts.iter().position(|s| s == "--live-soak") {
+        let seconds: u32 = opts.get(i + 1).ok_or("provide soak duration")?.parse()?;
+        return soak::live(&Rig::new()?, seconds, has("--high-rate"));
+    }
     if let Some(i) = opts.iter().position(|s| s == "--soak") {
         let seconds: u32 = opts.get(i + 1).ok_or("provide soak duration")?.parse()?;
         let mode = opts.get(i + 2).ok_or("provide soak profile")?;

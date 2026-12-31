@@ -1,8 +1,11 @@
 //! Sustained mixed-client playback and graph error counts. Use with --soak.
 use crate::{Result, Rig, Task, check_mix, ensure, wait_for};
+#[path = "../../src/audition.rs"]
+mod audition;
 use std::{
     collections::BTreeMap,
     fs,
+    io::Write,
     process::Stdio,
     thread::sleep,
     time::{Duration, Instant},
@@ -10,7 +13,7 @@ use std::{
 
 pub fn run(rig: &Rig, seconds: u32, mode: &str, web: bool) -> Result<()> {
     ensure((5..=1200).contains(&seconds), "choose 5 to 1200 seconds")?;
-    let _engine = rig.run(mode, false)?;
+    let mut engine = rig.run(mode, false)?;
     let _game = rig.game("pipewire")?;
     let _firefox = if web { Some(rig.web()?) } else { None };
     let clients = if web { 2 } else { 1 };
@@ -21,6 +24,83 @@ pub fn run(rig: &Rig, seconds: u32, mode: &str, web: bool) -> Result<()> {
             .any(|n| n["streams_into_filter"] == clients && n["active_filter_channels"] == 2))
     })?;
     check_mix(rig, web)?;
+    profile(rig, seconds, mode, || Ok(()))?;
+    check_mix(rig, web)?;
+    engine.stop()
+}
+
+/// Drive actual synthesis throughout the soak. The conventional mixed-client
+/// case above exercises the complementary hold path.
+pub fn live(rig: &Rig, seconds: u32, high: bool) -> Result<()> {
+    ensure(rig.adaptive, "use --adaptive --live-soak SECONDS")?;
+    ensure((5..=1200).contains(&seconds), "choose 5 to 1200 seconds")?;
+    let source: Vec<_> = include_bytes!("../../control/assets/minifunk.pcm")
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|frame| {
+            std::array::from_fn(|c| {
+                f32::from(i16::from_le_bytes([frame[2 * c], frame[2 * c + 1]])) / 32768.
+            })
+        })
+        .collect();
+    let pcm: Vec<_> = audition::limit_10k(&source)
+        .into_iter()
+        .flatten()
+        .flat_map(f32::to_le_bytes)
+        .collect();
+    let mut engine = rig.run("eq-air", high)?;
+    let mut player = Task(
+        rig.cmd("pw-play")
+            .args(["--raw", "--rate=48000", "--channels=2", "--format=f32", "-"])
+            .stdin(Stdio::piped())
+            .spawn()?,
+    );
+    let mut pipe = player.0.stdin.take().ok_or("no input pipe")?;
+    let writer = std::thread::spawn(move || while pipe.write_all(&pcm).is_ok() {});
+    let rate = if high { 192000 } else { 48000 };
+    let activity = || -> Result<Option<bool>> {
+        let outputs = rig.status()?;
+        Ok(outputs
+            .iter()
+            .find(|o| {
+                o["filter_linked"] == true
+                    && o["adaptive"] == true
+                    && o["active_filter_channels"] == 2
+                    && o["streams_into_filter"] == 1
+                    && o["direct_streams"] == 0
+                    && o["filter_rate_hz"] == rate
+                    && o["rate_hz"] == rate
+                    && o["air_status"]["tracked_streams"] == 1
+                    && o["air_status"]["source_hz"] == 48000
+            })
+            .map(|o| o["air_status"]["state"] == "extending"))
+    };
+    let mut adding = 0;
+    let mut reads = 0;
+    let result = (|| -> Result<()> {
+        wait_for("active solo synthesis", || Ok(activity()? == Some(true)))?;
+        profile(rig, seconds, "eq-air-live", || {
+            let extended = activity()?.ok_or("lost the verified solo route")?;
+            reads += 1;
+            adding += usize::from(extended);
+            Ok(())
+        })?;
+        println!("Verified snapshots={reads} adding={adding} rate_hz={rate}");
+        ensure(adding > 0, "no active synthesis in live soak")
+    })();
+    drop(player);
+    writer.join().map_err(|_| "demo writer panicked")?;
+    engine.stop()?;
+    result
+}
+
+fn profile(
+    rig: &Rig,
+    seconds: u32,
+    mode: &str,
+    mut check: impl FnMut() -> Result<()>,
+) -> Result<()> {
     let output = rig.home.path().join("profiler.txt");
     let start = Instant::now();
     let mut top = Task(
@@ -34,6 +114,7 @@ pub fn run(rig: &Rig, seconds: u32, mode: &str, web: bool) -> Result<()> {
             start.elapsed() < Duration::from_secs(u64::from(seconds) + 20),
             "profiler timeout",
         )?;
+        check()?;
         sleep(Duration::from_secs(1));
     }
     let elapsed = start.elapsed().as_secs_f32();
@@ -70,6 +151,5 @@ pub fn run(rig: &Rig, seconds: u32, mode: &str, web: bool) -> Result<()> {
             .any(|name| name.starts_with("hifi-curve.out.")),
         "no active return path",
     )?;
-    check_mix(rig, web)?;
     ensure(maxima.values().all(|n| *n == 0), "profiler reported errors")
 }

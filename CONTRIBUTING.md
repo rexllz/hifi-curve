@@ -4,7 +4,7 @@ This project focuses on low-latency local stereo playback. Keep the audio callba
 
 ## Before sending a change
 
-Read the [routing and DSP design](docs/design.md) and [current validation](docs/validation.md) and [integration commands](docs/results.md). Include a short description of the problem, how to reproduce it and checks you ran. Use a synthetic signal or material cleared for redistribution. For UI changes include a screenshot with public example content. Keep raw graph dumps, home paths, hardware identifiers, recording metadata and private audio out of reports.
+Read the [routing and DSP design](docs/design.md) and [Air 2 validation](docs/adaptive.md) plus the [integration commands](docs/integration.md). Include a short description of the problem, how to reproduce it and checks you ran. Use a synthetic signal or material cleared for redistribution. For UI changes include a screenshot with public example content. Keep raw graph dumps, home paths, hardware identifiers, recording metadata and private audio out of reports.
 
 ```sh
 cargo fmt --all --check
@@ -14,12 +14,15 @@ cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
 cargo test --workspace --locked
 cargo test --workspace --locked --all-features
 cargo test --locked --all-features --example predictors
-cargo build --release --locked --features neural
+cargo build --release --locked --features neural --workspace --lib --bins --example session --example bench
 bash -n install.sh
 noctalia plugins lint noctalia
 cargo run --release --locked --features neural --example session -- --browser --matrix
 target/release/examples/session --adaptive --browser --matrix
+target/release/examples/session --adaptive --controls
+target/release/examples/session --adaptive --media
 target/release/examples/session --adaptive --demo
+target/release/examples/session --adaptive --live-soak 12 --high-rate
 ```
 
 Run the integration test as a regular user with the dependencies in the report. It creates a private sound server, session bus and optional browser profile. The desktop filter can remain off. For compatibility changes, also run the relevant ALSA or Wine probe. For a model change, freeze a fresh holdout set and describe the data rights, separation, runtime, clean-signal effects, failures and listening protocol. Do not select parameters on published test results.
