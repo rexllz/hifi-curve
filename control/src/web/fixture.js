@@ -6,6 +6,7 @@
   const expected = (condition, message) => { if (!condition) throw Error(message); };
   let reply = mockSample, offline = false;
   const changes = [];
+  const ready=window.fetch.bind(window);
   window.fetch = async path => {
     if (offline) throw new TypeError("test outage");
     if (path !== "/api/status") changes.push(path);
@@ -19,7 +20,34 @@
   }
 
   async function check() {
+    expected(!location.hash && (await ready("/ready",{method:"POST",headers:{"X-Session":key}})).ok,"launch handoff failed");
     await request();
+    const picked = () => [...document.querySelectorAll("#choices [aria-pressed=true]")].map(el=>el.id).join();
+    expected(!get("air") && picked()==="film", "duplicate or inconsistent Air controls");
+    expected(!get("audition").open && !get("demo").getClientRects().length, "demo open on load");
+    get("demoTitle").click();
+    await request();
+    expected(!changes.length && get("demo").getClientRects().length, "poll closed demo or started playback");
+    for (const id of ["demo","demo","limited"]) {
+      get(id).click();
+      await applied();
+      expected(changes.pop()===(id==="demo"?"/api/demo-play":"/api/demo-limited"), "demo must restart");
+    }
+    get("demoTitle").click();
+    expected(!get("audition").open, "demo did not collapse");
+    reply={...mockSample,air_on:false,air_choices:offChoices,adaptive:false,film:false,profile:"eq"};
+    get("film").click();
+    await applied();
+    expected(changes.pop()==="/api/air-off" && !picked() && get("eq").checked, "deselect changed EQ");
+    reply={...mockSample,air_choices:plusChoices,film:false};
+    get("adaptive").click();
+    await applied();
+    expected(changes.pop()==="/api/air-plus" && picked()==="adaptive", "one-click Air+ failed");
+    reply=mockSample;
+    get("film").click();
+    await applied();
+    expected(changes.pop()==="/api/air-film" && !changes.length && picked()==="film", "switch must be atomic");
+    expected(!get("audition").open, "mode switch opened demo");
     expected(!get("guard").hidden && !get("latencyNote").hidden, "live warnings missing");
     expected(get("delay").textContent === "90.33 ms", "incorrect Film latency");
     expected(!get("pcm").hidden && get("pcmText").textContent.includes("S16LE"), "missing PCM");
@@ -27,6 +55,17 @@
     expected(get("addition").hidden, "spurious signal on hold");
     const curve=id=>get(id).getAttribute("d");
     expected(curve("area") && curve("path") && !curve("preview"), "applied curve missing");
+    const bass = get("bands").querySelector("input");
+    const original=bass.value;
+    bass.value="2";
+    bass.dispatchEvent(new Event("input"));
+    expected(curve("preview") && !get("apply").disabled, "missing slider draft");
+    bass.value=original;
+    bass.dispatchEvent(new Event("input"));
+    expected(!curve("preview") && get("apply").disabled && !get("eqStatus").textContent.includes("Draft"), "phantom draft");
+    reply={...mockSample,sink:{...mockSample.sink,filter_rate_hz:22050},playback:{...mockSample.playback,eq:true,chain:"EQ"}};
+    await request();
+    expected(get("caption").textContent.includes("EQ active") && !curve("path"), "low rate mislabeled as EQ bypass");
     reply={...mockSample,playback:{...mockSample.playback,eq:false,chain:"Direct",live:true}};
     await request();
     expected(!curve("path") && !curve("area") && curve("preview") && get("caption").textContent.includes("bypassed"), "bypass displayed as active");
@@ -94,6 +133,18 @@
 
     // A slow poll must not supersede a newer control response.
     const normal = window.fetch;
+    window.fetch=async()=>new Response(JSON.stringify({error:"Session busy"}),{status:400});
+    await request("air-off");
+    expected(!get("volume").disabled && get("notice").textContent==="Session busy", "action rejection discarded state");
+    for (const status of [403,200]) {
+      window.fetch=async()=>new Response("{",{status});
+      await request("air-off");
+      expected(!picked() && get("volume").disabled && !curve("path") && !get("choices").querySelector("button:enabled"), "stale controls after failed write");
+      if (status===403) expected(get("notice").textContent.includes("Open a new panel"),"missing session advice");
+      window.fetch=normal;
+      await request();
+      expected(picked()==="film" && !get("volume").disabled,"failed write recovery");
+    }
     let deliver;
     window.fetch = () => new Promise(resolve => { deliver=resolve; });
     const late = request();

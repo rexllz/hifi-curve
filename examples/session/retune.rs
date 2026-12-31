@@ -1,5 +1,5 @@
 //! Keep one stream and both taps alive while changing EQ with the real
-//! controller. A read-only service stub exposes just the private child PID.
+//! controller. Service stubs run only in the private test environment.
 use super::{Result, Rig, ensure, transfer};
 use hifi_curve::Profile;
 use serde_json::Value;
@@ -12,6 +12,44 @@ use std::{
 };
 
 const PID: &str = "HIFI_CURVE_TEST_HOST";
+const RESTART: &str = "HIFI_CURVE_TEST_RESTART";
+
+// Simulate an installed service waiting in RestartSec, then a transient
+// preview that also stays in activation. No systemd call leaves the fixture.
+fn restart_manager(role: &str, args: &[String]) -> Result<()> {
+    let phase = fs::read_to_string("restart.phase")?;
+    let installed = "hifi-curve.service";
+    let preview = "hifi-curve-preview.service";
+    let unit = args.last().map(String::as_str).unwrap_or_default();
+    match (role, args.get(1).map(String::as_str)) {
+        ("systemd-run", _)
+            if phase == "stopped"
+                && args
+                    .iter()
+                    .any(|s| s == "--unit=hifi-curve-preview.service") =>
+        {
+            fs::write("restart.phase", "preview")?
+        }
+        ("systemctl", Some("show")) if args.iter().any(|s| s == "MainPID") => println!("0"),
+        ("systemctl", Some("show")) if args.iter().any(|s| s == "ActiveState") => {
+            let pending = (phase == "restart" && unit == installed)
+                || (phase == "preview" && unit == preview);
+            println!("{}", if pending { "activating" } else { "inactive" });
+        }
+        ("systemctl", Some("stop")) if unit == installed && phase == "restart" => {
+            fs::write("restart.phase", "stopped")?
+        }
+        ("systemctl", Some("stop")) if unit == preview && phase == "preview" => {
+            fs::write("restart.phase", "cancelled")?
+        }
+        ("systemctl", Some("start")) if unit == installed && phase == "cancelled" => {
+            fs::write("restart.phase", "restored")?
+        }
+        _ => return Err("no active test service".into()),
+    }
+    Ok(())
+}
+
 pub(super) fn test_manager(args: &[String]) -> Option<Result<()>> {
     let arg = env::args().next()?;
     let role = Path::new(&arg).file_name()?.to_str()?;
@@ -24,6 +62,9 @@ pub(super) fn test_manager(args: &[String]) -> Option<Result<()>> {
                 && env::current_dir()?.join("test.conf").is_file(),
             "private test only",
         )?;
+        if env::var_os(RESTART).is_some() {
+            return restart_manager(role, args);
+        }
         let host = env::var(PID)?.parse::<u32>()?;
         ensure(
             role == "systemctl"
@@ -55,6 +96,20 @@ pub fn run(rig: &Rig, eq_only: bool, high: bool) -> Result<()> {
     let path = env::join_paths(
         std::iter::once(bin).chain(env::split_paths(&env::var_os("PATH").unwrap_or_default())),
     )?;
+    let phase = dir.join("restart.phase");
+    fs::write(&phase, "restart")?;
+    for (command, expected) in [("reload", "restart"), ("eq-on", "restored")] {
+        let out = rig
+            .cmd(rig.bin.with_file_name("hifi-control"))
+            .arg(command)
+            .env("PATH", &path)
+            .env(RESTART, "1")
+            .output()?;
+        ensure(
+            !out.status.success() && fs::read_to_string(&phase)? == expected,
+            "restarting service was not preserved across a failed preview",
+        )?;
+    }
     let flat = "0,0,0,0,0";
     let mut host = rig.run_with_eq(profile.name(), high, Some(flat))?;
     let pid = host.0.id().to_string();

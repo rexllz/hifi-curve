@@ -5,7 +5,7 @@ plugin_api = 60
 author = "rexllz"
 license = "MIT"
 icon = "volume"
-description = "Independent EQ and Air switches for the default output, controlled by hifi-control."
+description = "Select Air, Air+ or Film, switch EQ presets and audition a local demo."
 
 tags = ["panel", "audio", "controls"]
 dependencies = ["hifi-control", "hifi-curve", "wpctl"]
