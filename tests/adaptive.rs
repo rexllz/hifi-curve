@@ -209,6 +209,13 @@ fn unverified_routes_clear_overlap_immediately_without_losing_dry_or_eq() {
                 ),
                 (
                     Route {
+                        guard: Guard::Indirect,
+                        ..verified
+                    },
+                    State::Indirect,
+                ),
+                (
+                    Route {
                         guard: Guard::Concurrent,
                         ..verified
                     },

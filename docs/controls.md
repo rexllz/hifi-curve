@@ -150,6 +150,8 @@ The device name, main path and volume follow the default output. Other active ou
 
 The desktop controls compare both the PipeWire node number and its per-session object serial. A stale volume or mute command is rejected if the default changed. Wait for the current device and try again. The dashboard clears an unfinished EQ draft when the output changes.
 
+When a playback stream identifies itself as a virtual mixer or part of a linked processing chain, Air 2 waits. The original signal continues through the selected EQ or the dry path. You can leave Air 2 on for the next ordinary player. This applies to both Air 2 and Film.
+
 If either stereo pair is missing or has the left and right channels crossed, the controls show a link problem. A persistent fault withdraws the filter on that output. Unknown channel positions alone hold Air 2 and still allow EQ. If a service is running and an eligible default output has no filter, **Retry session** starts a new preview with the same effects, curve and rate preference. When the default is an eligible output, the controller checks its node, serial, profile and selected Air renderer. A second device attaching first cannot confirm a successful retry. This manual restart can briefly interrupt other outputs. It leaves login settings untouched. A call, an unknown source format or an unsupported layout does not require a retry.
 
 ## Command reference

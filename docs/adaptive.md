@@ -37,7 +37,7 @@ To compare the effect itself, keep volume, EQ and graph rate fixed. Use **Play 1
 | Wired stereo | Up to 20 kHz. A lower known device clock caps the highest complete band to 46% of its sample rate, rounded down to whole kHz. |
 | Bluetooth stereo | Up to 18 kHz and 72% of the usual target gain. This is a conservative policy across codecs. |
 | More than one active contributor | Air 2 waits. EQ remains available. Concurrent direct streams on the same output also suspend synthesis. |
-| Uncertain route, unknown source format, mono input, communication, notification, production, DSP or test playback | Air 2 waits. Only the original delayed samples and any selected EQ continue. |
+| Uncertain route, unknown source format, mono input, communication, notification, production, DSP, virtual or linked streams, or test playback | Air 2 waits. Only the original delayed samples and any selected EQ continue. |
 | Headset call profile, mono output, surround or excluded sink | No filter attached. Check the transport before diagnosing synthesis. |
 | Unsupported Air clock | The current effects fall back to EQ only or direct DSP passthrough, as appropriate. |
 
@@ -47,7 +47,7 @@ The top-level `stream_rates_hz`, `filter_rate_hz`, `rate_hz` and `air_model_rate
 
 | Field | Interpretation |
 | --- | --- |
-| `state` | `quiet`, `no-gap`, `uncertain`, `device-limit`, `route-unknown`, `mixed`, `communication` or `extending` on the latest analysis hop |
+| `state` | `quiet`, `no-gap`, `uncertain`, `device-limit`, `route-unknown`, `mixed`, `communication`, `indirect` or `extending` on the latest analysis hop |
 | `edge_hz` | Approximate spectral edge in 200 Hz steps when detected |
 | `ceiling_hz` | Policy limit for added content on this output |
 | `activity_percent` | Roughly 200 ms of smoothed activity. A value of 100 means synthesis ran on nearly every recent hop. It says nothing about added volume. |

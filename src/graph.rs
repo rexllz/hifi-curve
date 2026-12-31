@@ -51,6 +51,7 @@ enum Kind {
         target: u64,
     },
     Player,
+    Relay,
     Speech,
     Ignore,
 }
@@ -135,7 +136,18 @@ fn classify(p: &DictRef) -> Kind {
     }
     if p.get("media.class") == Some("Stream/Output/Audio") {
         // These are playback roles, never microphone/capture nodes.
-        return player_kind(p.get("media.role"));
+        let role = player_kind(p.get("media.role"));
+        // A filter or loopback can hide several players behind a single
+        // stereo connection. Do not follow its internal links upstream.
+        let relay = p
+            .get("node.link-group")
+            .is_some_and(|s| !s.trim().is_empty())
+            || matches!(p.get("node.virtual"), Some("true" | "1"));
+        return if role == Kind::Player && relay {
+            Kind::Relay
+        } else {
+            role
+        };
     }
     if p.get("media.class") != Some("Audio/Sink")
         || p.get("node.link-group").is_some()
@@ -370,6 +382,8 @@ impl Graph {
             Guard::Speech
         } else if !path.direct.is_empty() && !path.feeding.is_empty() {
             Guard::Concurrent
+        } else if player.is_some_and(|p| p.kind == Kind::Relay) {
+            Guard::Indirect
         } else if !path.linked()
             || path.incomplete_ports
             || path.incoming != 2
@@ -1274,6 +1288,8 @@ mod tests {
         assert_eq!(held(&graph), None);
         graph.nodes.get_mut(&4).unwrap().kind = Kind::Speech;
         assert_eq!(held(&graph), Some(State::Speech));
+        graph.nodes.get_mut(&4).unwrap().kind = Kind::Relay;
+        assert_eq!(held(&graph), Some(State::Indirect));
         graph.nodes.get_mut(&4).unwrap().kind = Kind::Player;
         graph.nodes.get_mut(&4).unwrap().current_rate = None;
         assert_eq!(held(&graph), Some(State::NoRoute));

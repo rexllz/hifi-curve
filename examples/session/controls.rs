@@ -130,6 +130,35 @@ pub fn run(rig: &Rig) -> Result<()> {
         drop(ambiguous);
         expect("idle", "Idle")?;
     }
+    // One visible stereo client can itself be a processor with an
+    // unknown number of upstream sources. Never inspect those sources.
+    for props in [
+        "{ node.link-group = \"new-emulated-processor\" }",
+        "{ node.virtual = true }",
+    ] {
+        let relay = Task(
+            rig.cmd("pw-play")
+                .args([
+                    "--raw",
+                    "--rate=48000",
+                    "--channels=2",
+                    "--format=s16",
+                    "--media-role=Music",
+                    "--properties",
+                    props,
+                    "-",
+                ])
+                .stdin(File::open("/dev/zero")?)
+                .spawn()?,
+        );
+        expect("indirect", "EQ")?;
+        ensure(
+            read("status")?["playback"]["analysis"].is_null(),
+            "a processing node was treated as an individual player",
+        )?;
+        drop(relay);
+        expect("idle", "Idle")?;
+    }
     let mut replay = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
     expect("extending", active_badge)?;
     // Interrupt one side of the return on the isolated server.

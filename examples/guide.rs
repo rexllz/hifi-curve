@@ -236,9 +236,9 @@ fn demo() -> Result<Value> {
 
 // These are illustrative input scenarios. Route::hold, Profile::plan_for and
 // playback::describe determine the path, delay and badge for each selection.
-const SCENES: [&str; 12] = [
-    "video", "game", "music", "dac", "wireless", "mixed", "speech", "unknown", "call", "surround",
-    "odd", "idle",
+const SCENES: [&str; 13] = [
+    "video", "game", "music", "dac", "wireless", "mixed", "speech", "relay", "unknown", "call",
+    "surround", "odd", "idle",
 ];
 fn example(scene: &str, switches: u8) -> Value {
     let eq = switches & 1 != 0;
@@ -264,6 +264,7 @@ fn example(scene: &str, switches: u8) -> Value {
             route.source_hz = None;
         }
         "speech" => route.guard = Guard::Speech,
+        "relay" => route.guard = Guard::Indirect,
         "unknown" => {
             route.guard = Guard::Incomplete;
             route.source_hz = None;
@@ -393,7 +394,7 @@ mod tests {
                 assert_eq!(example(s, 0)["badge"], "Direct");
             }
         }
-        for s in ["speech", "mixed", "unknown", "game"] {
+        for s in ["speech", "relay", "mixed", "unknown", "game"] {
             assert_eq!(example(s, 3)["badge"], "EQ");
             assert_eq!(example(s, 2)["badge"], "Dry");
             assert_eq!(example(s, 3)["delay"], 5.);

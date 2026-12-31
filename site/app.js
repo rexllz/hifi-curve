@@ -171,6 +171,7 @@
     wireless: ["Bluetooth","蓝牙音乐"],
     mixed: ["Two players","同时播放"],
     speech: ["Voice chat","语音通话"],
+    relay: ["Virtual mixer","虚拟混音器"],
     unknown: ["Unknown input","输入不明"],
     call: ["Call mode","蓝牙通话模式"],
     surround: ["Surround","环绕声输出"],
@@ -202,6 +203,9 @@
     communication: ["Let speech pass", "给通话让路",
       "Communication or notification tags put Air 2 on hold. EQ can continue on this stereo output. The microphone is untouched.",
       "音频被标记为通话或提示音，Air 2 暂停。双声道输出上的 EQ 可以继续。麦克风不参与处理。"],
+    indirect: ["A mixer may have combined sources", "经过了其他混音器",
+      "One connection can carry several apps or an earlier effect. When a player identifies itself as virtual or linked, Air 2 leaves the signal alone.",
+      "混音器的一路声音可能已经叠加了多个应用或经过其他音效。播放端标记为虚拟设备或关联节点时，Air 2 暂停补高频。"],
     "route-unknown": ["Wait for a verified route", "等待确认输入格式",
       "If the input rate or stereo layout is unclear, Air 2 stays quiet. A valid stereo output can keep its selected EQ.",
       "输入采样率或声道信息不明确时，Air 2 不补高频。只要输出双声道正常，仍可保留选中的 EQ。"],
@@ -251,7 +255,7 @@
       else if (["game","video"].includes(scene)) note = tr(
         "This output stays at 48 kHz. Try the USB DAC example to see a high-rate request that succeeds.",
         "此例的输出保持在 48 kHz。切到 USB 耳放示例，可以看到请求高采样率成功时的变化。");
-      else if (["mixed","speech","unknown"].includes(scene) && air) note =
+      else if (["mixed","speech","relay","unknown"].includes(scene) && air) note =
         eq ? tr("EQ remains on.", "EQ 继续工作。") :
           tr("Dry keeps the alignment delay. Switch Air 2 off to remove it.", "Dry 保留对齐延时。关闭 Air 2 可以移除这段缓冲。");
     }
