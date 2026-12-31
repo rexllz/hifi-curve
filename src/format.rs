@@ -1,6 +1,6 @@
 //! Read raw PCM capabilities from SPA rather than guessing from a device name.
 use pipewire::spa::{
-    param::format::{FormatProperties as Key, MediaSubtype},
+    param::format::{FormatProperties as Key, MediaSubtype, MediaType},
     pod::{ChoiceValue, Pod, Value, ValueArray, deserialize::PodDeserializer},
     sys::{SPA_AUDIO_CHANNEL_FL, SPA_AUDIO_CHANNEL_FR},
     utils::{Choice, ChoiceEnum},
@@ -92,7 +92,7 @@ impl Format {
     // the general Value deserializer cannot always represent. For a negotiated
     // raw format let SPA read the fixed fields directly.
     pub fn negotiated(pod: &Pod) -> Option<Self> {
-        use pipewire::spa::param::{audio::AudioInfoRaw, format::MediaType, format_utils};
+        use pipewire::spa::param::{audio::AudioInfoRaw, format_utils};
         if let Ok((MediaType::Audio, MediaSubtype::Raw)) = format_utils::parse_format(pod) {
             let mut raw = AudioInfoRaw::new();
             if raw.parse(pod).is_ok() {
@@ -118,9 +118,14 @@ impl Format {
             return None;
         };
         let mut format = Self::default();
+        let mut audio = false;
         let mut raw = false;
         for prop in object.properties {
-            if prop.key == Key::MediaSubtype.0 {
+            if prop.key == Key::MediaType.0 {
+                audio = matches!(prop.value,
+                  Value::Id(id) | Value::Choice(ChoiceValue::Id(Choice(_,ChoiceEnum::None(id))))
+                  if id.0 == MediaType::Audio.as_raw());
+            } else if prop.key == Key::MediaSubtype.0 {
                 // Clients may keep a fixed choice wrapper after negotiation.
                 raw = matches!(prop.value,
                   Value::Id(id) | Value::Choice(ChoiceValue::Id(Choice(_,ChoiceEnum::None(id))))
@@ -138,10 +143,13 @@ impl Format {
             } else if prop.key == Key::AudioPosition.0
                 && let Value::ValueArray(ValueArray::Id(ids)) = prop.value
             {
-                format.position = Some(ids.into_iter().map(|id| id.0).collect());
+                format.position = ids
+                    .iter()
+                    .any(|id| id.0 != 0)
+                    .then(|| ids.into_iter().map(|id| id.0).collect());
             }
         }
-        raw.then_some(format)
+        (audio && raw).then_some(format)
     }
     pub fn pcm(&self) -> Pcm {
         let channels = match self.channels.as_ref() {
@@ -228,6 +236,50 @@ fn permits(value: &Value, v: i32) -> bool {
 mod tests {
     use super::*;
     use pipewire::spa::utils::{Choice, ChoiceFlags};
+    #[test]
+    fn only_raw_audio_uses_pcm_fields_and_zero_positions_are_unspecified() {
+        use pipewire::spa::{
+            param::format::MediaType,
+            pod::{Object, Property, serialize::PodSerializer},
+            sys::{SPA_PARAM_Format, SPA_TYPE_OBJECT_Format},
+            utils::Id,
+        };
+        let pod = |media: MediaType, positions: [u32; 2]| {
+            let object = Value::Object(Object {
+                type_: SPA_TYPE_OBJECT_Format,
+                id: SPA_PARAM_Format,
+                properties: vec![
+                    Property::new(Key::MediaType.0, Value::Id(Id(media.as_raw()))),
+                    Property::new(
+                        Key::MediaSubtype.0,
+                        Value::Id(Id(MediaSubtype::Raw.as_raw())),
+                    ),
+                    Property::new(Key::AudioChannels.0, Value::Int(2)),
+                    Property::new(
+                        Key::AudioPosition.0,
+                        Value::ValueArray(ValueArray::Id(positions.map(Id).to_vec())),
+                    ),
+                ],
+            });
+            PodSerializer::serialize(std::io::Cursor::new(Vec::new()), &object)
+                .unwrap()
+                .0
+                .into_inner()
+        };
+        for parse in [Format::parse, Format::negotiated] {
+            let video = pod(MediaType::Video, [0, 0]);
+            assert!(parse(Pod::from_bytes(&video).unwrap()).is_none());
+            let audio = pod(MediaType::Audio, [0, 0]);
+            assert!(parse(Pod::from_bytes(&audio).unwrap()).unwrap().is_stereo());
+            let partial = pod(MediaType::Audio, [SPA_AUDIO_CHANNEL_FR, 0]);
+            assert!(
+                parse(Pod::from_bytes(&partial).unwrap())
+                    .unwrap()
+                    .incompatible()
+            );
+        }
+    }
+
     #[test]
     fn sample_storage_and_current_channels_ignore_unknown_or_offered_choices() {
         use pipewire::spa::sys::{SPA_AUDIO_FORMAT_F32P, SPA_AUDIO_FORMAT_S24_32_BE};

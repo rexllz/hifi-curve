@@ -98,6 +98,39 @@ fn run_options(args: &mut [String]) -> Result<(Profile, bool, bool, bool)> {
     Ok((mode, high, adaptive, film))
 }
 
+fn air_summary(node: &serde_json::Value) -> Option<String> {
+    let renderer = if node["film"] == true {
+        "Film"
+    } else if node["adaptive"] == true {
+        "Air+ (Air 2)"
+    } else if node["classic_meter"] == true {
+        "Air (Classic)"
+    } else {
+        return None;
+    };
+    if let Some(reason) = node["air_hold"].as_str() {
+        return Some(format!("{renderer}  held ({reason})"));
+    }
+    let meter = &node["air_status"];
+    let Some(state) = meter["state"].as_str() else {
+        return Some(format!(
+            "{renderer}  waiting for a supported, active playback path"
+        ));
+    };
+    let edge = meter["edge_hz"]
+        .as_u64()
+        .map(|v| format!("  estimated edge {v} Hz"))
+        .unwrap_or_default();
+    let addition = meter["addition_db"]
+        .as_f64()
+        .map(|v| format!("  addition {v:.1} dB relative to input"))
+        .unwrap_or_default();
+    Some(format!(
+        "{renderer}  {state}{edge}  ceiling {} Hz  recent activity {}%{addition}",
+        meter["ceiling_hz"], meter["activity_percent"]
+    ))
+}
+
 fn status(json: bool) -> Result<()> {
     let report = graph::observe(None)?;
     if json {
@@ -168,6 +201,10 @@ fn status(json: bool) -> Result<()> {
         let model = node["air_model_rate_hz"]
             .as_u64()
             .map_or_else(String::new, |hz| format!("  Air model {hz} Hz"));
+        let transport = node["bluetooth_codec"]
+            .as_str()
+            .and_then(bluetooth::codec)
+            .map_or_else(String::new, |codec| format!("  Bluetooth {codec}"));
         let preference = if node["eligible"] != true {
             "unsupported playback layout or call profile".to_string()
         } else if node["wireless"] == true {
@@ -178,7 +215,7 @@ fn status(json: bool) -> Result<()> {
             "no high-rate stereo format advertised".to_string()
         };
         println!(
-            "Output {}  {state}  {rate}  {mode}{fallback}{source}{filter}{model}{delay}  |  {preference}\n  {} stream(s) into filter, {} active return channel(s), {} direct stream(s)",
+            "Output {}  {state}  {rate}  {mode}{fallback}{source}{filter}{model}{delay}{transport}  |  {preference}\n  {} stream(s) into filter, {} active return channel(s), {} direct stream(s)",
             node["id"],
             node["streams_into_filter"],
             node["active_filter_channels"],
@@ -191,7 +228,7 @@ fn status(json: bool) -> Result<()> {
                 .is_some_and(|n| n > 0)
         {
             println!(
-                "  Game audio is using Film buffering. Select regular Air 2 for a shorter delay."
+                "  Game audio is using Film buffering. Select Air or Air+ for a shorter delay."
             );
         }
         if node["peak_guard_recent"] == true {
@@ -199,25 +236,8 @@ fn status(json: bool) -> Result<()> {
                 "  Peak guard recently scaled an overflowing frame. Try less EQ boost or a lower player level."
             );
         }
-        if node["adaptive"] == true {
-            let renderer = if node["film"] == true {
-                "Air 2 Film"
-            } else {
-                "Air 2"
-            };
-            let meter = &node["air_status"];
-            if let Some(state) = meter["state"].as_str() {
-                let edge = meter["edge_hz"]
-                    .as_u64()
-                    .map(|v| format!("  estimated edge {v} Hz"))
-                    .unwrap_or_default();
-                println!(
-                    "  {renderer}  {state}{edge}  ceiling {} Hz  recent activity {}%",
-                    meter["ceiling_hz"], meter["activity_percent"]
-                );
-            } else {
-                println!("  {renderer}  waiting for a supported, active playback path");
-            }
+        if let Some(summary) = air_summary(node) {
+            println!("  {summary}");
         }
     }
     Ok(())
@@ -297,6 +317,26 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn summaries_cover_classic_and_suppress_stale_activity_while_held() {
+        let mut output = serde_json::json!({
+            "classic_meter":true,
+            "air_status":{"state":"extending","activity_percent":62,"ceiling_hz":18000,"addition_db":-37.4}
+        });
+        let active = air_summary(&output).unwrap();
+        for part in ["Classic", "62%", "-37.4 dB"] {
+            assert!(active.contains(part));
+        }
+        output["air_hold"] = "mixed".into();
+        assert_eq!(air_summary(&output).unwrap(), "Air (Classic)  held (mixed)");
+        output["classic_meter"] = false.into();
+        assert!(air_summary(&output).is_none());
+        output["adaptive"] = true.into();
+        assert_eq!(air_summary(&output).unwrap(), "Air+ (Air 2)  held (mixed)");
+        output["film"] = true.into();
+        assert_eq!(air_summary(&output).unwrap(), "Film  held (mixed)");
+    }
 
     #[test]
     fn film_requires_a_deliberate_transient_choice() {
