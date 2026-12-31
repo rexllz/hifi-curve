@@ -51,8 +51,15 @@ The top-level `stream_rates_hz`, `filter_rate_hz`, `rate_hz` and `air_model_rate
 | `edge_hz` | Approximate spectral edge in 200 Hz steps when detected |
 | `ceiling_hz` | Policy limit for added content on this output |
 | `activity_percent` | Roughly 200 ms of smoothed activity. A value of 100 means synthesis ran on nearly every recent hop. It says nothing about added volume. |
+| `addition_db` | Stereo RMS of the actual Air addition relative to the aligned original, before EQ. A null value covers an unavailable reading, a very quiet passage or negligible change. |
 | `tracked_streams`, `mixed`, `source_hz` | Active contributors to the filter and the single-source format when available. Multiple sources leave the source rate null. |
 | `wireless`, `device_hz` | Transport flag and negotiated output format observed by the worker |
+
+The Linux adapter measures `10 log10(Σ(wet − dry)² / Σdry²)` across both channels after Air's output conversion, before EQ or the final overflow guard. It reads the existing dry delay, never subtracting signals at different timestamps. Ten 20 ms energy bins cover 200 ms. After a new route it skips the alignment delay and waits for a full window. Dry RMS below −90 dBFS or a difference below −120 dB relative to dry yields no number. The existing report word has room for the high 20 bits of a positive floating-point power ratio. Truncation costs under 0.003 dB. The status reader converts to decibels, rounded to tenths for JSON and whole dB for display.
+
+`hifi-curve status --json` preserves the latest detector hop. `hifi-control status` describes recent playback. It can show `extending` through a short quiet or uncertain hop when a current verified route has both recent activity and a measured edit. It never carries a measurement across a hold, timing conflict, idle player or route revision. The two windows advance in different steps, so a boundary can differ by one update.
+
+For context, the [87-recording check](#final-87-recording-check) also measured differences over *whole clips*. Among the 57 qualifying recordings, the median addition was 38.94 dB below input at MP3 64 kb/s and 45.22 dB below at AAC 96 kb/s. At AAC 160 and Opus 96 the median was at the numerical floor. Across all 855 damaged examples, 444 edits were at least 60 dB below input, including unchanged clips. To repeat, group [the rows](results/adaptive/revised-independent.csv) with `ref12_db >= -55` and `case != clean` by case and take the median of `delta_db`. These levels measure the size of an edit. Only a comparison with a reference can measure its error.
 
 A route revision prevents a late reading from a previous player being attached to the next one. The controller also checks current links and the observed route before displaying a live result. They cannot identify headphones behind an analog amplifier or read the final acoustic response. A hardware display and the server's PCM rate may differ.
 
@@ -209,7 +216,7 @@ The [ODAQ analysis](../training/studies/odaq.md) compares the metrics with exist
 
 ## Real-time budget
 
-For a [live EQ stress test](results/adaptive/live-eq-cpu.csv), run `target/release/examples/bench --adaptive --retune` and `target/release/examples/bench --film --retune` three times each. The benchmark changes the target on every block, interrupting the previous blend. It times the worker including curve reads and updates, excluding the controller. Across six clocks and 777,078 blocks, the largest mean time for any run and clock was 2.16% of the block budget. The slowest single block used 18.80% or less. No block missed its budget here. See the [separate loopback checks](integration.md#changing-eq-during-playback) for audible-path continuity.
+For a [live EQ stress test](results/adaptive/live-eq-cpu.csv), run `target/release/examples/bench --adaptive --retune` and `target/release/examples/bench --film --retune` three times each. The benchmark includes the relative signal meter and changes the target on every block, interrupting the previous blend. It times the worker including curve reads and updates, excluding the controller. Across six clocks and 777,078 blocks, the largest mean time for any run and clock was 2.20% of the block budget. The slowest single block used 21.43% or less. No block missed its budget here. See the [separate loopback checks](integration.md#changing-eq-during-playback) for audible-path continuity.
 
 Three warm release runs on Linux x86-64 exercised active synthesis and EQ. The [first run](results/adaptive/cpu.csv) covers 129,513 blocks across six supported clocks. The table uses this first run. No block in the [combined 388,539 measurements](results/adaptive/cpu-repeat.csv) exceeded its duration. The slowest block across the three runs took 259.21 µs. Wall-clock compute time here excludes the audio server, drivers and device queues.
 

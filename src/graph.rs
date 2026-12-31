@@ -685,8 +685,13 @@ impl Graph {
             let peak = reading.and_then(|r| r.peak_guard_recent);
             let report = reading.filter(|_| air_meter.is_some()).and_then(|r| r.air);
             let live = report.map(|r| {
+                let addition = reading
+                    .filter(|v| v.route.hold().is_none())
+                    .and_then(|v| v.addition_tenths_db)
+                    .map(|n| f64::from(n) / 10.);
                 json!({
                     "state":r.state.name(),"edge_hz":r.edge_hz,
+                    "addition_db":addition,
                     "ceiling_hz":r.ceiling_hz,"activity_percent":r.activity_percent,
                     "mixed":route.streams>1 || route.guard == Guard::Concurrent,"tracked_streams":route.streams,
                     "source_hz":route.source_hz,"device_hz":route.device_hz,

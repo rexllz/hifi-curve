@@ -43,7 +43,7 @@ The controller recognizes [PipeWire playback roles](https://docs.pipewire.org/gr
 | `filtered_game` | A running playback node with the PipeWire Game role feeds this verified filter. Direct players do not set the flag. This is a timing hint for the controls. |
 | `link_fault` | `duplicate` means one source feeds both paths. `feedback` means a loop. `stereo` covers a missing, crossed or conflicting connection. Null means no such fault was observed. |
 | `peak_guard_recent` | A live EQ or Air worker scaled at least one overflowing stereo frame in the current block or the previous four seconds of audio. False means no recent hit. Null means no matching reading. |
-| `air_status` | Recent detector and route snapshot for active Air playback. Null when no report is available. |
+| `air_status` | Recent detector, route and [relative addition level](adaptive.md#reading-the-live-status) for active Air playback. Null when no report is available. |
 | `algorithmic_delay_frames` | Expected buffering from the selected DSP and the estimated graph rate |
 | `reported_delay_frames` | Frame component of the filter's SPA process latency. Excludes queueing, device and acoustic delay. |
 | `live_eq` | This worker has a shared dashboard curve. A change of renderer, profile or rate preference still requires a new session. |

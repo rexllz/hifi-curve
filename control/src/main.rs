@@ -220,6 +220,10 @@ fn other_output(o: &Value) -> Option<Value> {
         Some(info) => format!("{detail} · {info}"),
         None => detail.to_owned(),
     };
+    if let Some(level) = view["addition"].as_str() {
+        summary.push_str(" · ");
+        summary.push_str(level);
+    }
     if let Some(note) = view["latency_note"].as_str() {
         summary.push_str(" · ");
         summary.push_str(note);

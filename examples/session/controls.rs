@@ -132,10 +132,19 @@ pub fn run(rig: &Rig) -> Result<()> {
             && view["sink"]["reported_delay_frames"] == expected
             && view["playback"]["delay_confirmed"] == true)
     })?;
-    wait_for("verified activity on the top bar", || {
+    wait_for("measured addition on the top bar", || {
         Ok(read("bar")?["tooltip"]
             .as_str()
-            .is_some_and(|s| s.contains("% active")))
+            .is_some_and(|s| s.contains("% active") && s.contains("dB below input RMS")))
+    })?;
+    wait_for("measured addition in the dashboard", || {
+        let view = read("status")?;
+        Ok(view["playback"]["addition"]
+            .as_str()
+            .is_some_and(|s| s.contains("dB below input RMS"))
+            && view["sink"]["air_status"]["addition_db"]
+                .as_f64()
+                .is_some_and(|p| (-120.0..0.0).contains(&p)))
     })?;
     let pcm = |sample: &str, channels: u32| -> Result<()> {
         let view = read("status")?;
@@ -182,6 +191,10 @@ pub fn run(rig: &Rig) -> Result<()> {
             .spawn()?,
     );
     expect("mixed", "EQ")?;
+    ensure(
+        read("status")?["playback"]["addition"].is_null(),
+        "stale added signal on a mixed route",
+    )?;
     ensure(
         read("status")?["sink"]["stream_pcm"]
             .as_array()

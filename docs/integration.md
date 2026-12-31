@@ -58,6 +58,12 @@ The probe runs the real controller and workers on private virtual outputs. A fix
 
 All eight runs passed. Each measured six 20 ms transitions, totaling 5,760 moving frames at 48 kHz or 23,040 at 192 kHz, without a detected skip, repetition or stereo mismatch. The measured loopback offsets stayed at 256 / 1,024 frames for EQ, 496 / 2,304 for EQ with Classic or regular Air 2, and 4,592 / 18,688 for EQ with Film, respectively. Subtract the EQ path to isolate the DSP buffering. A real device and a browser have separate queues. Changing the renderer or bypassing the whole filter still reconnects.
 
+## Checking the size of an edit
+
+Run `cargo test --locked --features neural --lib addition`. A stereo fixture compares the measured power ratio to a separate subtraction of the known input and the final aligned Air-only output. It checks Classic, regular Air 2 and Film at all six clocks. A second engine with five different EQ gains must report the same addition. A new or held route must clear the reading. The `--controls` probes also check the real worker, bar and dashboard during playback and after a second stream starts.
+
+To check the short-hop behavior manually, play the cut demo with EQ and Film on a dashboard preview. Compare `sink.air_status` and `playback` from a **single** `hifi-control status` call. Inspect samples with a verified route, a numeric addition and a positive activity percentage. During a brief quiet, uncertain or no-gap hop in one such sample, the badge should still say EQ+Film. On a new mixed route the badge should immediately return to EQ and the extra signal reading should disappear. Two separate commands can capture different music.
+
 ## Sustained playback
 
 ```sh

@@ -21,12 +21,30 @@ const EQ_PREFIX: &str = "eq-";
 // The low 32 bits keep their Air meaning, including the absent-report value.
 const GUARD_AVAILABLE: u64 = 1 << 32;
 const GUARD_RECENT: u64 = 1 << 33;
+// Bits 34..54 carry the top 20 bits of a positive f32 power ratio
+// (sign, exponent and 11 mantissa bits). Zero also covers older plugins.
+// Truncation changes a normal reading by less than 0.003 dB. Only the
+// non-real-time reader takes a logarithm.
+const POWER: u32 = 34;
+const DROP_BITS: u32 = 32 - (REV - POWER);
+
+fn pack_ratio(power: Option<f32>) -> u64 {
+    power
+        .filter(|p| p.is_normal() && *p > 0.)
+        .map_or(0, |p| u64::from(p.to_bits() >> DROP_BITS) << POWER)
+}
+
+fn read_tenths(report: u64) -> Option<i16> {
+    let ratio = f32::from_bits((((report & DATA) >> POWER) as u32) << DROP_BITS);
+    (ratio.is_normal() && ratio > 0.).then(|| (100. * ratio.log10()).round() as i16)
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Reading {
     pub route: Route,
     pub air: Option<Report>,
     pub peak_guard_recent: Option<bool>,
+    pub addition_tenths_db: Option<i16>,
 }
 const RANDOM: usize = 14;
 const REV: u32 = 54;
@@ -153,20 +171,23 @@ impl Meter {
         }
     }
     pub fn publish(&self, ticket: Ticket, report: Option<Report>) {
-        self.publish_reading(ticket, report, None)
+        self.publish_reading(ticket, report, None, None)
     }
     pub(crate) fn publish_reading(
         &self,
         ticket: Ticket,
         report: Option<Report>,
         peak: Option<bool>,
+        addition: Option<f32>,
     ) {
         let flag = match peak {
             None => 0,
             Some(false) => GUARD_AVAILABLE,
             Some(true) => GUARD_AVAILABLE | GUARD_RECENT,
         };
-        let data = u64::from(report.map_or(u32::MAX, Report::encode)) | flag;
+        let data = u64::from(report.map_or(u32::MAX, Report::encode))
+            | flag
+            | pack_ratio(report.and(addition));
         self.0.get()[REPORT].store(ticket.0 & !DATA | data, Ordering::Release);
     }
     pub fn snapshot(dir: &Path, name: &str) -> io::Result<(Route, Option<Report>)> {
@@ -186,9 +207,11 @@ impl Meter {
         let mut check = [0; 8];
         file.read_exact_at(&mut check, 0)?;
         let current = *a == check && (route ^ report) & !DATA == 0;
+        let air = current.then(|| Report::decode(report as u32)).flatten();
         Ok(Reading {
             route: Route::decode(route),
-            air: current.then(|| Report::decode(report as u32)).flatten(),
+            air,
+            addition_tenths_db: air.and_then(|_| read_tenths(report)),
             peak_guard_recent: (current && report & GUARD_AVAILABLE != 0)
                 .then_some(report & GUARD_RECENT != 0),
         })
@@ -198,6 +221,21 @@ impl Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn addition_levels_leave_route_guard_and_activity_bits_alone() {
+        let others = (!DATA) | GUARD_RECENT | GUARD_AVAILABLE | 0x7fffffff;
+        assert_eq!(read_tenths(others), None);
+        for ratio in [0., -1., f32::INFINITY, f32::NAN] {
+            assert_eq!(pack_ratio(Some(ratio)), 0);
+        }
+        for i in -1200..600 {
+            let ratio = 10f32.powf(i as f32 / 100.);
+            let encoded = pack_ratio(Some(ratio));
+            assert_eq!(encoded & others, 0);
+            assert_eq!(read_tenths(encoded | others), Some(i));
+        }
+    }
+
     #[test]
     fn live_tags_preserve_the_renderer_and_reject_arbitrary_paths() {
         let tmp = tempfile::tempdir().unwrap();
@@ -242,13 +280,15 @@ mod tests {
             meter.publish(ticket, air);
             assert_eq!(Meter::reading(dir, name).unwrap().peak_guard_recent, None);
             for flag in [false, true] {
-                meter.publish_reading(ticket, air, Some(flag));
+                meter.publish_reading(ticket, air, Some(flag), Some(0.001));
                 let r = Meter::reading(dir, name).unwrap();
+                assert_eq!(r.addition_tenths_db, air.map(|_| -300));
                 assert_eq!(r.peak_guard_recent, Some(flag));
                 assert_eq!(r.air, air);
             }
             meter.set_route(Route::default(), true);
-            meter.publish_reading(ticket, air, Some(true));
+            meter.publish_reading(ticket, air, Some(true), Some(0.5));
+            assert_eq!(Meter::reading(dir, name).unwrap().addition_tenths_db, None);
             let r = Meter::reading(dir, name).unwrap();
             assert!(r.air.is_none() && r.peak_guard_recent.is_none());
         }

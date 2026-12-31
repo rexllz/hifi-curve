@@ -51,6 +51,10 @@ With Air off, **Auto setup** enables EQ, [Adaptive Air](adaptive.md) and high ra
 
 Every current Air renderer shows an activity bar and a synthesis ceiling. Air 2 and Film can also estimate a spectral edge. Classic reports its gate activity without estimating a cutoff. The ceiling describes the highest band the processor can add on this route. The percentage shows how often synthesis ran over roughly 200 ms. Neither value measures hearing, quality or volume. Regular Air 2 updates every 2.5 ms. Film evaluates a second stage roughly every 10.7 ms and reports the surviving edits on the delayed output. The panels sample status periodically.
 
+**How much is Air adding?** Hover over the bar, open the panel or look below the activity bar in the dashboard. In the screenshot, Air ran for 73% of the recent analysis steps, yet its added signal was 54 dB below the original. That is about one five-hundredth of the original's RMS amplitude. Nothing turned the track down by 54 dB. The level describes the extra sound only, measured before EQ. It cannot predict how much you will like the result.
+
+The [meter](adaptive.md#reading-the-live-status) needs 200 ms of aligned output on a verified single-source route. A gap of a few milliseconds in processing no longer hides the Air badge when recent activity and a measured edit agree. An invalid route, another player or a call clears the reading. If the signal is too quiet or no measurable addition is present, the level can be blank. Switching EQ alone does not change this measurement.
+
 ![Classic active on a single 48 kHz stream with EQ](control-classic.png)
 
 **Film is a listening trial.** Its second model can soften, omit or strengthen an Air 2 addition. Select it only if you can accept **90–94 ms of DSP buffering in every filtered app**, even when the model is waiting or several streams are playing. A movie player may compensate. Check speech against the picture. Use **Air 2** for interactive playback or if speech lags. The [listening room](https://rexllz.github.io/hifi-curve/listening-room.html?compare=film) aligns the alternatives for a listening test. It cannot demonstrate lip sync.

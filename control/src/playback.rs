@@ -144,6 +144,17 @@ fn analysis(report: &Value) -> Option<String> {
     Some(parts.join(" · "))
 }
 
+// This describes a separate signal before EQ. A bare negative number
+// can easily be mistaken for a reduction in the user's volume.
+fn addition(report: &Value) -> Option<String> {
+    let db = report["addition_db"].as_f64()?.round() as i32;
+    Some(match db {
+        0 => "Added signal near input RMS".to_owned(),
+        ..0 => format!("Added signal {} dB below input RMS", db.unsigned_abs()),
+        _ => format!("Added signal {db} dB above input RMS"),
+    })
+}
+
 pub fn selected<'a>(
     outputs: &'a [Value],
     id: Option<u64>,
@@ -215,6 +226,12 @@ pub fn describe(node: &Value) -> Value {
                     .as_array()
                     .is_some_and(|rates| rates.len() == 1 && rates[0] == hz)
         });
+    // A 2.5 ms gap in synthesis is normal. The badge and the level
+    // describe the same short window. Require both a measured edit and
+    // recent activity, and never carry them across a route decision.
+    let recent = verified
+        && report["addition_db"].is_number()
+        && matches!(report["activity_percent"].as_u64(), Some(1..=100));
     let state = if node.is_null() {
         "unavailable"
     } else if node["call"] == true {
@@ -242,7 +259,10 @@ pub fn describe(node: &Value) -> Value {
     } else if let Some(reason) = hold {
         reason
     } else if verified {
-        report["state"].as_str().unwrap_or("checking")
+        match report["state"].as_str().unwrap_or("checking") {
+            "uncertain" | "quiet" | "no-gap" if recent => "extending",
+            state => state,
+        }
     } else {
         "checking"
     };
@@ -295,6 +315,7 @@ pub fn describe(node: &Value) -> Value {
         "quiet" => "Quiet passage. No added treble.",
         "no-gap" => "No clear cutoff. No added treble.",
         "uncertain" => "Low confidence. No added treble.",
+        "extending" if adding && recent => "Air added high frequencies in the past 200 ms.",
         "extending" if adding && film => "Air 2 Film is adding high frequencies.",
         "extending" if adding && classic_meter => "Classic is adding high frequencies.",
         "extending" if adding => "Air 2 is adding high frequencies.",
@@ -384,7 +405,9 @@ pub fn describe(node: &Value) -> Value {
         && matches!(profile, "eq" | "eq-air"))
     .then_some("Presets blend without reconnecting.");
     let analysis = verified.then(|| analysis(report)).flatten();
+    let addition = (adding && recent).then(|| addition(report)).flatten();
     json!({"state":state,"film":film,"classic_meter":classic_meter,"live":live,"linked":linked,"eq":eq,"eq_detail":eq_detail,"adding":adding,"verified":verified,
+      "addition":addition,
       "peak_warning":warning,"latency_note":latency_note,"selection":selection(node),"eq_setting":eq_setting,"eq_note":eq_note,"analysis":analysis,
       "pcm":live.then(||pcm_line(node,false)).flatten(),
       "chain":chain,"label":label,"detail":detail,"reason":explanation,"badge":badge,
@@ -430,6 +453,9 @@ pub fn bar(play: &Value, others: &[Value]) -> Value {
             summary
         ]));
     }
+    if let Some(level) = play["addition"].as_str() {
+        tips.push(json!(["Air level", level]));
+    }
     for output in others {
         if let Some(title) = output["title"].as_str()
             && let Some(info) = output["summary"]
@@ -468,6 +494,46 @@ mod tests {
         "algorithmic_delay_frames":240,"streams_into_filter":1,"direct_streams":0,"active_filter_channels":2,
         "adaptive":true,"filter_linked":true,"stream_rates_hz":[44100],
         "air_status":{"tracked_streams":1,"mixed":false,"state":"extending","device_hz":192000,"source_hz":44100}})
+    }
+    #[test]
+    fn a_short_lull_does_not_contradict_the_measured_window_or_hide_a_hold() {
+        let mut n = fixture();
+        n["film"] = json!(true);
+        n["reported_delay_frames"] = json!(4336);
+        n["algorithmic_delay_frames"] = json!(4336);
+        n["air_status"]["activity_percent"] = json!(88);
+        for state in ["uncertain", "no-gap", "quiet"] {
+            n["air_status"]["state"] = json!(state);
+            n["air_status"]["addition_db"] = Value::Null;
+            assert_eq!(bar(&describe(&n), &[])["text"], "EQ");
+            n["air_status"]["addition_db"] = json!(-59.7);
+            let view = describe(&n);
+            assert_eq!(view["state"], "extending");
+            assert_eq!(bar(&view, &[])["text"], "EQ+Film");
+            assert_eq!(view["addition"], "Added signal 60 dB below input RMS");
+            assert!(view["reason"].as_str().unwrap().contains("200 ms"));
+        }
+        for (key, value) in [
+            ("air_hold", json!("communication")),
+            ("direct_streams", json!(1)),
+            ("reported_delay_frames", json!(240)),
+            ("running", json!(false)),
+            ("link_fault", json!("stereo")),
+            ("stream_rates_hz", json!([48000])),
+        ] {
+            let mut blocked = n.clone();
+            blocked[key] = value;
+            let view = describe(&blocked);
+            assert_eq!(view["adding"], false);
+            assert!(view["addition"].is_null());
+        }
+        n["air_status"]["state"] = json!("device-limit");
+        assert_eq!(describe(&n)["adding"], false);
+        assert!(describe(&n)["addition"].is_null());
+        n["air_status"]["state"] = json!("quiet");
+        n["air_status"]["activity_percent"] = json!(0);
+        assert_eq!(describe(&n)["adding"], false);
+        assert!(describe(&n)["addition"].is_null());
     }
     #[test]
     fn tuning_hint_tracks_the_current_session_including_initial_silence() {
@@ -645,7 +711,16 @@ mod tests {
         n["air_status"]["edge_hz"] = json!(11600);
         n["air_status"]["ceiling_hz"] = json!(20000);
         n["air_status"]["activity_percent"] = json!(65);
+        assert!(describe(&n)["addition"].is_null());
+        n["air_status"]["addition_db"] = json!(-30.7);
         let active = describe(&n);
+        assert_eq!(active["addition"], "Added signal 31 dB below input RMS");
+        assert!(
+            bar(&active, &[])["tooltip"]
+                .as_str()
+                .unwrap()
+                .contains("31 dB below")
+        );
         assert_eq!(
             active["analysis"],
             "Cutoff ≈ 11.6 kHz · Up to 20 kHz · 65% active over ~200 ms"
@@ -658,6 +733,7 @@ mod tests {
         );
         n["air_hold"] = json!("communication");
         assert!(describe(&n)["analysis"].is_null());
+        assert!(describe(&n)["addition"].is_null());
         n["running"] = json!(false);
         let idle = describe(&n);
         assert_eq!(idle["selection"], "EQ + Air 2 · prefer high wired rates");

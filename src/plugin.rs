@@ -199,7 +199,11 @@ impl Plugin for Curve {
             #[cfg(not(feature = "neural"))]
             let air = None;
             let peak = self.guard.update(&mut self.engine, frames);
-            meter.publish_reading(ticket, air, peak);
+            #[cfg(feature = "neural")]
+            let ratio = self.engine.addition.as_ref().and_then(|m| m.ratio);
+            #[cfg(not(feature = "neural"))]
+            let ratio = None;
+            meter.publish_reading(ticket, air, peak, ratio);
         }
     }
 }

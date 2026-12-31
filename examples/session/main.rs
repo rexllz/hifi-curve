@@ -453,6 +453,9 @@ fn demo(rig: &Rig) -> Result<()> {
                         && report["source_hz"] == 48000
                         && report["device_hz"] == 48000
                         && report["activity_percent"].as_u64().is_some_and(|p| p > 1)
+                        && report["addition_db"]
+                            .as_f64()
+                            .is_some_and(|db| (-120.0..0.0).contains(&db))
                         && report["edge_hz"]
                             .as_u64()
                             .is_some_and(|hz| (9000..=12000).contains(&hz))

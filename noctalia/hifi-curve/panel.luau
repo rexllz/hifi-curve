@@ -134,6 +134,9 @@ render = function()
       if route.analysis then
         table.insert(rows, ui.label({ text = route.analysis, fontSize = 12, maxLines = 2 }))
       end
+      if route.addition then
+        table.insert(rows, ui.label({ text = route.addition, fontSize = 12, maxLines = 2 }))
+      end
       if data.film then
         table.insert(rows, ui.label({ text = "Film buffers all apps. Choose Air 2 for games.", fontSize = 12, maxLines = 2 }))
       end

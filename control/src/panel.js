@@ -105,6 +105,8 @@ function drawAir(s) {
   const model = s.film?"Air 2 Film":s.preferred_adaptive?"Air 2":"Classic";
   $("airHelp").textContent = model+" · 48 kHz CPU";
   $("activity").hidden = !report;
+  $("addition").textContent = p.addition || "";
+  $("addition").hidden = !p.addition;
   $("activity").firstChild.style.width = (report?.activity_percent || 0)+"%";
   $("analysis").textContent = p.analysis || (
     !choose ? "Auto setup selects EQ, Air 2 and a wired high-rate preference." :
@@ -216,7 +218,7 @@ async function request(action="status") {
       $("mute").textContent="Mute";
       $("legacy").hidden=true;
       $("delay").title="";
-      for (const id of ["others","guard","latencyNote","tuning"]) {
+      for (const id of ["others","guard","latencyNote","tuning","addition"]) {
         $(id).textContent="";
         $(id).hidden=true;
       }

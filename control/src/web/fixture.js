@@ -24,13 +24,17 @@
     expected(get("delay").textContent === "90.33 ms", "incorrect Film latency");
     expected(!get("pcm").hidden && get("pcmText").textContent.includes("S16LE"), "missing PCM");
     expected(!get("tuning").hidden && get("tuning").textContent.includes("without reconnecting"),"live tuning missing");
+    expected(get("addition").hidden, "spurious signal on hold");
+    reply={...mockSample,playback:{...mockSample.playback,verified:true,addition:"Added signal 27 dB below input RMS"},sink:{...mockSample.sink,air_status:{activity_percent:60}}};
+    await request();
+    expected(!get("addition").hidden && get("addition").textContent.includes("27 dB below"),"missing added signal");
     get("pcm").open=true;
     get("presets").firstChild.click();
     expected(get("eqStatus").textContent.includes("Draft"), "EQ draft missing");
 
     offline = true;
     await request();
-    for (const id of ["guard", "latencyNote", "pcm", "activity", "others","tuning"]) {
+    for (const id of ["guard", "latencyNote", "pcm", "activity", "others","tuning","addition"]) {
       expected(get(id).hidden, "stale reading in "+id);
     }
     expected(!get("pcmText").textContent && !get("pcm").open, "stale format");
@@ -38,7 +42,9 @@
     expected(!document.querySelector("button:enabled, input:enabled"), "enabled while offline");
 
     offline = false;
+    reply = mockSample;
     await request();
+    expected(get("addition").hidden && !get("addition").textContent,"stale signal after reconnect");
     expected(!get("guard").hidden && get("notice").hidden, "failed reconnect");
     expected(get("volume").value === "68" && !get("volume").disabled, "volume not restored");
     expected(!get("eqStatus").textContent.includes("Draft"), "old EQ draft returned");

@@ -395,6 +395,11 @@ impl Film {
         }
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn next_dry(&self) -> Stereo {
+        self.dry[self.clock]
+    }
+
     #[inline]
     pub(crate) fn push(
         &mut self,

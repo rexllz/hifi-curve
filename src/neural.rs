@@ -498,6 +498,17 @@ impl Stream {
     pub fn push(&mut self, input: Stereo) -> Stereo {
         self.advance(input, false)
     }
+    // The next output's aligned reference, before push advances either clock.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn next_dry(&self) -> Stereo {
+        if !self.ready {
+            [0.; 2]
+        } else if let Some(film) = &self.film {
+            film.next_dry()
+        } else {
+            self.dry[self.index - HOP]
+        }
+    }
     #[inline]
     pub(crate) fn push_residual(&mut self, input: Stereo) -> Stereo {
         self.advance(input, true)

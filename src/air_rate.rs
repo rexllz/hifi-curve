@@ -187,6 +187,11 @@ impl Bridge {
     }
 
     #[inline]
+    pub(crate) fn current_dry(&self) -> Stereo {
+        self.analysis.samples[self.analysis.head + self.dry_delay]
+    }
+
+    #[inline]
     pub(crate) fn push(&mut self, x: Stereo, mut residual: impl FnMut(Stereo) -> Stereo) -> Stereo {
         self.analysis.push(x);
         // At graph frame n, consume model frames k through floor(n*model/graph).
@@ -210,7 +215,7 @@ impl Bridge {
         }
         let index = (self.phase + self.graph) as usize;
         self.phase += self.model;
-        let dry = self.analysis.samples[self.analysis.head + self.dry_delay];
+        let dry = self.current_dry();
         if self.tail == 0 {
             return dry;
         }

@@ -1,6 +1,8 @@
 //! Stereo playback DSP. Allocation and filter design are confined to construction.
 #[cfg(feature = "neural")]
 pub mod adaptive;
+#[cfg(all(target_os = "linux", feature = "neural"))]
+mod addition;
 #[cfg(feature = "neural")]
 mod air_rate;
 #[cfg(all(feature = "neural", any(test, target_arch = "wasm32")))]
@@ -156,6 +158,8 @@ pub struct Engine {
     peak: Peak,
     #[cfg(target_os = "linux")]
     guard_hit: bool,
+    #[cfg(all(target_os = "linux", feature = "neural"))]
+    addition: Option<addition::Window>,
     #[cfg(feature = "neural")]
     air: Option<neural::Stream>,
     #[cfg(feature = "neural")]
@@ -181,6 +185,8 @@ impl Engine {
             peak: Peak::new(rate),
             #[cfg(target_os = "linux")]
             guard_hit: false,
+            #[cfg(all(target_os = "linux", feature = "neural"))]
+            addition: None,
             #[cfg(feature = "neural")]
             air: (rate == 48000 || (multirate && air_bridge(rate))).then(neural::Stream::default),
             #[cfg(feature = "neural")]
@@ -255,6 +261,11 @@ impl Engine {
 
     #[cfg(feature = "neural")]
     pub(crate) fn change_route(&mut self, route: live::Route) {
+        #[cfg(target_os = "linux")]
+        {
+            self.addition = (route.hold().is_none() && self.profile.uses_air())
+                .then(|| addition::Window::new(self.rate, self.latency()));
+        }
         if let Some(air) = &mut self.air {
             air.change_route(route);
         }
@@ -291,6 +302,10 @@ impl Engine {
             self.guard_hit = false;
         }
         self.tone.reset();
+        #[cfg(all(target_os = "linux", feature = "neural"))]
+        if self.addition.is_some() {
+            self.addition = Some(addition::Window::new(self.rate, self.latency()));
+        }
         #[cfg(feature = "neural")]
         if let Some(air) = &mut self.air {
             air.reset();
@@ -327,8 +342,24 @@ impl Engine {
         #[cfg(feature = "neural")]
         let x = if self.profile.uses_air() {
             match (&mut self.air, &mut self.bridge) {
-                (Some(air), Some(bridge)) => bridge.push(x, |v| air.push_residual(v)),
-                (Some(air), None) => air.push(x),
+                (Some(air), Some(bridge)) => {
+                    let output = bridge.push(x, |v| air.push_residual(v));
+                    #[cfg(target_os = "linux")]
+                    if let Some(level) = &mut self.addition {
+                        level.observe(bridge.current_dry(), output);
+                    }
+                    output
+                }
+                (Some(air), None) => {
+                    #[cfg(target_os = "linux")]
+                    let dry = air.next_dry();
+                    let output = air.push(x);
+                    #[cfg(target_os = "linux")]
+                    if let Some(level) = &mut self.addition {
+                        level.observe(dry, output);
+                    }
+                    output
+                }
                 _ => x,
             }
         } else {

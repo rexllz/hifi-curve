@@ -49,6 +49,8 @@ footer{justify-content:space-between}
 #airMode,.audition{margin:16px 0 0;flex-wrap:wrap;gap:9px}
 #airMode{background:#10201b;padding:13px;border-radius:14px}
 #airReadout{flex:1;min-width:185px;line-height:1.6}
+#airReadout:has(#activity:not([hidden])){min-height:56px}
+#addition{color:var(--mint);font-variant-numeric:tabular-nums}
 #activity{margin-top:6px;width:100%;height:5px;background:#2c433c;border-radius:6px;overflow:hidden}
 #activity span{display:block;height:100%;width:0;background:var(--mint)}
 #airMode button,.audition button{padding:8px 12px;font-size:14px}
@@ -112,7 +114,8 @@ footer{justify-content:space-between}
 <button id="adaptive" aria-pressed="false" hidden disabled>Air 2</button>
 <button id="film" aria-pressed="false" aria-describedby="filmNote" hidden disabled>Film</button>
 <div id="airReadout"><small id="analysis">EQ + Air 2 + wired high rates</small>
-<div id="activity" hidden aria-hidden="true"><span></span></div></div>
+<div id="activity" hidden aria-hidden="true"><span></span></div>
+<small id="addition" hidden title="Air's added signal compared with the original over the last 200 ms, before EQ. The original keeps its level."></small></div>
 <small id="filmNote" hidden>Film trial · 90–94 ms of buffering in all filtered apps. Use Air 2 for games or if sound lags behind video.</small>
 </div>
 <div class="row audition">
