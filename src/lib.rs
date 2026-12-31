@@ -1,4 +1,5 @@
 //! Stereo playback DSP. Allocation and filter design are confined to construction.
+pub mod eq;
 #[cfg(feature = "neural")]
 pub mod neural;
 mod peak;
@@ -16,9 +17,8 @@ pub type Stereo = [f32; 2];
 // Pass the initial mode separately so no uninitialized control has to be read.
 #[cfg(target_os = "linux")]
 pub const START_PROFILE: &str = "HIFI_CURVE_INITIAL_PROFILE";
+pub const EQ_ENV: &str = "HIFI_CURVE_EQ"; // Private controller-to-DSP startup weights.
 pub const HEADROOM: f32 = 0.7943282; // -2 dB ahead of the oversampled detector.
-// Game cannot see future peaks. Keep a further 3 dB of fixed stereo headroom.
-pub const GAME_HEADROOM: f32 = 0.56234133; // -5 dB
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -71,6 +71,7 @@ pub struct Engine {
     rate: u32,
     supported: bool,
     tone: Tone,
+    custom_eq: bool,
     peak: Peak,
     #[cfg(feature = "neural")]
     air: Option<neural::Stream>,
@@ -86,10 +87,19 @@ impl Engine {
             rate: requested_rate,
             supported,
             tone: Tone::new(rate, profile != Profile::Game),
+            custom_eq: false,
             peak: Peak::new(rate),
             #[cfg(feature = "neural")]
             air: (rate == 48000).then(neural::Stream::default),
         }
+    }
+
+    /// Set the session curve at construction, outside the audio callback.
+    pub fn with_eq(mut self, gains: [f64; 5]) -> Self {
+        assert!(gains.iter().all(|g| (-4.0..=4.0).contains(g)));
+        self.tone.set_fixed(gains);
+        self.custom_eq = true;
+        self
     }
 
     pub fn latency(&self) -> usize {
@@ -137,14 +147,16 @@ impl Engine {
         } else {
             x
         };
-        let wet = if self.profile == Profile::Reference {
+        let wet = if self.profile == Profile::Reference
+            || (self.profile == Profile::Game && !self.custom_eq)
+        {
             x
         } else {
             self.tone.process(x)
         };
         if self.profile == Profile::Game {
             // No lookahead or channel-dependent limiter on the game path.
-            let y = wet.map(|v| v * GAME_HEADROOM);
+            let y = wet;
             let divisor = y[0].abs().max(y[1].abs()).max(1.);
             return y.map(|v| v / divisor);
         }

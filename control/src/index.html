@@ -48,6 +48,15 @@ footer{justify-content:space-between}
 #rate span{flex:1}
 #mute{min-width:99px}
 @media(max-width:700px){main{padding:18px 0}.metrics,.profiles{grid-template-columns:repeat(2,1fr)}section{padding:17px}.row,header{gap:9px}#chart text{font-size:20px}footer{display:block}.profiles button{padding:11px}.profiles small{font-size:12px}#off{padding:9px}header small{font-size:12px}#rate{align-items:start}}
+#presets{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:20px}
+#presets button{font-size:14px;padding:6px 12px;border-radius:30px}
+#presets button[aria-pressed=true],#apply{background:var(--mint);color:#102b22}
+#bands .row{margin:11px 0}
+#bands label span{min-width:82px;font-variant-numeric:tabular-nums}
+#bands output{min-width:85px}
+#eqActions{flex-wrap:wrap;margin-top:18px}
+#eqNote{flex:1;min-width:165px}
+#eqPanel h2{margin:0}#eqPanel p{margin-top:6px}
 </style>
 <script src="/panel.js" defer></script></head>
 <body><main>
@@ -59,7 +68,7 @@ footer{justify-content:space-between}
 <svg viewBox="0 0 870 156" id="chart" role="img" aria-label="Static EQ response, excluding adaptation, trim and limiting">
 <defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#82efbd" stop-opacity=".27"/><stop offset="1" stop-color="#82efbd" stop-opacity="0"/></linearGradient></defs>
 <path d="M52 22H848 M52 71H848 M52 120H848" stroke="#39544b" stroke-dasharray="4 5"/>
-<text y="26">+1</text><text y="75">0 dB</text><text y="124">−1</text>
+<text id="topDb" y="26">+1</text><text y="75">0 dB</text><text id="bottomDb" y="124">−1</text>
 <path id="area" fill="url(#shade)"/><path id="path"/><g id="ticks"/></svg>
 <small id="caption">Fixed EQ · before adaptation and peak protection</small>
 <div class="metrics"><div><small>Input</small><b id="input">—</b></div><div><small>Active profile</small><b id="effective">—</b></div><div><small>Output</small><b id="output">—</b></div><div><small>DSP delay</small><b id="delay">—</b></div></div>
@@ -69,11 +78,18 @@ footer{justify-content:space-between}
 <div class="profiles">
 <button value="balanced" disabled><b>Balanced</b><small>Adaptive EQ</small></button>
 <button value="air" disabled><b>Air</b><small>Neural · 48 kHz</small></button>
-<button value="game" disabled><b>Game</b><small>Zero lookahead</small></button>
-<button value="reference" disabled><b>Reference</b><small>Flat EQ</small></button>
+<button value="game" disabled><b>Game</b><small>0 dB · No lookahead</small></button>
+<button value="reference" disabled><b>Reference</b><small>Flat · −2 dB trim</small></button>
 </div>
 <label class="row" id="rate"><span>Prefer high sample rates<small id="rateHelp">Up to 192 kHz on compatible wired outputs</small></span><input id="high" type="checkbox" disabled></label>
 <p id="hint" aria-live="polite"></p>
+</section>
+<section id="eqPanel">
+<div class="row"><h2>Equalizer</h2><small class="push" id="eqStatus"></small></div>
+<p>Choose a sound or fine-tune the five bands. Changes take effect when you apply them.</p>
+<div id="presets"></div><div id="bands"></div>
+<div class="row" id="eqActions"><small id="eqNote"></small>
+<button id="reset" disabled>Reset</button><button id="apply" disabled>Apply EQ</button></div>
 </section>
 <section class="row"><button id="mute" disabled>Mute</button><input id="volume" aria-label="System output volume" type="range" min="0" max="100" disabled><output id="level" for="volume">—</output></section>
 <footer><span>Local session · Login settings stay unchanged</span><span>PipeWire &nbsp; / &nbsp; WirePlumber</span></footer>

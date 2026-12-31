@@ -145,3 +145,38 @@ fn air_does_not_turn_an_isolated_tone_into_a_chord() {
         }
     }
 }
+
+#[test]
+fn game_preserves_nominal_samples_and_links_overloads() {
+    let mut seed = 265;
+    for rate in [44100, 48000, 96000, 192000] {
+        let mut fx = Engine::new(rate, Profile::Game);
+        assert_eq!(fx.latency(), 0);
+        for _ in 0..12000 {
+            let x = [noise(&mut seed), noise(&mut seed)];
+            assert_eq!(fx.process(x).map(f32::to_bits), x.map(f32::to_bits));
+        }
+        assert_eq!(fx.process([2., -0.5]), [1., -0.25]);
+        assert_eq!(fx.process([0.3, 0.1]), [0.3, 0.1]);
+    }
+}
+
+#[test]
+fn custom_curve_changes_game_but_not_reference() {
+    let eq = [0., 0., 3., 0., 0.];
+    let mut fx = Engine::new(48000, Profile::Game).with_eq(eq);
+    let mut a = Engine::new(48000, Profile::Reference).with_eq(eq);
+    let mut b = Engine::new(48000, Profile::Reference);
+    let mut energy = 0.;
+    for i in 0..9600 {
+        let x = 0.1 * (TAU * 2300. * i as f32 / 48000.).sin();
+        let pair = [x, -x];
+        let out = fx.process(pair);
+        assert_eq!(out[0], -out[1]);
+        assert_eq!(a.process(pair), b.process(pair));
+        if i >= 4800 {
+            energy += out[0].powi(2);
+        }
+    }
+    assert!((10. * (energy / 24.).log10() - 3.).abs() < 0.01);
+}

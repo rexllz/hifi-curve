@@ -47,6 +47,30 @@ Run `~/.local/bin/hifi-control web`. Select a profile to start processing. Chang
 
 The controls run a transient user service. A profile change stops any active installed Hi-Fi Curve service for this session. **Off** stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
 
+## Session equalizer
+
+In the 0.4 development build, choose a preset or drag the five sliders, then press **Apply**. The chart previews edits. Applying restarts the session filter and may interrupt audio briefly. **Reset** previews the profile default. Apply again to confirm. With Off or Reference selected the apply button explicitly starts Balanced. A different profile starts with its own defaults. Settings are shared by eligible stereo devices and expire with the session. Switching the rate preference alone retains the curve.
+
+| Profile | Default | Optional EQ |
+| --- | --- | --- |
+| Game | Unity, flat, zero lookahead | Fixed weights only |
+| Reference | Flat, −2 dB and peak protection | None |
+| Balanced | Adaptive EQ, −2 dB and peak protection | Replaces the starting curve, keeps adaptation |
+| Air | Balanced plus conditional 48 kHz synthesis | Same EQ behavior as Balanced |
+
+The eight presets are original listening preferences. Open-ear is a mild starting point, not calibration for a particular device. Adjust in small steps and check at matched loudness. Game can sound louder than in 0.3. It limits overloads at sample instants only. If a boost sounds rough, reduce it or use Balanced.
+
+The five weights are in dB at 130, 350, 2300, 5000 and 10000 Hz. Each accepts −4 to +4. The bands overlap, so actual response can exceed an individual weight. Examples for one session follow.
+
+```sh
+hifi-control balanced/1.5,0.5,0,-0.5,0
+hifi-control balanced/default
+hifi-control off
+hifi-curve run game --eq=0,-0.5,1,0,0
+```
+
+For a measured headphone correction, check the [AutoEq model index](https://github.com/jaakkopasanen/AutoEq/blob/master/results/INDEX.md). Different frequency centers and Q factors require an appropriate parametric equalizer. Avoid stacking corrections.
+
 ## Noctalia and Niri
 
 Run the panel installer while Noctalia is running. The optional middle-click action preserves the default left-click audio panel, right-click mute and wheel volume. An existing middle-click assignment or a conflicting file is preserved. If you manage your own config, use `--noctalia` and merge this line into the existing actions table.

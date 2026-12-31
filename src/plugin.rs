@@ -37,7 +37,16 @@ impl Plugin for Curve {
         PORTS
     }
     fn instantiate(rate: u32) -> Result<Self, InstantiateError> {
-        Ok(Self(Engine::new(rate, Profile::Balanced)))
+        let engine = Engine::new(rate, Profile::Balanced);
+        Ok(Self(
+            match std::env::var(crate::EQ_ENV)
+                .ok()
+                .and_then(|s| crate::eq::parse(&s).ok())
+            {
+                Some(weights) => engine.with_eq(weights),
+                None => engine,
+            },
+        ))
     }
     fn activate(&mut self) {
         self.0.reset();

@@ -90,6 +90,15 @@ fn render(x: &[Stereo], p: Profile) -> Vec<Stereo> {
         .collect()
 }
 
+// Keep the historical fixed-voicing baseline independent of Game's defaults.
+fn fixed(signal: &[Stereo]) -> Vec<Stereo> {
+    let mut tone = Engine::new(RATE, Profile::Game).with_eq(hifi_curve::tone::BASE_DB);
+    signal
+        .iter()
+        .map(|&x| tone.process(x).map(|s| s * 0.56234133))
+        .collect()
+}
+
 fn tone(id: &str, signal: &[Stereo]) {
     let peak = signal
         .iter()
@@ -99,7 +108,7 @@ fn tone(id: &str, signal: &[Stereo]) {
         .fold(0., f32::max);
     let gain = (0.25 / peak).min(1.);
     let x: Vec<_> = signal.iter().map(|p| p.map(|v| v * gain)).collect();
-    let original = fingerprint(&render(&x, Profile::Game));
+    let original = fingerprint(&fixed(&x));
     for (label, cut) in [("clean", 0.), ("cut", -3.), ("boost", 3.)] {
         let source = if cut == 0. {
             x.clone()
@@ -109,7 +118,7 @@ fn tone(id: &str, signal: &[Stereo]) {
         let baseline = if cut == 0. {
             original
         } else {
-            fingerprint(&render(&source, Profile::Game))
+            fingerprint(&fixed(&source))
         };
         let adaptive = fingerprint(&render(&source, Profile::Balanced));
         println!(

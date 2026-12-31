@@ -19,7 +19,7 @@ header p{max-width:1030px;text-wrap:pretty}
 .trial #chart,.trial #modes,.trial #lufs,.trial #summary,.trial .chartNote{display:none}
 </style>
 <main>
-<div class="top flex between"><strong class="mark"><svg width="35" height="30" viewBox="0 0 35 30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M2 12v6M8 7v16M14 3v24M20 10v10M26 5v20M32 13v4"/></svg>Hi-Fi Curve</strong><span class="badge"><span class="dot"></span> LOCAL · 0.3.0</span></div>
+<div class="top flex between"><strong class="mark"><svg width="35" height="30" viewBox="0 0 35 30" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"><path d="M2 12v6M8 7v16M14 3v24M20 10v10M26 5v20M32 13v4"/></svg>Hi-Fi Curve</strong><span class="badge"><span class="dot"></span> LOCAL · 0.4.0-dev</span></div>
 <header><h1>Listen at the same loudness.</h1><p>Compare five versions of one passage. Use the same headphones throughout. The preview runs in your browser at 48 kHz and leaves desktop routing alone.</p></header>
 <div class="deck">
 <div>
@@ -86,7 +86,7 @@ const $=id=>document.getElementById(id);
 const modes=["Balanced","Game","Reference","Air","Original"];
 const notes=[
 "Fixed voicing with subtle stereo-linked adjustments. Estimated peaks include the spaces between samples.",
-"Fixed voicing and 5 dB of headroom. No adaptive processing or lookahead.",
+"Unity gain and flat tone. Linked sample guard, no lookahead.",
 "Flat EQ with the same 2 dB trim and peak protection as Balanced. Use this for a fair EQ comparison.",
 "Optional 48 kHz high-band synthesis, then Balanced. Added tones may be wrong. Check cymbals and consonants.",
 "Unprocessed browser decode. The loudness control still applies when enabled."
@@ -111,7 +111,7 @@ function chart(){
  for(const f of [50,130,350,1000,2300,5000,10000])html+=rule(x(f),11,x(f),127)+label(x(f),145,f>=1000?f/1000+"k":f);
  const adjust=stems[selected]?.stats.slice(2)||[0,0,0,0,0];
  const curve=f=>{
-    if(selected===2||selected===4)return 0;
+    if(selected===1||selected===2||selected===4)return 0;
     let re=1,im=0;
     const w=2*Math.PI*f/rate, c=Math.cos(w),s=Math.sin(w),cc=Math.cos(2*w),ss=Math.sin(2*w);
     [130,350,2300,5000,10000].forEach((hz,k)=>{

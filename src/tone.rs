@@ -89,6 +89,10 @@ impl Tone {
         }
     }
 
+    pub(crate) fn set_fixed(&mut self, gains: [f64; 5]) {
+        self.fixed = gains.map(|db| 10f64.powf(db / 20.) - 1.);
+    }
+
     pub fn reset(&mut self) {
         for band in self.filters.iter_mut().chain(&mut self.analysis) {
             band.s = [[0.; 2]; 2];

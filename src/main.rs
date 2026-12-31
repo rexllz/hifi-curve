@@ -12,15 +12,18 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 const HELP: &str = "Hi-Fi Curve — stereo playback on PipeWire + WirePlumber
 
   hifi-curve status [--json]              Inspect actual routing and PCM rates
-  hifi-curve run [PROFILE] [--high-rate]  Run until Ctrl+C, with no saved changes
+  hifi-curve run [PROFILE] [--high-rate] [--eq=dB,dB,dB,dB,dB]  Run until Ctrl+C, with no saved changes
   hifi-curve on [PROFILE] [--high-rate]   Enable the installed user service
   hifi-curve off                          Stop it and disable autostart
 
 Profiles
   balanced    Light stereo-linked adaptation and oversampled peak detection
-  game        Fixed tone and -5 dB trim, no lookahead, short graph quantum
+  game        Flat at unity by default, no lookahead, linked sample guard
   reference   Balanced trim and peak detector, with tone disabled
   air         Experimental high-band synthesis at 48 kHz (neural build only)
+
+The optional run EQ sets 130, 350, 2300, 5000 and 10000 Hz (-4 to +4 dB).
+Reference always stays flat.
 
 High-rate mode suggests up to 192 kHz on capable wired devices. The graph
 makes the final choice. Normal mode follows the graph's negotiated rate.";
@@ -196,8 +199,24 @@ fn run() -> Result<()> {
         }
         Some("status") if tail.is_empty() || tail == ["--json"] => status(!tail.is_empty()),
         Some("run") => {
-            let (mode, high) = settings(tail)?;
-            graph::observe(Some(host::Host::acquire(mode, high)?))?;
+            let mut options = tail.to_vec();
+            let mut eq = None;
+            if let Some(i) = options
+                .iter()
+                .position(|a| a.starts_with(hifi_curve::eq::ARG))
+            {
+                let arg = options.remove(i);
+                let values = &arg[hifi_curve::eq::ARG.len()..];
+                hifi_curve::eq::parse(values)?;
+                eq = Some(values.to_owned());
+            }
+            let (mode, high) = settings(&options)?;
+            if mode == Profile::Reference && eq.is_some() {
+                return Err("Reference does not accept EQ".into());
+            }
+            let mut host = host::Host::acquire(mode, high)?;
+            host.eq = eq;
+            graph::observe(Some(host))?;
             Ok(())
         }
         Some("on") => service(true, tail),

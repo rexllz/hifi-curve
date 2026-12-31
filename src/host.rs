@@ -17,6 +17,7 @@ const LIBRARY: &str = "libhifi_curve.so";
 pub struct Host {
     pub profile: Profile,
     pub high: bool,
+    pub eq: Option<String>,
     library: PathBuf,
     runtime: PathBuf,
     _lock: File,
@@ -91,6 +92,7 @@ impl Host {
         Ok(Self {
             profile,
             high,
+            eq: None,
             library: library()?,
             runtime,
             _lock: lock,
@@ -114,6 +116,10 @@ impl Host {
             .env_remove("PIPEWIRE_CONFIG_DIR")
             .env_remove("PIPEWIRE_CONFIG_NAME")
             .env_remove("PIPEWIRE_CONFIG_PREFIX");
+        cmd.env_remove(hifi_curve::EQ_ENV);
+        if let Some(weights) = &self.eq {
+            cmd.env(hifi_curve::EQ_ENV, weights);
+        }
         // SAFETY: Only async-signal-safe Linux system calls and raw OS errors
         // run here after fork. Check the parent again to close the fork race.
         unsafe {

@@ -1,4 +1,6 @@
 //! Session controls for the installed Hi-Fi Curve. Never change login policy.
+#[path = "../../src/eq.rs"]
+mod eq;
 mod web;
 use serde_json::{Value, json};
 use std::{env, fs::File, path::PathBuf, process::Command, thread::sleep, time::Duration};
@@ -33,7 +35,7 @@ fn active(unit: &str) -> bool {
     run("systemctl", &["--user", "is-active", unit]).is_ok()
 }
 
-fn session_args() -> (Option<String>, bool) {
+fn session_args() -> (Option<String>, bool, Option<String>) {
     // The transient unit carries the actual arguments. The installed unit
     // expands its options from an environment file, so read only its argv.
     for unit in [PREVIEW, SERVICE] {
@@ -50,10 +52,18 @@ fn session_args() -> (Option<String>, bool) {
             let profile = args
                 .clone()
                 .find(|s| matches!(*s, "air" | "game" | "reference" | "balanced"));
-            return (profile.map(str::to_owned), args.any(|a| a == "--high-rate"));
+            let curve = args
+                .clone()
+                .find_map(|arg| arg.strip_prefix(eq::ARG))
+                .map(str::to_owned);
+            return (
+                profile.map(str::to_owned),
+                args.any(|a| a == "--high-rate"),
+                curve,
+            );
         }
     }
-    (None, false)
+    (None, false, None)
 }
 
 fn route() -> Result<Value> {
@@ -84,7 +94,7 @@ fn status() -> Result<Value> {
     let sink = outputs
         .iter()
         .find(|o| id.is_some() && o["id"].as_u64() == id);
-    let (configured, high) = session_args();
+    let (configured, high, curve) = session_args();
     let profile = outputs
         .iter()
         .find_map(|o| o["profile"].as_str())
@@ -92,7 +102,7 @@ fn status() -> Result<Value> {
         .unwrap_or("off");
     Ok(
         json!({"name":name,"volume":level,"muted":volume.contains("MUTED"),
-        "sink":sink,"profile":profile,"high":high}),
+        "sink":sink,"profile":profile,"high":high,"eq":curve}),
     )
 }
 
@@ -105,7 +115,7 @@ fn parse_mode(mode: &str) -> Result<(&str, bool)> {
     }
 }
 
-fn preview(profile: &str, high: bool) -> Result<()> {
+fn preview(profile: &str, high: bool, curve: Option<&str>) -> Result<()> {
     let file = binary()?;
     let unit = format!("--unit={PREVIEW}");
     let mut args = vec![
@@ -120,6 +130,10 @@ fn preview(profile: &str, high: bool) -> Result<()> {
     ];
     if high {
         args.push("--high-rate");
+    }
+    let arg = curve.map(|v| format!("{}{v}", eq::ARG));
+    if let Some(s) = &arg {
+        args.push(s);
     }
     run("systemd-run", &args)?;
     for _ in 0..12 {
@@ -139,8 +153,19 @@ fn preview(profile: &str, high: bool) -> Result<()> {
     Err("Filter did not attach. Check hifi-curve status.".into())
 }
 
-fn switch(mode: &str) -> Result<()> {
+fn switch(command: &str) -> Result<()> {
+    let (mode, requested) = command
+        .split_once('/')
+        .map_or((command, None), |(m, v)| (m, Some(v)));
     let (profile, high) = parse_mode(mode)?;
+    if let Some(values) = requested {
+        if matches!(profile, "reference" | "off") {
+            return Err("This profile has no EQ".into());
+        }
+        if values != "default" {
+            eq::parse(values)?;
+        }
+    }
     if profile == "air"
         && !run(binary()?.to_str().ok_or("Invalid path")?, &["--version"])?.contains("neural: true")
     {
@@ -155,18 +180,28 @@ fn switch(mode: &str) -> Result<()> {
     let before = status()?;
     let prior = before["profile"].as_str().unwrap_or("off");
     let old_high = before["high"] == true;
+    let previous_eq = before["eq"].as_str();
+    let curve = match requested {
+        Some("default") => None,
+        None if profile == prior => previous_eq,
+        values => values,
+    };
     let old = [PREVIEW, SERVICE].into_iter().find(|u| active(u));
     if old.is_none() && prior != "off" {
         return Err("Stop the foreground hifi-curve process first.".into());
     }
-    if profile == prior && high == old_high && (profile != "off" || old.is_none()) {
+    if curve == previous_eq
+        && profile == prior
+        && high == old_high
+        && (profile != "off" || old.is_none())
+    {
         return Ok(());
     }
     if let Some(unit) = old {
         run("systemctl", &["--user", "stop", unit])?;
     }
     if profile != "off"
-        && let Err(error) = preview(profile, high)
+        && let Err(error) = preview(profile, high, curve)
     {
         if active(PREVIEW) {
             run("systemctl", &["--user", "stop", PREVIEW])?;
@@ -175,7 +210,7 @@ fn switch(mode: &str) -> Result<()> {
             Some(SERVICE) => {
                 run("systemctl", &["--user", "start", SERVICE])?;
             }
-            Some(PREVIEW) if prior != "off" => preview(prior, old_high)?,
+            Some(PREVIEW) if prior != "off" => preview(prior, old_high, previous_eq)?,
             _ => (),
         }
         return Err(error);
@@ -227,7 +262,7 @@ fn main() -> Result<()> {
         }
         "serve" => web::serve()?,
         "help" | "--help" | "-h" => println!(
-            "hifi-control web | status | balanced[-high] | reference[-high] | game | air | off | mute | volume/0..100"
+            "hifi-control web | status | balanced[-high] | reference[-high] | game | air | off | mute | volume/0..100\nAppend /dB,dB,dB,dB,dB or /default to balanced, air or game."
         ),
         cmd => println!("{}", action(cmd)?),
     }

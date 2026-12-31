@@ -20,7 +20,7 @@ fn stimulus(rate: usize) -> Vec<Stereo> {
     x
 }
 
-fn measure(rig: &Rig, profile: Profile, rate: u32, quantum: u32) -> Result<i64> {
+fn measure(rig: &Rig, profile: Profile, rate: u32, quantum: u32, eq: Option<&str>) -> Result<i64> {
     let frames = rate as usize;
     let src = stimulus(frames);
     let wave = rig.home.path().join("stimulus.pcm");
@@ -115,6 +115,9 @@ fn measure(rig: &Rig, profile: Profile, rate: u32, quantum: u32) -> Result<i64> 
     let dry = first(2).ok_or("missing dry tap")?;
     let wet = first(0).ok_or("missing output tap")?;
     let mut fx = Engine::new(rate, profile);
+    if let Some(weights) = eq {
+        fx = fx.with_eq(hifi_curve::eq::parse(weights)?);
+    }
     let expected: Vec<_> = src.iter().map(|x| fx.process(*x)).collect();
     let lag = wet as i64 - dry as i64;
     ensure(data.len() >= dry.max(wet) + frames, "truncated taps")?;
@@ -166,7 +169,7 @@ pub fn tests(rig: &Rig, full: bool) -> Result<()> {
         // session, desktop metadata or hardware devices are accessible here.
         rig.metadata("clock.force-rate", rate)?;
         rig.metadata("clock.force-quantum", q)?;
-        let direct = measure(rig, Profile::Bypass, rate, q)?;
+        let direct = measure(rig, Profile::Bypass, rate, q, None)?;
         for profile in [
             Profile::Game,
             Profile::Balanced,
@@ -177,7 +180,7 @@ pub fn tests(rig: &Rig, full: bool) -> Result<()> {
                 continue;
             }
             let mut controller = rig.run(profile.name(), false)?;
-            let lag = measure(rig, profile, rate, q)?;
+            let lag = measure(rig, profile, rate, q, None)?;
             controller.stop()?;
             wait_for("filter teardown", || {
                 Ok(rig.status()?.iter().all(|n| n["profile"].is_null()))
@@ -188,6 +191,20 @@ pub fn tests(rig: &Rig, full: bool) -> Result<()> {
                 (0..=i64::from(q)).contains(&extra),
                 "graph exceeded one extra quantum",
             )?;
+        }
+        if rate == 48000 && q == 256 {
+            let weights = Some("1.25,-1,2,0.25,-0.75");
+            let mut controller = rig.run_with_eq("game", false, weights)?;
+            let lag = measure(rig, Profile::Game, rate, q, weights)?;
+            controller.stop()?;
+            wait_for("EQ teardown", || {
+                Ok(rig.status()?.iter().all(|n| n["profile"].is_null()))
+            })?;
+            ensure(
+                (0..=i64::from(q)).contains(&(lag - direct)),
+                "custom EQ exceeded the buffer budget",
+            )?;
+            eprintln!("PASS  custom Game EQ matched the standalone engine");
         }
     }
     Ok(())

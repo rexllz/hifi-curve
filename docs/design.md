@@ -51,11 +51,13 @@ Each fixed-pole, unit-peak bandpass is fed the original stereo signal. Its outpu
 | 5,000 Hz | 1.50 | 0.00 dB |
 | 10,000 Hz | 0.85 | +0.50 dB |
 
+A session EQ replaces the five fixed weights. Balanced and Air still adapt around them. Game uses only the requested weights and defaults to skipping the tone bank entirely. Reference always skips tone. Weights are set when the instance is created, before the audio callback.
+
 Every 20 ms a separate Q 1.4 bank sums left and right **power**. Anti-phase content is retained. The detector normalizes energy within each interval before updating a two-second exponential history. It waits for 15 active intervals, then moves shared coefficients with a roughly one-second time constant. A 0.5 dB dead band and progressively reduced weighting 20–34 dB below the strongest region suppress low-evidence changes. The sum of absolute adaptive weights is capped at 0.070. With unit-peak bandpasses that bounds the additive linear response at a fixed setting. Sustained quiet releases the history and brings adaptive weights back to zero. The fixed tone stays in place even for unfamiliar material.
 
 The reference is a preference derived from the centered median spectrum of seven short examples. The [reference data](../model/preference.csv) document it. This is a description of a recording's balance. Inverting a headphone response would require information about the actual headphone, fit and target.
 
-Balanced, Reference and Air use −2 dB trim, a linked detector with a nominal −1 dBFS ceiling, a moving peak queue, a short gain ramp and a 200 ms release. At 48 kHz the interpolation and ramp require 32 + 24 frames. This is an estimate of intersample peaks, without certification or a guarantee against later clipping. Game uses −5 dB of fixed headroom with linked sample protection and has no lookahead. It can still produce intersample overs on extreme signals. Unsupported rates outside 32–768 kHz pass through the DSP.
+Balanced, Reference and Air use −2 dB trim, a linked detector with a nominal −1 dBFS ceiling, a moving peak queue, a short gain ramp and a 200 ms release. At 48 kHz the interpolation and ramp require 32 + 24 frames. This is an estimate of intersample peaks, without certification or a guarantee against later clipping. Game defaults to flat unity gain. It divides both channels by the larger absolute sample when either exceeds full scale. This is a zero-lookahead sample guard. Boosting a hot signal can introduce distortion. The historical −5 dB stress-test result describes builds through 0.3. It can still produce intersample overs on extreme signals. Unsupported rates outside 32–768 kHz pass through the DSP.
 
 ## Audio-thread constraints
 

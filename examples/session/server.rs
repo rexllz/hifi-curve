@@ -179,8 +179,15 @@ impl Rig {
     }
 
     pub fn run(&self, profile: &str, high: bool) -> Result<Task> {
+        self.run_with_eq(profile, high, None)
+    }
+
+    pub fn run_with_eq(&self, profile: &str, high: bool, curve: Option<&str>) -> Result<Task> {
         let mut cmd = self.cmd(&self.bin);
         cmd.args(["run", profile]);
+        if let Some(eq) = curve {
+            cmd.arg(format!("--eq={eq}"));
+        }
         if high {
             cmd.arg("--high-rate");
         }
