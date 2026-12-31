@@ -49,9 +49,12 @@ fn session_args() -> (Option<String>, bool, Option<String>) {
             let mut args = args
                 .split(|b| *b == 0)
                 .filter_map(|s| std::str::from_utf8(s).ok());
-            let profile = args
-                .clone()
-                .find(|s| matches!(*s, "air" | "game" | "reference" | "balanced"));
+            let profile = args.clone().find(|s| {
+                matches!(
+                    *s,
+                    "air" | "eq" | "eq-air" | "air-only" | "game" | "reference" | "balanced"
+                )
+            });
             let curve = args
                 .clone()
                 .find_map(|arg| arg.strip_prefix(eq::ARG))
@@ -100,15 +103,55 @@ fn status() -> Result<Value> {
         .find_map(|o| o["profile"].as_str())
         .or(configured.as_deref())
         .unwrap_or("off");
+    let legacy = matches!(profile, "reference" | "game" | "balanced" | "air");
+    let (eq_on, air_on) = effects(profile);
+    let saved = if eq_on { curve.clone() } else { saved_curve() };
     Ok(
-        json!({"name":name,"volume":level,"muted":volume.contains("MUTED"),
+        json!({"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
         "sink":sink,"profile":profile,"high":high,"eq":curve}),
     )
 }
 
+fn effects(mode: &str) -> (bool, bool) {
+    (
+        matches!(mode, "eq" | "eq-air" | "balanced" | "game" | "air"),
+        matches!(mode, "air-only" | "eq-air" | "air"),
+    )
+}
+
+fn toggle(prior: &str, command: &str) -> Option<&'static str> {
+    let (mut eq, mut air) = effects(prior);
+    match command {
+        "eq-on" => eq = true,
+        "eq-off" => eq = false,
+        "air-on" => air = true,
+        "air-off" => air = false,
+        _ => return None,
+    }
+    Some(match (eq, air) {
+        (true, true) => "eq-air",
+        (true, false) => "eq",
+        (false, true) => "air-only",
+        (false, false) => "off",
+    })
+}
+
+fn curve_path() -> Option<PathBuf> {
+    Some(PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?).join("hifi-control.eq"))
+}
+
+fn saved_curve() -> Option<String> {
+    let value = std::fs::read_to_string(curve_path()?).ok()?;
+    eq::parse(&value).ok()?;
+    Some(value)
+}
+
 fn parse_mode(mode: &str) -> Result<(&str, bool)> {
     match mode {
-        "balanced" | "reference" | "game" | "air" | "off" => Ok((mode, false)),
+        "eq" | "eq-air" | "air-only" | "balanced" | "reference" | "game" | "air" | "off" => {
+            Ok((mode, false))
+        }
+        "eq-high" => Ok(("eq", true)),
         "balanced-high" => Ok(("balanced", true)),
         "reference-high" => Ok(("reference", true)),
         _ => Err("Unknown profile or incompatible rate request".into()),
@@ -157,20 +200,6 @@ fn switch(command: &str) -> Result<()> {
     let (mode, requested) = command
         .split_once('/')
         .map_or((command, None), |(m, v)| (m, Some(v)));
-    let (profile, high) = parse_mode(mode)?;
-    if let Some(values) = requested {
-        if matches!(profile, "reference" | "off") {
-            return Err("This profile has no EQ".into());
-        }
-        if values != "default" {
-            eq::parse(values)?;
-        }
-    }
-    if profile == "air"
-        && !run(binary()?.to_str().ok_or("Invalid path")?, &["--version"])?.contains("neural: true")
-    {
-        return Err("Air requires the neural build.".into());
-    }
     let lock = File::create(
         PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("No session")?)
             .join("hifi-control.lock"),
@@ -181,9 +210,24 @@ fn switch(command: &str) -> Result<()> {
     let prior = before["profile"].as_str().unwrap_or("off");
     let old_high = before["high"] == true;
     let previous_eq = before["eq"].as_str();
+    let (profile, high) = parse_mode(toggle(prior, mode).unwrap_or(mode))?;
+    if let Some(values) = requested {
+        if matches!(profile, "air-only" | "reference" | "off") {
+            return Err("This profile has no EQ".into());
+        }
+        if values != "default" {
+            eq::parse(values)?;
+        }
+    }
+    if effects(profile).1
+        && !run(binary()?.to_str().ok_or("Invalid path")?, &["--version"])?.contains("neural: true")
+    {
+        return Err("Air requires the neural build.".into());
+    }
     let curve = match requested {
         Some("default") => None,
         None if profile == prior => previous_eq,
+        None if matches!(profile, "eq" | "eq-air") => before["saved_eq"].as_str(),
         values => values,
     };
     let old = [PREVIEW, SERVICE].into_iter().find(|u| active(u));
@@ -214,6 +258,14 @@ fn switch(command: &str) -> Result<()> {
             _ => (),
         }
         return Err(error);
+    }
+    // Keep the last applied curve across bypass and Air-only in this login.
+    if let Some(path) = curve_path() {
+        if effects(profile).0 {
+            let _ = std::fs::write(path, curve.unwrap_or_default());
+        } else if effects(prior).0 {
+            let _ = std::fs::write(path, previous_eq.unwrap_or_default());
+        }
     }
     Ok(())
 }
@@ -262,7 +314,7 @@ fn main() -> Result<()> {
         }
         "serve" => web::serve()?,
         "help" | "--help" | "-h" => println!(
-            "hifi-control web | status | balanced[-high] | reference[-high] | game | air | off | mute | volume/0..100\nAppend /dB,dB,dB,dB,dB or /default to balanced, air or game."
+            "hifi-control web | status | eq-on | eq-off | air-on | air-off | off | mute | volume/0..100\nSelect eq, air-only or eq-air directly. Append /dB,dB,dB,dB,dB or /default to eq or eq-air."
         ),
         cmd => println!("{}", action(cmd)?),
     }
@@ -272,6 +324,21 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn toggles_keep_the_other_effect() {
+        for p in ["off", "eq", "air-only", "eq-air"] {
+            let (eq, air) = effects(p);
+            for (cmd, expected) in [
+                ("eq-on", (true, air)),
+                ("eq-off", (false, air)),
+                ("air-on", (eq, true)),
+                ("air-off", (eq, false)),
+            ] {
+                assert_eq!(effects(toggle(p, cmd).unwrap()), expected);
+            }
+        }
+    }
+
     #[test]
     fn validate_before_touching_playback() {
         for invalid in ["air-high", "game-high", "off-high", "unknown", "air; off"] {

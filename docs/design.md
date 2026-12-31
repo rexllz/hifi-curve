@@ -1,5 +1,11 @@
 # Playback design
 
+## Independent effects
+
+The live controls select direct routing, `eq`, `air-only` or `eq-air`. Both switches off removes the filter. Synthesis runs first at 48 kHz and adds 240 frames. Fixed EQ adds no buffering. With Air alone the tone stage is skipped. With both on the EQ runs even when the graph clock prevents synthesis. Only a stereo frame exceeding full scale is divided by its largest absolute sample. There is no gain envelope, fixed trim or oversampled peak detector on these paths. Peaks between samples remain possible.
+
+The older named profiles remain available to existing service files and the offline comparison player. The linked peak detector and adaptive behavior below apply only to those legacy profiles.
+
 ## Routing
 
 Hi-Fi Curve binds only playback nodes. On a sink event, the controller reads media class, device association, channel count and position, virtual status and the current graph's object number. It never uses a hardware serial number, program name, window title or a list of devices. A monitor or microphone source is never opened by the installed software.
@@ -25,7 +31,7 @@ During active listening, look for two return channels, one or more incoming stre
 ## Three distinct operations
 
 1. The desktop graph converts between client and hardware sample rates. With `--high-rate`, a wired output that advertises an appropriate raw stereo format gets a [node.rate suggestion](https://docs.pipewire.org/page_man_pipewire-props_7.html). PipeWire applies allowed rates when the graph can change safely. The controller never sets `clock.force-rate` on the desktop. Quanta are requests, too. Latency can change if a different graph schedule is selected.
-2. The detector reconstructs fractional samples using a 64-tap Blackman-windowed sinc at quarter and half sample offsets. Symmetry supplies the third phase. A conservative L1 bound skips the computation when it cannot change the gain. At 48 kHz this evaluates a 192 kHz time grid for peak detection only. Audio leaves at the current graph rate. Above 96 kHz it measures sample peaks directly.
+2. The legacy detector reconstructs fractional samples using a 64-tap Blackman-windowed sinc at quarter and half sample offsets. Symmetry supplies the third phase. A conservative L1 bound skips the computation when it cannot change the gain. At 48 kHz this evaluates a 192 kHz time grid for peak detection only. Audio leaves at the current graph rate. Above 96 kHz it measures sample peaks directly.
 3. Air predicts an upper-band envelope and adds newly synthesized content. It cannot recover the exact missing phases of a lossy source. It has an independent switch and is only active at 48 kHz.
 
 Client resamplers are controlled by their own hosts. The two filter endpoints request quality 8 where conversion applies. Clients can use different settings. For administrators who want the same quality across native and PulseAudio playback, a matching playback-only rule in the existing PipeWire client and pipewire-pulse configurations can be used. For example, the following optional fragment belongs under both `client.conf.d` and `pipewire-pulse.conf.d` in a user's PipeWire config directory.
@@ -51,7 +57,7 @@ Each fixed-pole, unit-peak bandpass is fed the original stereo signal. Its outpu
 | 5,000 Hz | 1.50 | 0.00 dB |
 | 10,000 Hz | 0.85 | +0.50 dB |
 
-A session EQ replaces the five fixed weights. Balanced and Air still adapt around them. Game uses only the requested weights and defaults to skipping the tone bank entirely. Reference always skips tone. Weights are set when the instance is created, before the audio callback.
+A session EQ replaces the five fixed weights. Legacy Balanced and Air still adapt around them. Game uses only the requested weights and defaults to skipping the tone bank entirely. Reference always skips tone. Weights are set when the instance is created, before the audio callback.
 
 Every 20 ms a separate Q 1.4 bank sums left and right **power**. Anti-phase content is retained. The detector normalizes energy within each interval before updating a two-second exponential history. It waits for 15 active intervals, then moves shared coefficients with a roughly one-second time constant. A 0.5 dB dead band and progressively reduced weighting 20–34 dB below the strongest region suppress low-evidence changes. The sum of absolute adaptive weights is capped at 0.070. With unit-peak bandpasses that bounds the additive linear response at a fixed setting. Sustained quiet releases the history and brings adaptive weights back to zero. The fixed tone stays in place even for unfamiliar material.
 

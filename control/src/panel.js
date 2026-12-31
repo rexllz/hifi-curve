@@ -1,13 +1,11 @@
 "use strict";
 const $ = id => document.getElementById(id);
-const profiles = [...document.querySelectorAll(".profiles button")];
 const key = location.hash.slice(1) || sessionStorage.getItem("session");
 if (key) sessionStorage.setItem("session",key);
 history.replaceState(null,"","/");
 let state, writing = false, dragging = false, sequence = 0;
-const title = s => s[0].toUpperCase()+s.slice(1);
+const title = s => ({"eq":"EQ","air-only":"Air","eq-air":"EQ + Air",bypass:"Direct",off:"Direct"})[s] || "Legacy · "+s;
 const khz = n => n ? (n/1000)+" kHz" : "—";
-const canRate = p => ["balanced","reference"].includes(p);
 
 // These are listening preferences. No measured headphone correction is implied.
 const presets = {
@@ -17,9 +15,7 @@ const presets = {
   "Open-ear":[1.5,0.5,0,-0.5,0], "Dialogue":[-1,-0.75,2,0.5,-0.5]
 };
 const centers=[130,350,2300,5000,10000], base=[.5,-.75,1,0,.5];
-const tunable = p => ["balanced","air","game"].includes(p);
-const defaults = p => ["balanced","air"].includes(p) ? base : presets.Flat;
-const weights = s => s.eq ? s.eq.split(",").map(Number) : defaults(s.profile);
+const weights = s => s.saved_eq ? s.saved_eq.split(",").map(Number) : base;
 let draft = null, reset = false;
 function edit(values,restore=false) {
   draft = values.slice(); reset=restore;
@@ -48,25 +44,20 @@ const bandsUI=centers.map((hz,index)=>{
   return [slider,label.querySelector("output")];
 });
 function displayEq(s) {
-  const p=s.profile, selected=tunable(p) ? p : "balanced";
   const db=draft||weights(s);
   for(const [button,gains] of chips) button.setAttribute("aria-pressed",db.every((v,i)=>v===gains[i]));
   bandsUI.forEach(([input,output],i)=>{
     input.value=db[i];
     output.textContent=(db[i]>0?"+":"")+Number(db[i]).toFixed(2)+" dB";
   });
-  $("eqStatus").textContent=draft?"Preview · not applied":s.eq?"Custom · selected":tunable(p)?"Profile default":"Inactive";
-  $("eqNote").textContent=selected==="game"?"Game has no fixed trim. Boosts can cause peak distortion.":"Balanced and Air gently adapt around this curve. Reference stays flat.";
-  $("apply").textContent="Apply to "+title(selected);
-  chart(db,s.sink?.filter_rate_hz>=44100 ? s.sink.filter_rate_hz : 48000);
+  $("eqStatus").textContent=draft?"Preview · not applied":s.eq_on?"Active":"Inactive";
+  $("eqNote").textContent="Large boosts may distort. Reduce boosts if you hear rough peaks.";
+  $("apply").textContent=s.eq_on?"Apply EQ":"Enable EQ";
+  chart(db,s.sink?.filter_rate_hz>=44100 ? s.sink.filter_rate_hz : 48000, !s.eq_on || !!draft);
 }
-$("reset").onclick=()=>edit(defaults(tunable(state.profile)?state.profile:"balanced"),true);
-$("apply").onclick=()=>{
-  const mode=tunable(state.profile)?state.profile:"balanced";
-  request(mode+(state.high&&canRate(mode)?"-high":"")+"/"+(reset?"default":draft.join(",")));
-};
-// Parallel bandpasses. This plot excludes dynamic gain and adaptation.
-function chart(db,rate) {
+$("reset").onclick=()=>edit(base,true);
+$("apply").onclick=()=>request(!draft?"eq-on":(state.air_on?"eq-air":"eq")+"/"+(reset?"default":draft.join(",")));
+function chart(db,rate,preview) {
   const bands=centers.map((f,i)=>[f,[.75,.9,1.15,1.5,.85][i],db[i]]);
   const scale=Math.max(2,Math.ceil(1.65*Math.max(...db.map(Math.abs))));
   $("topDb").textContent="+"+scale;
@@ -95,7 +86,7 @@ function chart(db,rate) {
   }
   $("path").setAttribute("d",line);
   $("area").setAttribute("d",line+"L848 128H52Z");
-  $("caption").textContent = (draft?"Preview at ":"Fixed EQ at ")+khz(rate)+" · excludes adaptation and peak protection";
+  $("caption").textContent = (preview?"EQ preview at ":"Fixed EQ at ")+khz(rate)+" · Air excluded";
 }
 function draw(s) {
   const out = s.sink, live = out?.running, p = s.profile;
@@ -110,18 +101,16 @@ function draw(s) {
   $("output").textContent = live ? khz(out.rate_hz) : "—";
   $("delay").textContent = routed && hz && out.algorithmic_delay_frames!=null ?
     (out.algorithmic_delay_frames*1000/hz).toFixed(2)+" ms" : "—";
-  $("off").setAttribute("aria-pressed",p==="off");
-  for (const btn of profiles) btn.setAttribute("aria-pressed",p===btn.value);
-  $("high").checked = s.high;
-  $("rateHelp").textContent = !canRate(p) ? "Available with Balanced and Reference" :
-    out?.wireless ? "Bluetooth keeps its negotiated rate" :
-    out?.best_high_rate_hz ? "Wired output · request up to "+khz(out.best_high_rate_hz) : "No higher rate advertised on this output";
+  $("legacy").hidden=!s.legacy;
+  $("eq").checked=s.eq_on;
+  $("air").checked=s.air_on;
   $("hint").textContent = out?.wireless && !out.eligible ? "Bluetooth route excluded. Check for headset call mode and switch to stereo for music." :
     !out?.eligible ? "Default route unavailable or excluded. Check the system audio panel." :
-    p==="off" ? "Direct playback. Select a profile to enable processing." :
+    p==="off" ? "Direct playback. Turn on EQ, Air or both." :
     !live ? title(p)+" selected. Start playback to check the actual rate." :
     !routed ? "No complete filter route on this output." :
-    actual!==p ? title(actual||"unknown")+" is active. Air requires a 48 kHz filter clock." :
+    s.air_on && hz && hz!==48000 ? "Air inactive at "+khz(hz)+". "+title(actual||"unknown")+" is active." :
+    actual!==p ? "Effective processing: "+title(actual||"unknown") :
     out.streams_into_filter+" filtered · "+out.direct_streams+" direct · "+out.active_filter_channels+" return channels";
   if (!dragging) {
     $("volume").value = s.volume ?? 0;
@@ -133,8 +122,7 @@ function draw(s) {
 function controls() {
   for (const el of document.querySelectorAll("button,input")) el.disabled = writing || !state;
   if (!state) return;
-  $("apply").disabled ||= !draft;
-  $("high").disabled ||= !canRate(state.profile);
+  $("apply").disabled ||= !draft && state.eq_on;
   $("volume").disabled ||= state.volume==null;
   $("mute").disabled ||= state.volume==null;
 }
@@ -149,7 +137,7 @@ async function request(action="status") {
     const s = await res.json();
     if (seq!==sequence) return;
     if (!res.ok) throw Error(s.error);
-    if (state && (state.profile!==s.profile || state.eq!==s.eq || (writing && action.includes("/") && !action.startsWith("volume/")))) {
+    if (state && (state.saved_eq!==s.saved_eq || (writing && action.includes("/") && !action.startsWith("volume/")))) {
       draft=null; reset=false;
     }
     state = s; draw(s);
@@ -164,6 +152,7 @@ async function request(action="status") {
       $("hint").textContent="Playback state unavailable.";
       $("live").classList.remove("active");
     }
+    if (state) draw(state);
     $("notice").textContent = state ? err.message : "Disconnected. Open the Web UI again from the volume menu.";
     $("notice").hidden = false;
     $("live").textContent = "Check connection";
@@ -171,9 +160,10 @@ async function request(action="status") {
     if (seq===sequence) { writing=false; controls(); }
   }
 }
-for (const btn of profiles) btn.onclick=()=>request(btn.value+(canRate(btn.value)&&state.high?"-high":""));
-$("off").onclick=()=>request("off");
-$("high").onchange=()=>request(state.profile+($("high").checked?"-high":""));
+for(const id of ["eq","air"]) {
+  $(id).onchange=()=>request(id+($(id).checked?"-on":"-off"));
+}
+$("legacy").onclick=()=>request("off");
 $("mute").onclick=()=>request("mute");
 $("volume").oninput=e=>{ dragging=true; $("level").textContent=e.target.value+"%"; };
 $("volume").onchange=e=>{ dragging=false; request("volume/"+e.target.value); };

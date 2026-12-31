@@ -1,6 +1,6 @@
 # Session controls
 
-Hi-Fi Curve 0.3 ships a Rust controller, a browser dashboard and an optional Noctalia panel. They use the same installed engine. Start by closing any foreground `hifi-curve run`. Keep the physical output selected.
+The development build ships a Rust controller, a browser dashboard and an optional Noctalia panel. They use the same installed engine. Start by closing any foreground `hifi-curve run`. Keep the physical output selected.
 
 ## Install
 
@@ -8,7 +8,7 @@ Use Linux with PipeWire, WirePlumber including `wpctl`, systemd user services an
 
 ### Prebuilt bundle
 
-The 0.3 binary targets x86-64 Linux with glibc 2.43 or newer. Check with `uname -m` and `getconf GNU_LIBC_VERSION`. Use the source build for other systems. Review the release and installer before running it. From a new download directory, run the following commands.
+The 0.3 binary has the original profile selector. Build from current source for independent switches. The 0.3 binary targets x86-64 Linux with glibc 2.43 or newer. Check with `uname -m` and `getconf GNU_LIBC_VERSION`. Use the source build for other systems. Review the release and installer before running it. From a new download directory, run the following commands.
 
 ```sh
 set -e
@@ -32,7 +32,7 @@ Use the [build prerequisites](../README.md#build-and-try). Choose one installer 
 | Command | Result |
 | --- | --- |
 | `./install.sh` | Engine, DSP library, user service and dashboard |
-| `./install.sh --control-only` | Only the dashboard and control command for an existing 0.2 or newer installation in `~/.local/bin` |
+| `./install.sh --control-only` | Only the dashboard and control command for the matching development engine in `~/.local/bin` |
 | `./install.sh --noctalia` | Standard install plus the enabled panel |
 | `./install.sh --bind-volume` | Standard install, enabled panel and middle-click action |
 | `./install.sh --noctalia-files` | Standard install and panel files, with enablement left to your desktop configuration |
@@ -41,32 +41,25 @@ Combine `--control-only` with a panel option to keep an existing engine. Source 
 
 ## Web UI
 
-Run `~/.local/bin/hifi-control web`. Select a profile to start processing. Changes can interrupt playback briefly. The profile covers eligible stereo devices. The dashboard follows the default device and refreshes every three seconds while visible. Actual input, output, profile and algorithm delay appear during playback. The chart describes the fixed EQ. Dynamic adjustments, trim and peak limiting are excluded. Air falls back to Balanced when the filter clock differs from 48 kHz. High-rate requests apply to Balanced and Reference on supported wired outputs.
+Run `~/.local/bin/hifi-control web`. Switch EQ and Air independently. Both off removes the session filter. Air adds 240 frames at 48 kHz. At any other graph rate Air alone passes through unchanged, and EQ + Air keeps only EQ. The switches show the request. Active effects and delay show the running route. The dashboard refreshes every three seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
 
 ![Session dashboard showing a stereo test signal](control.png)
 
-The controls run a transient user service. A profile change stops any active installed Hi-Fi Curve service for this session. **Off** stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
+The controls run a transient user service. A profile change stops any active installed Hi-Fi Curve service for this session. Turning both switches off stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
 
 ## Session equalizer
 
-In the 0.4 development build, choose a preset or drag the five sliders, then press **Apply**. The chart previews edits. Applying restarts the session filter and may interrupt audio briefly. **Reset** previews the profile default. Apply again to confirm. With Off or Reference selected the apply button explicitly starts Balanced. A different profile starts with its own defaults. Settings are shared by eligible stereo devices and expire with the session. Switching the rate preference alone retains the curve.
+Select one of eight presets or drag the sliders and press **Apply EQ** (or **Enable EQ**). Applying enables EQ and keeps Air as selected. Reset previews the original mild curve. The last applied weights are remembered in `$XDG_RUNTIME_DIR/hifi-control.eq` for this login, even across direct playback. The chart shows only the fixed EQ.
 
-| Profile | Default | Optional EQ |
-| --- | --- | --- |
-| Game | Unity, flat, zero lookahead | Fixed weights only |
-| Reference | Flat, no fixed trim and peak protection | None |
-| Balanced | Adaptive EQ, no fixed trim and peak protection | Replaces the starting curve, keeps adaptation |
-| Air | Balanced plus conditional 48 kHz synthesis | Same EQ behavior as Balanced |
-
-The eight presets are original listening preferences. Open-ear is a mild starting point, not calibration for a particular device. Adjust in small steps and check at matched loudness. Start at a lower listening level when upgrading. All profiles now use zero fixed trim. Dense or boosted material can trigger more peak reduction. Game limits overloads at sample instants only. If a boost sounds rough, reduce it or use Balanced.
+EQ and Air have no adaptive gain, fixed trim, lookahead or release. A stereo sample pair above full scale is scaled together for that frame only. This can distort loud peaks and leaves intersample overs possible. Reduce boosts if needed. The presets are listening preferences without device-specific calibration.
 
 The five weights are in dB at 130, 350, 2300, 5000 and 10000 Hz. Each accepts −4 to +4. The bands overlap, so actual response can exceed an individual weight. Examples for one session follow.
 
 ```sh
-hifi-control balanced/1.5,0.5,0,-0.5,0
-hifi-control balanced/default
+hifi-control eq/1.5,0.5,0,-0.5,0
+hifi-control eq/default
 hifi-control off
-hifi-curve run game --eq=0,-0.5,1,0,0
+hifi-curve run eq-air --eq=0,-0.5,1,0,0
 ```
 
 For a measured headphone correction, check the [AutoEq model index](https://github.com/jaakkopasanen/AutoEq/blob/master/results/INDEX.md). Different frequency centers and Q factors require an appropriate parametric equalizer. Avoid stacking corrections.
@@ -80,7 +73,7 @@ Run the panel installer while Noctalia is running. The optional middle-click act
 middle = "panel-toggle rexllz/hifi-curve:panel"
 ```
 
-Open the panel without a mouse using `noctalia msg panel-toggle rexllz/hifi-curve:panel`. The panel shows the effective filter rate, output rate and DSP delay. It can request profiles, toggle system mute and launch the Web UI. The [panel source](../noctalia/hifi-curve/) calls the controller by its installed path.
+Open the panel without a mouse using `noctalia msg panel-toggle rexllz/hifi-curve:panel`. The panel shows the effective filter rate, output rate and DSP delay. It can switch EQ and Air independently, toggle system mute and launch the Web UI. The [panel source](../noctalia/hifi-curve/) calls the controller by its installed path.
 
 In Niri you can open the dashboard directly. Add the shortcut inside your existing `binds` block, picking an unused key combination. Validate your changes with `niri validate`.
 
@@ -96,8 +89,9 @@ binds {
 | --- | --- |
 | `status` | JSON with selected profile, default device, volume, mute state and route |
 | `web` | Open a local dashboard |
-| `balanced`, `reference`, `game`, `air` | Select a session profile |
-| `balanced-high`, `reference-high` | Request up to 192 kHz |
+| `eq-on`, `eq-off`, `air-on`, `air-off` | Change one effect and keep the other |
+| `eq`, `air-only`, `eq-air` | Select an exact combination |
+| `eq-high` | Request up to 192 kHz |
 | `off` | Stop the preview or active user service for this session |
 | `mute`, `volume/35` | Toggle mute or set the default output to 35%. Range 0–100 |
 | `--version`, `--help` | Check installation and usage |

@@ -16,14 +16,13 @@ const HELP: &str = "Hi-Fi Curve — stereo playback on PipeWire + WirePlumber
   hifi-curve on [PROFILE] [--high-rate]   Enable the installed user service
   hifi-curve off                          Stop it and disable autostart
 
-Profiles
-  balanced    Light stereo-linked adaptation and oversampled peak detection
-  game        Flat at unity by default, no lookahead, linked sample guard
-  reference   Flat at unity with the same peak detector as Balanced
-  air         Experimental high-band synthesis at 48 kHz (neural build only)
+Effects
+  eq          Fixed five-band EQ (default)
+  air-only    Neural high-band synthesis at 48 kHz, bypass at other rates
+  eq-air      Air followed by EQ, EQ alone at other rates
 
 The optional run EQ sets 130, 350, 2300, 5000 and 10000 Hz (-4 to +4 dB).
-Reference always stays flat.
+Legacy profiles remain available for old service files.
 
 High-rate mode suggests up to 192 kHz on capable wired devices. The graph
 makes the final choice. Normal mode follows the graph's negotiated rate.";
@@ -47,9 +46,9 @@ fn settings(args: &[String]) -> Result<(Profile, bool)> {
             return Err("unexpected argument. See --help".into());
         }
     }
-    let profile = mode.unwrap_or(Profile::Balanced);
-    if high && matches!(profile, Profile::Air | Profile::Game) {
-        return Err("--high-rate can be combined with balanced or reference".into());
+    let profile = mode.unwrap_or(Profile::Eq);
+    if high && (profile.uses_air() || profile == Profile::Game) {
+        return Err("--high-rate can be combined with eq".into());
     }
     Ok((profile, high))
 }
@@ -211,8 +210,8 @@ fn run() -> Result<()> {
                 eq = Some(values.to_owned());
             }
             let (mode, high) = settings(&options)?;
-            if mode == Profile::Reference && eq.is_some() {
-                return Err("Reference does not accept EQ".into());
+            if matches!(mode, Profile::Reference | Profile::AirOnly) && eq.is_some() {
+                return Err("This selection does not accept EQ".into());
             }
             let mut host = host::Host::acquire(mode, high)?;
             host.eq = eq;
@@ -242,7 +241,7 @@ mod tests {
     fn defaults_are_local_and_synthesis_is_explicit() {
         let parse =
             |args: &[&str]| settings(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
-        assert_eq!(parse(&[]).unwrap(), (Profile::Balanced, false));
+        assert_eq!(parse(&[]).unwrap(), (Profile::Eq, false));
         assert_eq!(
             parse(&["--high-rate", "reference"]).unwrap(),
             (Profile::Reference, true)

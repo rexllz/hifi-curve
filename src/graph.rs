@@ -248,15 +248,9 @@ impl Graph {
                 .and_then(|n| n.process_frames)
                 .or_else(|| outlet.and_then(|n| n.process_frames));
             let rate = filter_rate.or(output.current_rate);
-            let effective = input.zip(rate).map(|((_, mode), rate)| {
-                if !(32000..=768000).contains(&rate) {
-                    Profile::Bypass
-                } else if mode == Profile::Air && rate != 48000 {
-                    Profile::Balanced
-                } else {
-                    mode
-                }
-            });
+            let effective = input
+                .zip(rate)
+                .map(|((_, mode), rate)| mode.effective(rate));
             outputs.push(json!({
                 "id": id,
                 "eligible": eligible,

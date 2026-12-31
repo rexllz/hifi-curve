@@ -7,7 +7,7 @@ StartLimitBurst=3
 
 [Service]
 Type=exec
-Environment=HIFI_CURVE_OPTIONS=balanced
+Environment=HIFI_CURVE_OPTIONS=eq
 EnvironmentFile=-%E/hifi-curve/service.conf
 ExecStart=%h/.local/bin/hifi-curve run $HIFI_CURVE_OPTIONS
 Restart=on-failure

@@ -171,6 +171,9 @@ pub fn tests(rig: &Rig, full: bool) -> Result<()> {
         rig.metadata("clock.force-quantum", q)?;
         let direct = measure(rig, Profile::Bypass, rate, q, None)?;
         for profile in [
+            Profile::Eq,
+            Profile::AirOnly,
+            Profile::EqAir,
             Profile::Game,
             Profile::Balanced,
             Profile::Reference,

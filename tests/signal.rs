@@ -211,3 +211,38 @@ fn protected_profiles_have_unity_gain_until_peaks_need_attenuation() {
         }
     }
 }
+
+#[test]
+fn fixed_eq_has_no_attack_or_release_and_no_adaptation() {
+    let mut eq = Engine::new(48000, Profile::Eq).with_eq([0.; 5]);
+    for _ in 0..5000 {
+        assert_eq!(eq.process([0.99, -0.2]), [0.99, -0.2]);
+    }
+    assert_eq!(eq.process([1.25, -0.625]), [1., -0.5]);
+    assert_eq!(eq.process([0.99, -0.2]), [0.99, -0.2]);
+    assert_eq!(eq.adjustment(), [0.; 5]);
+}
+
+#[cfg(feature = "neural")]
+#[test]
+fn air_and_eq_are_independent_and_follow_the_graph_clock() {
+    for rate in [44100, 48000, 96000, 192000] {
+        let mut air = Engine::new(rate, Profile::AirOnly);
+        let mut both = Engine::new(rate, Profile::EqAir);
+        let mut eq = Engine::new(rate, Profile::Eq);
+        let mut model = hifi_curve::neural::Stream::default();
+        let mut seed = 19;
+        let mut changed = false;
+        for _ in 0..12000 {
+            let x = [noise(&mut seed) * 0.2, 0.1];
+            let y = if rate == 48000 { model.push(x) } else { x };
+            assert_eq!(air.process(x), y);
+            let z = eq.process(y);
+            assert_eq!(both.process(x), z);
+            changed |= z != y;
+        }
+        assert!(changed);
+        assert_eq!(air.latency(), if rate == 48000 { 240 } else { 0 });
+        assert_eq!(both.latency(), air.latency());
+    }
+}

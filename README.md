@@ -11,7 +11,7 @@ Native PipeWire / PulseAudio compatibility / routed ALSA
                  │
       stereo bus for the chosen device
                  │
-      optional Air → tone → peak guard
+      optional Air → optional EQ → sample guard
                  │
         existing physical output
 ```
@@ -22,7 +22,7 @@ Native PipeWire / PulseAudio compatibility / routed ALSA
 
 The development build includes a [five-band EQ](docs/controls.md#session-equalizer) and removes fixed attenuation from every profile. Use the current source checkout and `./install.sh` for these features. The **0.3.0** download and tagged commands below still have the old Game curve and fixed −5 dB trim. Lower your listening level before comparing versions.
 
-The [Web UI and Noctalia panel](docs/controls.md) control session profiles, volume and the high-rate preference. The dashboard shows the negotiated rate and DSP delay while audio is playing. Noctalia and Niri are optional.
+The [Web UI and Noctalia panel](docs/controls.md) provide independent EQ and Air switches and volume controls. The dashboard shows the negotiated rate and DSP delay while audio is playing. Noctalia and Niri are optional.
 
 [Download the Linux x86-64 bundle](https://github.com/rexllz/hifi-curve/releases/download/v0.3.0/hifi-curve-0.3.0-linux-x86_64.tar.gz) for glibc 2.43+ and follow the [checksum and install instructions](docs/controls.md#prebuilt-bundle). To build from source with the prerequisites below, use the following commands.
 
@@ -50,22 +50,24 @@ git clone --branch v0.3.0 https://github.com/rexllz/hifi-curve.git
 cd hifi-curve
 cargo build --release --locked
 ./target/release/hifi-curve status
-./target/release/hifi-curve run balanced
+./target/release/hifi-curve run eq
 ```
 
 Keep the terminal open. Start playback in any normal client, then run the status command in a second terminal. Look for incoming streams, two active return channels and no unexpected direct streams. The status command distinguishes application formats, the estimated filter clock and the sink format. A confirmed DSP delay means the server reports the expected frame count. Press **Ctrl+C** to stop the foreground session. Leave the sound card selected in the desktop. A mixer can list an additional filter endpoint while it runs.
 
 The following commands are individual trials. Stop one before starting another.
 
-| Foreground command | Processing | Additional DSP delay at 48 kHz |
+| Command | Processing | Additional DSP delay at 48 kHz |
 | --- | --- | ---: |
-| `hifi-curve run balanced` | Five fixed bands, slow linked adaptation and peak guard | 1.17 ms |
-| `hifi-curve run game` | Flat, unity gain with a linked sample guard, requests 128 frames at 48 kHz | 0 ms |
-| `hifi-curve run reference` | Flat tone, no fixed trim and the same peak guard as Balanced | 1.17 ms |
-| `hifi-curve run air` | Experimental synthesis at 48 kHz, then Balanced | 6.17 ms |
-| `hifi-curve run balanced --high-rate` | Suggest up to 192 kHz on a capable wired device | Depends on the negotiated rate |
+| `hifi-control off` | Both off, remove session filters | 0 ms |
+| `hifi-curve run eq` | Fixed five-band EQ | 0 ms |
+| `hifi-curve run air-only` | Neural synthesis alone | 5 ms |
+| `hifi-curve run eq-air` | Air followed by fixed EQ | 5 ms |
+| `hifi-curve run eq --high-rate` | Suggest up to 192 kHz on a capable wired device | 0 ms |
 
-To include Air in a source build, use `cargo build --release --locked --features neural`. The default cargo build omits the FFT dependency and the model. The per-user installer includes both for easy comparison and leaves Air switched off. At rates other than 48 kHz the Air profile uses Balanced. High-rate preference is available with Balanced and Reference. For exact unprocessed routing, exit the foreground program or stop the service.
+The two switches cover normal stereo playback across applications. Neither adds fixed attenuation, adaptive EQ or a lookahead limiter. If a stereo frame exceeds full scale, only that frame is scaled to fit. Large boosts can still cause distortion and intersample overs. The old `balanced`, `reference`, `game` and `air` commands keep their previous behavior for compatibility, including the older limiter where applicable.
+
+To include Air in a source build, use `cargo build --release --locked --features neural`. The default cargo build omits the FFT dependency and the model. The per-user installer includes both for easy comparison and leaves Air switched off. Outside 48 kHz, Air is inactive and EQ follows its own switch. For exact unprocessed routing, exit the foreground program or stop the service.
 
 ## Install for one user
 
@@ -79,9 +81,9 @@ The installer copies both commands, the DSP library and a user unit. It preserve
 After stopping the foreground process, choose any of the following user-service actions.
 
 ```sh
-hifi-curve on balanced
-hifi-curve on game
-hifi-curve on balanced --high-rate
+hifi-curve on eq
+hifi-curve on air-only
+hifi-curve on eq --high-rate
 hifi-curve status --json
 hifi-curve off
 ```
@@ -101,7 +103,7 @@ To remove the [optional controls](docs/controls.md#remove-the-integration), stop
 * Device-backed stereo FL/FR sinks are eligible. A two-channel sink without positions is accepted. Mono headset calls, true surround sinks, existing virtual endpoints and microphone chains are left alone. A game already downmixed to stereo is eligible. Stereo Bluetooth can be processed before encoding. No codec, profile, volume or default device is chosen by the program.
 * ALSA hardware-exclusive, encoded passthrough, manual JACK connections, unusual policies, virtual-device chains and role-specific routing can bypass the effect. Check actual links. A direct path is useful for bit-transparent listening. The active filter changes samples.
 * `--high-rate` checks advertised raw stereo formats, in order 192, 176.4, 96 and 88.2 kHz. It sets a PipeWire rate suggestion only on eligible wired outputs. The graph may decline it while busy or if a rate is absent from the server's allowed set. A filter can influence the shared graph quantum and rate when active. Source and sink formats can differ. `status` reports negotiated PCM formats, which do not identify the original master or prove a downstream DAC clock.
-* At 44.1/48 kHz, 4× windowed-sinc interpolation estimates peaks between samples. At 88.2/96 kHz it uses 2×. This detector leaves samples at the graph rate. The transport conversion for a higher-rate graph is performed by PipeWire. The optional recommendations in [the design notes](docs/design.md) describe resampling quality settings. No process forces system metadata.
+* In legacy peak-protected profiles at 44.1/48 kHz, 4× windowed-sinc interpolation estimates peaks between samples. At 88.2/96 kHz it uses 2×. This detector leaves samples at the graph rate. The transport conversion for a higher-rate graph is performed by PipeWire. The optional recommendations in [the design notes](docs/design.md) describe resampling quality settings. No process forces system metadata.
 * There is no universal measured headphone correction. The reference describes a musical preference from seven example excerpts. Low-bitrate artifacts, channel mapping errors and headset call mode need separate diagnosis.
 
 ## Troubleshooting
@@ -109,9 +111,9 @@ To remove the [optional controls](docs/controls.md#remove-the-integration), stop
 | Symptom | First check |
 | --- | --- |
 | No effect in a game or browser | Run `hifi-curve status` during playback. Confirm a stereo device, incoming streams and both return links. Check for a direct or exclusive route. |
-| The DAC stays at 48 kHz | Check the negotiated sink rate separately from the client format. Stop other playback before trying `balanced --high-rate`. A 192 kHz transport cannot recover lost frequencies. |
+| The DAC stays at 48 kHz | Check the negotiated sink rate separately from the client format. Stop other playback before trying `eq --high-rate`. A 192 kHz transport cannot recover lost frequencies. |
 | The sound becomes dull during calls | Check the Bluetooth profile and channel count. The filter skips headset call mode. |
-| Air sounds harsh or changes little | Compare with Balanced at matched loudness. Air only synthesizes at 48 kHz with sufficient evidence of a cutoff. |
+| Air sounds harsh or changes little | Toggle Air at matched loudness. Air only synthesizes at 48 kHz with sufficient evidence of a cutoff. |
 | Silence or unexpected volume | Lower the volume and stop the foreground process or run `hifi-curve off`. Confirm normal direct playback before restarting. |
 
 ## Evidence

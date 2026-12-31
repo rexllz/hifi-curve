@@ -29,7 +29,7 @@ impl Plugin for Curve {
             PortDescriptor::control_input("Profile")
                 .integer()
                 .with_default(PortDefault::Zero)
-                .with_bounds(0., 4.),
+                .with_bounds(0., (Profile::ALL.len() - 1) as f32),
             PortDescriptor::control_output("latency")
                 .integer()
                 .with_bounds(0., 512.),

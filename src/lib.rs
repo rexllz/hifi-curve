@@ -27,15 +27,22 @@ pub enum Profile {
     Reference = 2,
     Air = 3,
     Bypass = 4,
+    // Keep the original LADSPA indices for older clients and offline comparisons.
+    Eq = 5,
+    AirOnly = 6,
+    EqAir = 7,
 }
 
 impl Profile {
-    pub const ALL: [Self; 5] = [
+    pub const ALL: [Self; 8] = [
         Self::Balanced,
         Self::Game,
         Self::Reference,
         Self::Air,
         Self::Bypass,
+        Self::Eq,
+        Self::AirOnly,
+        Self::EqAir,
     ];
 
     pub fn name(self) -> &'static str {
@@ -45,30 +52,56 @@ impl Profile {
             Self::Reference => "reference",
             Self::Air => "air",
             Self::Bypass => "bypass",
+            Self::Eq => "eq",
+            Self::AirOnly => "air-only",
+            Self::EqAir => "eq-air",
         }
     }
 
     pub fn available(self) -> bool {
-        self != Self::Air || cfg!(feature = "neural")
+        !self.uses_air() || cfg!(feature = "neural")
+    }
+
+    pub fn uses_air(self) -> bool {
+        matches!(self, Self::Air | Self::AirOnly | Self::EqAir)
+    }
+
+    fn adaptive(self) -> bool {
+        matches!(self, Self::Balanced | Self::Air)
+    }
+
+    pub fn effective(self, rate: u32) -> Self {
+        if !(32000..=768000).contains(&rate) {
+            return Self::Bypass;
+        }
+        if self.uses_air() && rate != 48000 {
+            return match self {
+                Self::Air => Self::Balanced,
+                Self::EqAir => Self::Eq,
+                _ => Self::Bypass,
+            };
+        }
+        self
     }
 
     /// Algorithmic buffering in stereo frames, independent of host metadata.
     pub fn delay_frames(self, rate: u32) -> usize {
-        if !(32000..=768000).contains(&rate) || matches!(self, Self::Game | Self::Bypass) {
-            return 0;
-        }
+        let profile = self.effective(rate);
+        let frames = match profile {
+            Self::Balanced | Self::Air | Self::Reference => peak::delay_frames(rate),
+            _ => 0,
+        };
         #[cfg(feature = "neural")]
-        if self == Self::Air && rate == 48000 {
-            return peak::delay_frames(rate) + neural::N;
+        if profile.uses_air() {
+            return frames + neural::N;
         }
-        peak::delay_frames(rate)
+        frames
     }
 }
 
 pub struct Engine {
     profile: Profile,
     rate: u32,
-    supported: bool,
     tone: Tone,
     custom_eq: bool,
     peak: Peak,
@@ -78,14 +111,13 @@ pub struct Engine {
 
 impl Engine {
     pub fn new(rate: u32, profile: Profile) -> Self {
-        let supported = (32000..=768000).contains(&rate);
+        let profile = profile.effective(rate);
         let requested_rate = rate;
         let rate = rate.clamp(32000, 768000);
         Self {
             profile,
             rate: requested_rate,
-            supported,
-            tone: Tone::new(rate, profile != Profile::Game),
+            tone: Tone::new(rate, profile.adaptive()),
             custom_eq: false,
             peak: Peak::new(rate),
             #[cfg(feature = "neural")]
@@ -120,16 +152,17 @@ impl Engine {
 
     #[cfg(target_os = "linux")]
     pub(crate) fn set_profile(&mut self, profile: Profile) {
+        let profile = profile.effective(self.rate);
         if self.profile != profile {
             self.reset();
-            self.tone.set_adaptive(profile != Profile::Game);
+            self.tone.set_adaptive(profile.adaptive());
             self.profile = profile;
         }
     }
 
     #[inline]
     pub fn process(&mut self, input: Stereo) -> Stereo {
-        if self.profile == Profile::Bypass || !self.supported {
+        if self.profile == Profile::Bypass {
             return input;
         }
         // Contain invalid samples before they can poison recursive state.
@@ -141,20 +174,23 @@ impl Engine {
             }
         });
         #[cfg(feature = "neural")]
-        let x = if self.profile == Profile::Air {
+        let x = if self.profile.uses_air() {
             self.air.as_mut().map_or(x, |air| air.push(x))
         } else {
             x
         };
-        let wet = if self.profile == Profile::Reference
+        let wet = if matches!(self.profile, Profile::Reference | Profile::AirOnly)
             || (self.profile == Profile::Game && !self.custom_eq)
         {
             x
         } else {
             self.tone.process(x)
         };
-        if self.profile == Profile::Game {
-            // No lookahead or channel-dependent limiter on the game path.
+        if matches!(
+            self.profile,
+            Profile::Game | Profile::Eq | Profile::AirOnly | Profile::EqAir
+        ) {
+            // Touch only an overflowing stereo frame. No envelope or recovery tail.
             let y = wet;
             let divisor = y[0].abs().max(y[1].abs()).max(1.);
             return y.map(|v| v / divisor);
