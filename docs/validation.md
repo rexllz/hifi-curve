@@ -1,5 +1,7 @@
 # Hi-Fi Curve 0.2 validation
 
+This page documents an older release. See [Air 2](adaptive.md) and [playback checks](integration.md) for the current source build.
+
 The aim of this release is to reduce unwanted high-frequency synthesis. The fixed tone, default profile and [1,768 learned parameters](../model/README.md) are unchanged. The new gate checks for a locally abrupt cutoff at 200 Hz resolution in the existing FFT. It requires sustained energy immediately below the edge and a quiet region above it. The gate scales an optional residual. Balanced continues to process stereo playback even when no cutoff is present.
 
 ## New recordings
