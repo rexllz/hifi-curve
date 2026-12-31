@@ -1,8 +1,8 @@
-# Product guide
+# Otofex product page
 
 [English](https://rexllz.github.io/hifi-curve/?lang=en) · [中文](https://rexllz.github.io/hifi-curve/?lang=zh)
 
-Build a single offline page on Linux from the repository root. Packaging requires FFmpeg with libmp3lame, AAC and libopus. The built page needs only a browser. The [Rust packager](../examples/guide.rs) embeds the audio, plots, [dashboard screenshot](../docs/control.png), CSS, script and example routing decisions. Opening the source template directly omits the generated sections.
+Build the single-file offline Otofex showcase page on Linux from the repository root. Packaging requires FFmpeg with libmp3lame, AAC and libopus. The built page needs only a browser. The [Rust packager](../examples/guide.rs) embeds the audio, plots, [dashboard screenshot](../docs/control.png), CSS, script, logo and example routing decisions. Opening the source template directly omits the generated sections.
 
 ```sh
 cargo test --release --locked --features neural --example guide

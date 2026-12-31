@@ -20,7 +20,7 @@
   }
   function audioCaption() {
     const example = sampleCase();
-    $("inputLabel").textContent = example.id === "cut" ? tr("10 kHz cut","截掉高频") : tr("Decoded","压缩后");
+    $("inputLabel").textContent = example.id === "cut" ? tr("10 kHz cut","截掉高频") : tr("Compressed","压缩音源");
     $("fraction").textContent = example.identical ? tr("A = B · unchanged","A = B · 原样通过") :
       tr("Air 2 active ", "Air 2 参与 ") + example.activity.toFixed(1) + "%";
   }
@@ -374,7 +374,7 @@
   }
   function language() {
     document.documentElement.lang = zh ? "zh-CN" : "en";
-    document.title = tr("Hi-Fi Curve · Listen first","Hi-Fi Curve · Linux 桌面音效试听");
+    document.title = tr("Otofex · Everyday audio, ready for Hi-Fi","Otofex · 不用找无损，普通音源开箱就好听");
     $("lang").textContent = tr("中文", "English");
     $("lang").lang = tr("zh-CN","en");
     for (const e of all("[data-zh]")) e.textContent = tr(e.dataset.en,e.dataset.zh);
