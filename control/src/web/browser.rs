@@ -3,32 +3,9 @@
 use super::{Duration, Instant, Method, Result, Server, respond};
 use crate::{eq, playback, presets};
 use serde_json::{Value, json};
-use std::{
-    fs,
-    os::unix::fs::PermissionsExt,
-    process::{Child, Command},
-};
-
-struct Firefox(Child);
-impl Drop for Firefox {
-    fn drop(&mut self) {
-        // Give the browser time to stop and reap its content processes.
-        if matches!(self.0.try_wait(), Ok(None)) {
-            let _ = Command::new("kill")
-                .arg("-TERM")
-                .arg(self.0.id().to_string())
-                .status();
-            for _ in 0..40 {
-                if matches!(self.0.try_wait(), Ok(Some(_))) {
-                    return;
-                }
-                std::thread::sleep(Duration::from_millis(50));
-            }
-        }
-        let _ = self.0.kill();
-        let _ = self.0.wait();
-    }
-}
+use std::{fs, os::unix::fs::PermissionsExt};
+#[path = "../../../tests/fixtures/firefox.rs"]
+mod firefox;
 
 fn sample() -> Value {
     let sink = json!({
@@ -59,42 +36,12 @@ fn sample() -> Value {
 fn dashboard_recovers_and_rejects_stale_gestures() -> Result<()> {
     let dir = tempfile::tempdir()?;
     let home = dir.path();
-    fs::create_dir(home.join("profile"))?;
-    fs::write(
-        home.join("profile/user.js"),
-        concat!(
-            include_str!("../../../tests/browser-prefs.js"),
-            "\nuser_pref(\"browser.dom.window.dump.enabled\", true);\n"
-        ),
-    )?;
-    let events = home.join("events");
     let server = Server::http(("127.0.0.1", 0))?;
     let host = server.server_addr().to_string();
     fs::set_permissions(home, fs::Permissions::from_mode(0o700))?;
     let origin = format!("http://{host}");
     let mut launch = Some(super::launch_page(home, &origin, "fixture")?);
-    let mut browser = Firefox(
-        Command::new("firefox")
-            .env_clear()
-            .env("PATH", std::env::var_os("PATH").unwrap_or_default())
-            .env("HOME", home)
-            .env("TMPDIR", home)
-            .env("XDG_RUNTIME_DIR", home)
-            .env(
-                "DBUS_SESSION_BUS_ADDRESS",
-                format!("unix:path={}/bus", home.display()),
-            )
-            .env(
-                "PULSE_SERVER",
-                format!("unix:{}/pulse/native", home.display()),
-            )
-            .env("MOZ_HEADLESS", "1")
-            .args(["--no-remote", "-headless", "-profile"])
-            .arg(home.join("profile"))
-            .arg(launch.as_ref().unwrap().path())
-            .stdout(fs::File::create(&events)?)
-            .spawn()?,
-    );
+    let mut browser = firefox::Firefox::start(home, launch.as_ref().unwrap().path())?;
     let html = include_str!("../index.html").replace(
         "<script src=\"/panel.js\"",
         "<script src=\"/fixture.js\" defer></script><script src=\"/panel.js\"",
@@ -152,16 +99,12 @@ fn dashboard_recovers_and_rejects_stale_gestures() -> Result<()> {
                 _ => respond(req, 404, "text/plain", String::new()),
             }
         }
-        let log = fs::read_to_string(&events)?;
-        if let Some(msg) = log.lines().find_map(|s| s.strip_prefix("DASHBOARD ")) {
+        if let Some(msg) = browser.message("DASHBOARD ")? {
             return if msg == "pass" && launch.is_none() {
                 Ok(())
             } else {
-                Err(msg.to_owned().into())
+                Err(msg.into())
             };
-        }
-        if browser.0.try_wait()?.is_some() {
-            return Err("test browser closed early".into());
         }
     }
     Err("no dashboard test result from Firefox".into())

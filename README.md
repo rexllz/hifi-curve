@@ -54,6 +54,8 @@ Prefer to try the engine without installing? Follow [foreground playback](docs/c
 
 ## Troubleshooting
 
+**Different controls after building from source?** The [current dashboard and panel](docs/controls.md) combine the Air switch and mode picker. Select **Air** (Classic), **Air+** (Air 2) or **Film**. Select the highlighted button again to turn off enhancement and keep your EQ setting. Expand **Demo** for playback.
+
 | Symptom | What to check |
 | --- | --- |
 | No change | Run `~/.local/bin/hifi-curve status` during playback. Exclusive audio and streams pinned directly to hardware can bypass the filter. |

@@ -32,6 +32,7 @@ canvas{display:block;width:100%;height:115px}.time{justify-content:space-between
 .play[aria-pressed=true]{outline:2px solid var(--gold);outline-offset:3px}#stop{background:transparent}#source{color:var(--gold)}
 .transport{margin:14px 0 19px;gap:9px}.transport button,.transport label{font-size:.9rem}.transport input{width:88px;vertical-align:middle;max-width:32vw}
 .status{display:flex;align-items:center;gap:20px;border-top:1px solid var(--edge);padding-top:18px}
+.status .row{column-gap:clamp(9px,2vw,22px)}
 .numeral{font:640 1.96rem/1.12 ui-monospace,monospace;color:var(--ice);letter-spacing:-.035em}#action{flex:1}
 aside label:not(.check){display:block;color:var(--soft);font-size:.87rem;margin:17px 0 6px;font-weight:600}aside select{width:100%;font-size:.94rem}
 .check{display:flex;gap:9px;align-items:center;font-size:.93rem;margin:15px 0 10px}.check input{width:17px;height:17px;margin:0}
@@ -70,14 +71,19 @@ footer{font-size:.82rem;padding-bottom:32px;overflow-wrap:anywhere}footer p{colo
 <div class="row"><button id="guessA" disabled>X = A</button><button id="guessB" disabled>X = B</button><button id="equal" data-t="tie" hidden disabled></button></div>
 </div>
 <div id="reading">
-<div class="status"><div><div class="numeral" id="duty"></div><small class="muted" id="dutyLabel"></small></div><div id="action" class="note"></div></div>
+<div class="status">
+<div class="row">
+<div id="sideA" hidden><div class="numeral" id="dutyA"></div><small class="muted" id="dutyLabelA"></small></div>
+<div><div class="numeral" id="duty"></div><small class="muted" id="dutyLabel"></small></div>
+</div>
+<div id="action" class="note"></div></div>
 <div id="meter" class="numbers"></div></div>
 <p id="message" role="status"></p>
 </article>
 <aside>
 <div class="wide"><div class="over" data-t="setup"></div><h2 data-t="experiment"></h2></div>
 <div><label for="damage" data-t="signal"></label><select id="damage"><option value="1" data-t="low"></option><option value="0" data-t="none"></option></select></div>
-<div><label for="pair" data-t="what"></label><select id="pair"><option data-t="pair0"></option><option data-t="pair1"></option><option data-t="pair2"></option><option data-t="pair3"></option><option data-t="pair4"></option></select><p class="note" id="setupNote" data-t="filmDelay" hidden></p></div>
+<div><label for="pair" data-t="what"></label><select id="pair"></select><p class="note" id="setupNote" data-t="filmDelay" hidden></p></div>
 <div><label for="route" data-t="sim"></label><select id="route"><option data-t="wire"></option><option data-t="bt"></option><option data-t="mixed"></option><option data-t="unknown"></option></select></div>
 <div><label class="check"><input type="checkbox" id="match" checked><span data-t="match"></span></label><p id="matchNote" class="note"></p></div>
 <div class="wide"><button id="prefer" disabled data-t="preference"></button><button id="blind" disabled data-t="test"></button><p class="note" id="score" aria-live="polite"></p></div>
@@ -102,8 +108,8 @@ excerpt:["Excerpt start (seconds)","片段起点（秒）"],stop:["Stop","停止
 listenAll:["Play A, B and X. Which one does X match?","播放 A、B 和 X，再选出 X 和哪一段相同。"],
 setup:["02 / Settings","02 / 设置"],experiment:["Choose a comparison","选一种对比"],
 signal:["Input to both versions","两边使用的音源"],low:["Simulated 10 kHz cutoff","模拟缺失 10 kHz 以上的高频"],none:["As recorded","原片段，不模拟损失"],
-what:["A and B","对比内容"],pair0:["Direct → Air 2","原声 → Air 2"],pair1:["Direct → EQ","原声 → EQ"],pair2:["EQ → EQ + Air 2","EQ → EQ + Air 2"],pair3:["Direct → EQ + Air 2","原声 → EQ + Air 2"],pair4:["Classic → Air 2","第一代 → Air 2"],
-sim:["Air 2 route simulation","模拟 Air 2 的播放环境"],wire:["One stereo player · wired","单路立体声 · 有线"],bt:["One stereo player · wireless","单路立体声 · 蓝牙"],mixed:["Two players at once","两路音频同时播放"],unknown:["Unknown source format","无法确认输入格式"],
+what:["A and B","对比内容"],
+sim:["Playback route","模拟播放环境"],wire:["One stereo player · wired","单路立体声 · 有线"],bt:["One stereo player · wireless","单路立体声 · 蓝牙"],mixed:["Two players at once","两路音频同时播放"],unknown:["Unknown source format","无法确认输入格式"],
 match:["Match loudness","响度对齐"],matched:["Louder clips are turned down for comparison. The meters show the original levels.","只在试听页降低较响的版本来公平对比。下方读数为对齐前的数值。"],
 unmatched:["Original levels with a common safety margin. A louder clip can seem clearer.","各版本仅保留相同的峰值余量。声音变大时，听起来也可能更清晰。"],
 quiet:["Too quiet to match reliably. Using the same safe gain for every clip.","片段太安静，无法可靠对齐。所有版本使用相同增益。"],
@@ -113,18 +119,18 @@ preferencePrompt:["Listen to 1 and 2, then choose the one you prefer. The order 
 pick:["Prefer ","选 "],tie:["Tie","平手"],picks:["Your choices","你的选择"],personal:["For this excerpt only.","只代表你对这段声音的偏好。"],
 filmSubtitle:["The clips start on the same beat. Listen for detail, sharpness and any extra hiss.","两段已对齐起点。留意细节、齿音和有没有多出的沙沙声。"],
 filmDelay:["The clips are aligned here. Film buffers about 90 ms on Linux and can affect lip sync.","试听已消除时间差。Linux 上 Film 缓冲约 90 毫秒，可能影响音画同步。"],
-filmInstruction:["Film checks the high notes proposed by Air 2 against later sounds. Try both the simulated cutoff and your own recording. Keep the version you prefer. A tie favors the faster option for daily use.","Film 会多听后面的一小段，再调整 Air 2 准备补的高频。先试模拟损失，再用自己的录音关掉模拟。反复听都分不出偏好时，日常可以选延时较短的普通版。"],
+filmInstruction:["Film checks the high notes proposed by Air+ against later sounds. Try both the simulated cutoff and your own recording. Keep the version you prefer. A tie favors the faster option for daily use.","Film 会多听后面的一小段，再调整 Air+ 准备补的高频。先试模拟损失，再用自己的录音关掉模拟。反复听都分不出偏好时，日常可以选延时较短的普通版。"],
 cancel:["End blind test","退出盲听"],
 guide:["03 / Listening notes","03 / 怎么听"],try:["Listen for the cymbals.","先听镲片的尾音。"],
-instruction:["Play A twice, then B. Try the original for context. Switch off the simulated cutoff to hear what Air 2 does to the intact clip.","先点两次 A，再点 B，最后听原片段。关掉模拟损失，再比较 Air 2 对正常音源的影响。"],
+instruction:["Play A twice, then B. Try the original for context. Switch off the simulated cutoff to hear the effect on the intact clip.","先点两次 A，再点 B，最后听原片段。关掉模拟损失，听听同样的处理对原片段有什么影响。"],
 before:["Before you compare","试听前先确认"],
 caution:["Turn off any system effects to avoid a second pass. The browser renders 48 kHz audio here. The route menu simulates decisions without changing your devices.","先关闭系统里的音效，避免处理两次。页面按 48 kHz 渲染。播放环境菜单只模拟判断条件，不会更改设备。"],
 blindnote:["The six choices hide the names, balance the order and allow a tie. ABX asks whether X matches A or B. Both use matched loudness. Results stay on this page.","6 轮偏好测试隐藏版本名称，轮换左右顺序，可选平手。ABX 让你判断 X 和 A、B 中哪一段相同。两种测试都对齐响度，结果只留在本页。"],
-credit:["The demo comes from the Classic training set. Use it for listening only. You can also open a mono or stereo file and select up to 20 seconds. Files stay in this tab.","示例来自第一代模型的训练集，只用于试听。也可以打开自己的单声道或立体声音频，每次试听最长 20 秒。文件仅在当前标签页处理。"],
+credit:["Air uses Classic. Air+ uses Air 2. The demo comes from the Classic training set. Use it for listening only. You can also open a mono or stereo file and select up to 20 seconds. Files stay in this tab.","Air 对应 Classic，Air+ 对应 Air 2。示例来自 Classic 训练集，只用于试听。也可以打开自己的单声道或立体声音频，每次试听最长 20 秒。文件仅在当前标签页处理。"],
 learn:["Product guide","使用指南"],licenses:["Project and dependency licenses","项目及依赖许可"],
-dry:["Direct","原声"],cut:["10 kHz cut","限带音源"],classic:["Classic","第一代"],active:["Air 2 activity","Air 2 工作占比"],flat:["Fixed EQ","固定 EQ"],filmActive:["Film activity","Film 工作占比"],
+dry:["Direct","原声"],cut:["10 kHz cut","限带音源"],active:["Air+ activity","Air+ 工作占比"],flat:["Fixed EQ","固定 EQ"],filmActive:["Film activity","Film 工作占比"],
 curve:["The default curve nudges bass and presence. It cannot measure your headphones.","默认曲线轻调低频和人声清晰度。它无法直接测量耳机的频响。"],
-wait:["With more than one player or an uncertain format, Air 2 keeps the input unchanged. EQ still works if selected.","多路混音或格式不明时，Air 2 保留原声。已开启的 EQ 继续工作。"],
+wait:["With multiple players or an unknown format, all modes leave the highs unchanged. EQ still works if selected.","多路混音或格式不明时，三种模式都暂停补频。已开启的 EQ 继续工作。"],
 nogap:["No sustained gap triggered an addition. A and B may sound the same.","这一段没有触发高频补充。两边可能听起来一样。"],
 addition:["Share of short frames with synthesized treble. A high percentage says nothing about the volume or quality of the added sound.","这个比例表示有多少个短时间窗加入了合成高频。比例越高，未必更响或更好听。"],
 wireless:["Wireless mode caps added bands at 18 kHz and reduces the effect. It cannot simulate the Bluetooth codec.","蓝牙策略把补充上限收在 18 kHz，并降低强度。这里没有模拟蓝牙编码。"],
@@ -139,7 +145,7 @@ const study="@@STUDY@@";
 if(study){
   words.heading=["Listening lab","长延时试听室"];
   words.sub=["The experimental model reads 60 ms ahead. Both clips start on the same beat.","实验模型多看 60 毫秒。已对齐两段音频的起点，每次点击都从头播放。"];
-  words.labInstruction=["Compare live Air 2 (5 ms) and an offline research model (65 ms). Both process the same input. The longer wait may bring little audible change. This model is absent from desktop playback.","A 是桌面版 Air 2（5 毫秒），B 是实验模型（65 毫秒）。两边输入相同，多等这段时间，听感差异也可能很小。实验模型仅在本页试听。"];
+  words.labInstruction=["Compare live Air+ (5 ms) and an offline research model (65 ms). Both process the same input. The longer wait may bring little audible change. This model is absent from desktop playback.","A 是桌面版 Air+（5 毫秒），B 是实验模型（65 毫秒）。两边输入相同，多等这段时间，听感差异也可能很小。实验模型仅在本页试听。"];
   words.labActive=["65 ms activity","实验版工作占比"];
 }
 const t=key=>words[key][zh?1:0];
@@ -147,19 +153,22 @@ document.documentElement.lang=zh?"zh-Hans":"en";document.title=t("heading")+" ·
 document.querySelectorAll("[data-t]").forEach(el=>el.textContent=t(el.dataset.t));
 by("lang").textContent=zh?"English":"简体中文";
 by("lang").onclick=()=>{
-  const film=!study&&menuPair()[1]===5;
-  location.search="?lang="+(zh?"en":"zh")+(film?"&compare=film":"");
+  const query=new URLSearchParams({lang:zh?"en":"zh"});
+  if(!study && [5,6].includes(menuPair()[1]))query.set("compare","film");
+  for(const id of ["pair","damage","route"])query.set(id,by(id).selectedIndex);
+  location.search=query;
 };
 if(zh)by("guide").href+="?lang=zh";
 const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const engine=WebAssembly.instantiate(bytes("@@WASM@@"),{}).then(r=>r.instance.exports);
-const framesPerSecond=48000;
-const menu=[[0,1],[0,2],[2,3],[0,3],[4,1]];
-const labels=[t("dry"),"Air 2","EQ","EQ + Air 2",t("classic"),"Film","EQ + Film",zh?"实验 · 65 ms":"Lab · 65 ms"];
+const framesPerSecond=48000,excerptSeconds=20;
+const menu=[];
+const labels=[t("dry"),"Air+","EQ","EQ + Air+","Air","Film","EQ + Film",zh?"实验 · 65 ms":"Lab · 65 ms"];
 function option(a,b){
   menu.push([a,b]);
   by("pair").add(new Option(labels[a]+" → "+labels[b]));
 }
+for(const [a,b] of [[0,1],[0,2],[2,3],[0,3],[4,1]])option(a,b);
 let researchEngine;
 if(study){
   option(1,7);option(0,7);
@@ -168,19 +177,27 @@ if(study){
   option(1,5);option(0,5);option(3,6);option(2,6);
   if(params.get("compare")==="film")by("pair").selectedIndex=5;
 }
+for(const id of ["pair","damage","route"]){
+  const index=params.get(id);
+  if(index!==null && /^\d+$/.test(index) && +index<by(id).options.length)by(id).selectedIndex=+index;
+}
 const menuPair=()=>menu[by("pair").selectedIndex];
 function describePair(){
-  const [a,b]=menuPair();
+  const [,b]=menuPair();
   const film=b===5||b===6;
   by("setupNote").hidden=!film;
   by("instructions").textContent=t(film?"filmInstruction":b===7?"labInstruction":"instruction");
   if(!study)by("subtitle").textContent=t(film?"filmSubtitle":"sub");
-  const simple=b===2||a===4;
+  const simple=b===2;
   if(simple)by("route").selectedIndex=0;
   by("route").disabled=simple;
 }
 describePair();
 const fmt=s=>Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0")+"."+Math.floor(s*10%10);
+function excerpt(start,end){
+  by("timeStart").textContent=fmt(start)+" – "+fmt(end)+" · 48 kHz";
+}
+const percent=value=>(value>0&&value<.1?"<0.1":value.toFixed(1))+"%";
 const display=(ids,hide)=>ids.forEach(id=>by(id).hidden=hide);
 const lock=(ids,value)=>ids.forEach(id=>by(id).disabled=value);
 let ctx,bus,node,fade,animation=0,session=0,request=0,source=null,stems=null,game=null,wave=[],usableMatch=false;
@@ -277,7 +294,7 @@ async function prepare(ticket){
     const lab=b===7?await (researchEngine??=WebAssembly.instantiate(bytes(study),{}).then(r=>r.instance.exports)):null;
     if(ticket!==session||!source)return;
     const from=Math.round(+by("cut").value*framesPerSecond);
-    const n=Math.min(framesPerSecond*20,source.length-from);
+    const n=Math.min(framesPerSecond*excerptSeconds,source.length-from);
     const ptr=module.reserve_input(n);
     if(!ptr)throw Error("clip");
     const dst=new Float32Array(module.memory.buffer,ptr,2*n);
@@ -301,16 +318,19 @@ async function prepare(ticket){
     if(ticket!==session)return;
     stems={A,B,original};levels();
     by("nameA").textContent=limited&&a===0?t("cut"):labels[a];by("nameB").textContent=labels[b];
-    by("timeStart").textContent=fmt(from/framesPerSecond)+" – "+fmt((from+n)/framesPerSecond)+" · 48 kHz";
+    excerpt(from/framesPerSecond,(from+n)/framesPerSecond);
     by("playing").textContent=t("ready");by("end").textContent=fmt(n/framesPerSecond);
     by("pos").textContent=fmt(0);makeWave(original.buf);
-    const activity=B.stats[2];
-    by("duty").textContent=activity<0?"5 "+(zh?"段":"bands"):(activity>0&&activity<.1?"<0.1":activity.toFixed(1))+"%";
-    by("dutyLabel").textContent=t(activity<0?"flat":lab?"labActive":b===5||b===6?"filmActive":"active");
-    by("action").textContent=t(activity<0?"curve":route>1?"wait":!activity?"nogap":route?"wireless":"addition");
+    const prior=A.stats[2],activity=B.stats[2],both=prior>=0&&activity>=0;
+    by("sideA").hidden=!both;
+    by("dutyA").textContent=both?percent(prior):"";
+    by("dutyLabelA").textContent=both?"A · "+labels[a]:"";
+    by("duty").textContent=activity<0?"5 "+(zh?"段":"bands"):percent(activity);
+    by("dutyLabel").textContent=both?"B · "+labels[b]:t(activity<0?"flat":lab?"labActive":b===5||b===6?"filmActive":"active");
+    by("action").textContent=t(activity<0?"curve":route>1?"wait":Math.max(prior,activity)===0?"nogap":route?"wireless":"addition");
     by("meter").replaceChildren(...[A,B].map((clip,i)=>{
-      const [l,p,active,delay]=clip.stats,span=document.createElement("span");
-      span.textContent=(i?"B":"A")+"  "+(Number.isFinite(l)?l.toFixed(1):"−∞")+" LUFS · "+p.toFixed(1)+" dBTP"+(active>=0?" · "+(delay/48).toFixed(1)+" ms":"");
+      const [l,p,,delay]=clip.stats,span=document.createElement("span");
+      span.textContent=(i?"B":"A")+"  "+(Number.isFinite(l)?l.toFixed(1):"−∞")+" LUFS · "+p.toFixed(1)+" dBTP"+(delay>0?" · "+(delay/48).toFixed(1)+" ms":"");
       return span;
     }));
     by("desk").setAttribute("aria-busy","false");by("reading").hidden=false;lock(common,false);
@@ -342,7 +362,7 @@ async function load(file){
     }
     if(ticket!==session)return;
     source=decoded;
-    by("trim").hidden=decoded.duration<=20;
+    by("trim").hidden=decoded.duration<=excerptSeconds;
     by("cut").max=Math.max(0,Math.floor((decoded.duration-.5)*2)/2);
     by("cut").value=0;
     await prepare(ticket);
@@ -379,6 +399,7 @@ async function play(which){
       finally{clearTimeout(timeout)}
     }
     if(serial!==request||!stems)return;
+    if(ctx.state!=="running")throw Error("sound");
     const clip=stems[which==="X"?game.x:mapped(which)];
     const current=ctx.createBufferSource(),start=ctx.currentTime;
     current.buffer=clip.buf;bus.gain.value=Number(by("level").value);
@@ -389,11 +410,12 @@ async function play(which){
     fade.gain.setValueAtTime(clip.gain,start+clip.buf.duration-.005);
     fade.gain.linearRampToValueAtTime(0,start+clip.buf.duration);
     current.connect(fade);fade.connect(bus);
-    node=current;by("message").textContent="";
+    by("message").textContent="";
     by("playing").textContent=t("playing")+" · "+(which==="original"?t("sampleName"):slotName(which));
     by(which==="original"?"source":"listen"+which).setAttribute("aria-pressed","true");by("stop").disabled=false;
     current.onended=()=>{if(node===current){current.disconnect();fade.disconnect();node=null;fade=null;stop()}};
     current.start(0,0);
+    node=current;
     if(game){
       game.heard.add(which);
       if(game.heard.size===(game.preference?2:3))lock(guessButtons,false);
@@ -405,7 +427,13 @@ async function play(which){
     }
     draw();
   } catch{
-    if(serial===request){stop();by("message").textContent=t("sound")}
+    if(serial!==request)return;
+    stop();
+    if(ctx&&ctx.state!=="running"){
+      ctx.close().catch(()=>{});
+      ctx=bus=null;
+    }
+    by("message").textContent=t("sound");
   }
 }
 by("level").oninput=()=>{
@@ -480,7 +508,14 @@ by("equal").onclick=()=>answer("tie");
 by("source").onclick=()=>play("original");by("stop").onclick=stop;
 by("demo").onclick=()=>load();
 by("file").onchange=e=>{const file=e.target.files[0];e.target.value="";if(file)load(file)};
-by("cut").oninput=()=>{if(source)reset();by("timeStart").textContent=fmt(+by("cut").value)};
+// A drag can finish at its starting value without firing change. Keep
+// the playable comparison until a different excerpt is committed.
+by("cut").oninput=()=>{
+  if(!source)return;
+  stop();
+  const start=+by("cut").value;
+  excerpt(start,Math.min(start+excerptSeconds,source.duration));
+};
 by("cut").onchange=refresh;
 for(const id of ["pair","damage","route"])by(id).onchange=()=>{
   describePair();
