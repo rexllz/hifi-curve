@@ -4,7 +4,6 @@ const key = location.hash.slice(1) || sessionStorage.getItem("session");
 if (key) sessionStorage.setItem("session",key);
 history.replaceState(null,"","/");
 let state, writing = false, dragging = false, sequence = 0;
-const title = s => ({"eq":"EQ","air-only":"Air","eq-air":"EQ + Air",bypass:"Direct",off:"Direct"})[s] || "Legacy · "+s;
 const khz = n => n ? (n/1000)+" kHz" : "—";
 
 let chips=[];
@@ -45,13 +44,13 @@ function displayEq(s) {
     input.value=db[i];
     output.textContent=(db[i]>0?"+":"")+Number(db[i]).toFixed(2)+" dB";
   });
-  $("eqStatus").textContent=draft?"Preview · not applied":s.sink?.autoeq?"AutoEQ · "+s.sink.autoeq:s.preset+(s.eq_on?" · Selected":" · EQ off");
+  $("eqStatus").textContent=draft?"Draft · press Apply":s.sink?.autoeq?"AutoEQ · "+s.sink.autoeq:s.preset+(s.eq_on?" · Selected":" · EQ off");
   $("eqNote").textContent="Large boosts may distort. Reduce boosts if you hear rough peaks.";
   $("apply").textContent=s.eq_on?"Apply EQ":"Enable EQ";
-  chart(db,s.sink?.filter_rate_hz>=44100 ? s.sink.filter_rate_hz : 48000, !s.eq_on || !!draft);
+  chart(db,s.sink?.filter_rate_hz>=44100 ? s.sink.filter_rate_hz : 48000, !s.playback.eq || !!draft);
 }
-$("reset").onclick=()=>request((state.air_on?"eq-air":"eq")+"/default");
-$("apply").onclick=()=>request(!draft?"eq-on":(state.air_on?"eq-air":"eq")+"/"+draft.join(","));
+$("reset").onclick=()=>request("eq-on/default");
+$("apply").onclick=()=>request(!draft?"eq-on":"eq-on/"+draft.join(","));
 function chart(db,rate,preview) {
   const bands=centers.map((f,i)=>[f,[.75,.9,1.15,1.5,.85][i],db[i]]);
   const scale=Math.max(2,Math.ceil(1.65*Math.max(...db.map(Math.abs))));
@@ -83,57 +82,53 @@ function chart(db,rate,preview) {
   $("area").setAttribute("d",line+"L848 128H52Z");
   $("caption").textContent = (preview?"EQ preview at ":"EQ response only at ")+khz(rate);
 }
-function drawAir(s, routed) {
-  const choose = s.air_on && !s.legacy, adaptive = !!s.adaptive;
-  const report = routed && adaptive && s.sink?.air_status;
+function drawAir(s) {
+  const p = s.playback, choose = s.air_on && !s.legacy;
+  const report = p.verified && s.sink?.air_status;
   $("classic").hidden = $("adaptive").hidden = !choose;
   $("auto").hidden = choose;
-  $("classic").setAttribute("aria-pressed", !adaptive);
-  $("adaptive").setAttribute("aria-pressed", adaptive);
-  $("airHelp").textContent = (adaptive ? "Adaptive" : "Classic")+" · 48 kHz CPU";
+  $("classic").setAttribute("aria-pressed",!s.adaptive);
+  $("adaptive").setAttribute("aria-pressed",s.adaptive);
+  $("airHelp").textContent = (s.preferred_adaptive?"Air 2":"Classic")+" · 48 kHz CPU";
   $("activity").hidden = !report;
   $("activity").firstChild.style.width = (report?.activity_percent || 0)+"%";
-  const message = {
-    quiet:"Quiet", "no-gap":"No clear gap", uncertain:"Low confidence",
-    "device-limit":"Outside output range", extending:"Adding high frequencies"
-  };
-  $("analysis").textContent = !choose ? "EQ + Adaptive Air + wired high rates" :
-    !adaptive ? "Original Air model · looks for a steep cutoff above 12 kHz" :
-    !report ? "Waiting for audio on a supported route" :
-    [message[report.state], report.edge_hz && "Edge ≈ "+khz(report.edge_hz),
-      "Up to "+khz(report.ceiling_hz), report.mixed && "Gentler mix",
-      report.activity_percent+"% recent activity"].filter(Boolean).join(" · ");
+  $("analysis").textContent = report ?
+    [report.edge_hz && "Cutoff ≈ "+khz(report.edge_hz),
+     report.ceiling_hz && "Up to "+khz(report.ceiling_hz),
+     report.activity_percent+"% recent activity"].filter(Boolean).join(" · ") :
+    !choose ? "Auto setup selects EQ, Air 2 and a wired high-rate preference." :
+    !s.adaptive ? "Classic uses the original high-band model." :
+    p.linked ? "Air 2 is holding the high frequencies unchanged." : "Air 2 is selected. Waiting for stereo playback.";
 }
 function draw(s) {
-  const out = s.sink, live = out?.running, p = s.profile;
-  const routed = live && out.streams_into_filter>0 && out.active_filter_channels===2;
-  const actual = out?.effective_profile || out?.profile;
-  const hz = out?.filter_rate_hz;
+  const out=s.sink, p=s.playback;
   if (!chips.length) initPresets(s.presets);
-  drawAir(s, routed);
-  $("name").textContent = s.name;
-  $("live").textContent = live ? (routed ? "Processing" : "Direct playback") : "Idle";
-  $("live").classList.toggle("active",live);
-  $("input").textContent = live && out.stream_rates_hz.length ? out.stream_rates_hz.map(khz).join(" · ") : "—";
-  $("effective").textContent = routed ? title(actual || "unknown") : live ? "Direct" : "—";
-  $("output").textContent = khz(out?.rate_hz);
-  $("delay").textContent = routed && hz && out.algorithmic_delay_frames!=null ?
-    (out.algorithmic_delay_frames*1000/hz).toFixed(2)+" ms" : "—";
+  drawAir(s);
+  $("name").textContent=s.name;
+  $("live").textContent=p.label;
+  $("live").classList.toggle("active",p.live);
+  $("input").textContent=p.live && out?.stream_rates_hz?.length ? out.stream_rates_hz.map(khz).join(" · ") : "—";
+  $("effective").textContent=p.chain;
+  $("output").textContent=p.live ? khz(out?.rate_hz) : "—";
+  $("delay").textContent=p.delay_ms==null ? "—" :
+    (p.delay_confirmed?"":"≈ ")+p.delay_ms.toFixed(2)+" ms";
+  $("delay").title=p.delay_confirmed?"Delay reported by the audio server":"Estimated DSP buffering. Device and transport delays are separate.";
   $("legacy").hidden=!s.legacy;
   $("eq").checked=s.eq_on;
   $("air").checked=s.air_on;
   $("high").checked=s.high;
-  $("rateHelp").textContent=s.legacy || p==="off" ? "Enable EQ or Air first" :
-    out?.wireless ? "Bluetooth follows its codec" : "Wired · up to 192 kHz";
-  $("hint").textContent = out?.call ? [s.codec,"Call mode · EQ and Air inactive. Switch to Bluetooth stereo for music."].filter(Boolean).join(" · ") :
-    out?.wireless && !out.eligible ? "EQ and Air inactive on this Bluetooth output. Switch from calls to stereo for music." :
-    !out?.eligible ? "Default route unavailable or excluded. Check the system audio panel." :
-    p==="off" ? "Direct playback. Turn on EQ, Air or both." :
-    !live ? title(p)+" selected. Start playback to check the actual rate." :
-    !routed ? "No complete filter route on this output." :
-    s.air_on && hz && actual!==p ? "Air inactive at "+khz(hz)+". "+title(actual||"unknown")+" is active." :
-    actual!==p ? "Effective processing: "+title(actual||"unknown") :
-    out.streams_into_filter+" filtered · "+out.direct_streams+" direct · "+out.active_filter_channels+" return channels";
+  $("rateHelp").textContent=s.legacy || s.profile==="off" ? "Enable EQ or Air first" :
+    out?.wireless ? "Wired devices only" : out?.best_high_rate_hz ? "Wired · up to "+khz(out.best_high_rate_hz) : "No higher rate advertised";
+  $("hint").textContent=[s.codec,p.reason].filter(Boolean).join(" · ");
+  const notes=[];
+  if (p.linked) {
+    notes.push([p.filter_rate && "Filter "+p.filter_rate,
+      p.input_streams+" filtered",p.direct_streams+" direct"].filter(Boolean).join(" · "));
+  }
+  for (const other of s.other_outputs) notes.push("Output "+other.id+" · "+other.playback.detail);
+  $("others").textContent=notes.join("  /  ");
+  $("others").hidden=!notes.length;
+  $("listening").textContent=s.demo?"Playing · click to restart":"Each play starts at 0:00";
   if (!dragging) {
     $("volume").value = s.volume ?? 0;
     $("level").textContent = s.volume==null ? "—" : s.volume+"%";
@@ -147,6 +142,8 @@ function controls() {
   $("apply").disabled ||= !draft && state.eq_on;
   $("high").disabled ||= state.legacy || state.profile==="off";
   $("stop").disabled ||= !state.demo;
+  $("off").disabled ||= state.profile==="off";
+  $("high").title=state.high?"The graph can decline this request.":"Request the highest supported wired rate up to 192 kHz.";
   $("volume").disabled ||= state.volume==null;
   $("mute").disabled ||= state.volume==null;
 }
@@ -169,19 +166,23 @@ async function request(action="status") {
     delete $("notice").dataset.network;
   } catch (err) {
     if (seq!==sequence) return;
-    if (err instanceof TypeError || err.name==="TimeoutError") {
+    if (!writing || err instanceof TypeError || err.name==="TimeoutError") {
       state = null;
       $("notice").dataset.network = "true";
       for (const id of ["input","output","effective","delay"]) $(id).textContent="—";
       $("hint").textContent="Playback state unavailable.";
       $("analysis").textContent="No live reading";
       $("activity").hidden=true;
+      $("others").hidden=true;
+      $("name").textContent="No current reading";
+      $("caption").textContent="Last EQ preview";
+      for(const id of ["eq","air","high"]) $(id).checked=false;
       $("live").classList.remove("active");
     }
     if (state) draw(state);
     $("notice").textContent = state ? err.message : "Disconnected. Open the Web UI again from the volume menu.";
     $("notice").hidden = false;
-    $("live").textContent = "Check connection";
+    if(!state) $("live").textContent="Disconnected";
   } finally {
     if (seq===sequence) { writing=false; controls(); }
   }
@@ -195,7 +196,7 @@ $("stop").onclick=()=>request("demo-stop");
 $("auto").onclick=()=>request("auto");
 $("adaptive").onclick=()=>request("adaptive-on");
 $("classic").onclick=()=>request("adaptive-off");
-$("legacy").onclick=()=>request("off");
+$("legacy").onclick=$("off").onclick=()=>request("off");
 $("mute").onclick=()=>request("mute");
 $("volume").oninput=e=>{ dragging=true; $("level").textContent=e.target.value+"%"; };
 $("volume").onchange=e=>{ dragging=false; request("volume/"+e.target.value); };
@@ -203,6 +204,6 @@ $("volume").onblur=()=>{dragging=false;};
 document.addEventListener("visibilitychange",()=>{if (!document.hidden) request();});
 async function poll() {
   if (!document.hidden) await request();
-  setTimeout(poll,3000);
+  setTimeout(poll,2000);
 }
 poll();

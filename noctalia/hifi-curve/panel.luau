@@ -2,7 +2,7 @@
 -- Noctalia draws this panel. The Rust helper owns all device and session changes.
 local tool = noctalia.expandPath("~/.local/bin/hifi-control")
 local data, failure, open, busy, reading = nil, nil, false, false, false
-local round = 0
+local round, sequence = 0, 0
 local render
 local function rate(hz)
   return hz and (hz / 1000 .. " kHz") or "—"
@@ -11,13 +11,16 @@ end
 local function request(cmd)
   local read = cmd == "status"
   if busy or (read and reading) then return end
+  sequence += 1
+  local ticket = sequence
   if read then
     reading = true
   else
-    busy, failure = true, nil
+    busy, reading, failure = true, false, nil
     render()
   end
   if not noctalia.runAsync({ tool, cmd }, function(result)
+    if ticket ~= sequence then return end
     if read then
       reading = false
     else
@@ -26,13 +29,16 @@ local function request(cmd)
     end
     if not open or (read and busy) then return end
     if result.exitCode ~= 0 then
+      if read then data = nil end
       failure = result.stderr ~= "" and noctalia.string.trim(result.stderr) or noctalia.tr("missing")
     elseif cmd ~= "web" then
       data = noctalia.json.decode(result.stdout)
+      failure = nil
     end
     render()
   end, 15000) then
     reading, busy = false, false
+    if read then data = nil end
     round += 1
     failure = noctalia.tr("missing")
     render()
@@ -52,43 +58,26 @@ render = function()
     table.insert(rows, ui.label({ text = failure, maxLines = 4, color = "error" }))
   end
   if data then
-    local sink, mode = data.sink, data.profile
-    local detail = noctalia.tr("idle")
-    if not sink or not sink.eligible then
-      detail = noctalia.tr("unavailable")
-      if sink and sink.wireless then
-        local codec = data.codec and (" · " .. data.codec) or ""
-        detail = rate(sink.rate_hz) .. codec .. (sink.call and " · Call mode" or "") .. " · Effects off"
-      end
-    elseif sink.running then
-      if sink.active_filter_channels == 2 and sink.streams_into_filter > 0 then
-        detail = noctalia.tr(sink.effective_profile or mode) .. "  ·  " .. rate(sink.filter_rate_hz) .. "  →  " .. rate(sink.rate_hz)
-        if data.air_on and sink.effective_profile and sink.effective_profile ~= mode then
-          detail ..= noctalia.tr("fallback")
-        elseif sink.algorithmic_delay_frames and sink.filter_rate_hz then
-          detail ..= string.format("  ·  %.2f ms", sink.algorithmic_delay_frames * 1000 / sink.filter_rate_hz)
-        end
-      else
-        detail = noctalia.tr("direct") .. rate(sink.rate_hz)
-      end
-    elseif sink.rate_hz then
-      detail = rate(sink.rate_hz) .. " · " .. noctalia.tr("idle")
-    end
+    local sink, route = data.sink, data.playback
+    local detail = route.detail
+    if data.codec then detail ..= " · " .. data.codec end
+    if #data.other_outputs > 0 then detail ..= " · +" .. tostring(#data.other_outputs) .. " outputs" end
     table.insert(rows, ui.column({ gap = 4, padding = 12, radius = 10, fill = "primary/0.08" }, {
       ui.label({ text = data.name, fontWeight = "semibold", maxLines = 1 }),
-      ui.label({ text = detail, color = "on_surface_variant", maxLines = 2 }),
+      ui.label({ text = detail, color = route.adding and "primary" or "on_surface_variant", maxLines = 2 }),
+      ui.label({ text = route.reason, fontSize = 12, color = "on_surface_variant", maxLines = 2 }),
     }))
     if data.legacy then
       table.insert(rows, ui.button({ text = noctalia.tr("legacy"), enabled = not busy,
         onClick = function() request("off") end }))
     end
-    local function effect(id, checked, help)
+    local function effect(id, checked, help, enabled)
       table.insert(rows, ui.row({ align = "center", gap = 8 }, {
         ui.column({ flexGrow = 1, gap = 2 }, {
           ui.label({ text = noctalia.tr(id) }),
-          ui.label({ text = (id == "eq" and sink and sink.autoeq) or noctalia.tr(help), fontSize = 12, color = "on_surface_variant" }),
+          ui.label({ text = help, fontSize = 12, color = "on_surface_variant", maxLines = 1 }),
         }),
-        ui.toggle({ key = id .. "-" .. tostring(checked) .. "-" .. round, checked = checked, enabled = not busy,
+        ui.toggle({ key = id .. "-" .. tostring(checked) .. "-" .. round, checked = checked, enabled = enabled and not busy,
           onChange = function(value)
             local on = value == true or value == "true"
             if on ~= checked then request(id .. (on and "-on" or "-off")) end
@@ -96,22 +85,27 @@ render = function()
         }),
       }))
     end
-    effect("eq", data.eq_on, "eq_help")
-    effect("air", data.air_on, "air_help")
+    effect("eq", data.eq_on, (sink and sink.autoeq) or noctalia.tr("eq_help"), true)
+    effect("air", data.air_on, (data.preferred_adaptive and "Air 2" or "Classic") .. " · 48 kHz CPU", true)
+    if not data.legacy then
+      local high = sink and sink.best_high_rate_hz
+      local help = high and ("Wired · up to " .. rate(high)) or "Wired devices only"
+      effect("high", data.high, help, data.profile ~= "off")
+    end
     if data.air_on and not data.legacy then
-      local report = sink and sink.air_status
-      local summary = data.adaptive and "Adaptive · Waiting" or "Classic Air"
+      local report = route.verified and sink and sink.air_status
+      local summary = data.adaptive and "Air 2 · On hold" or "Classic Air"
       if data.adaptive and report then
         local edge = report.edge_hz and ("≈ " .. rate(report.edge_hz) .. " · ") or ""
-        summary = edge .. tostring(report.activity_percent) .. "% active · up to " .. rate(report.ceiling_hz)
+        summary = edge .. tostring(report.activity_percent) .. "% recent · up to " .. rate(report.ceiling_hz)
       end
       table.insert(rows, ui.row({ align = "center", gap = 6 }, {
         ui.label({ text = summary, fontSize = 12, maxLines = 2, flexGrow = 1 }),
-        ui.button({ text = data.adaptive and "Use classic" or "Use adaptive", controlSize = "sm", enabled = not busy,
+        ui.button({ text = data.adaptive and "Use classic" or "Use Air 2", controlSize = "sm", enabled = not busy,
           onClick = function() request(data.adaptive and "adaptive-off" or "adaptive-on") end }),
       }))
     else
-      table.insert(rows, ui.button({ text = "Auto · EQ + Adaptive Air + high rates", controlSize = "sm", enabled = not busy,
+      table.insert(rows, ui.button({ text = "Auto · EQ + Air 2 + high rates", controlSize = "sm", enabled = not busy,
         onClick = function() request("auto") end }))
     end
     table.insert(rows, ui.row({ align = "center", gap = 6 }, {
@@ -130,26 +124,29 @@ render = function()
         onClick = function() request("demo-stop") end }),
     }))
     table.insert(rows, ui.row({ align = "center", gap = 8 }, {
-      ui.label({ text = busy and noctalia.tr("applying") or noctalia.tr("temporary"), color = "on_surface_variant", flexGrow = 1 }),
+      ui.button({ text = busy and noctalia.tr("applying") or "Turn off", controlSize = "sm", enabled = not busy and data.profile ~= "off",
+        onClick = function() request("off") end }),
+      ui.label({ text = "Session", fontSize = 12, color = "on_surface_variant", flexGrow = 1 }),
       ui.button({ text = (data.muted and noctalia.tr("unmute") or noctalia.tr("mute")) .. " · " .. tostring(data.volume or "—") .. "%",
-        variant = "ghost", controlSize = "sm", enabled = not busy,
+        variant = "ghost", controlSize = "sm", enabled = not busy and data.volume ~= nil,
         onClick = function() request("mute") end }),
     }))
   elseif not failure then
     table.insert(rows, ui.label({ text = noctalia.tr("loading") }))
   end
-  panel.render(ui.column({ padding = 16, gap = 11, radius = 14, fill = "surface_container" }, rows))
+  panel.render(ui.column({ padding = 15, gap = 9, radius = 14, fill = "surface_container" }, rows))
 end
 
 function onOpen()
-  open, failure = true, nil
-  noctalia.setUpdateInterval(3000)
+  open, failure, data = true, nil, nil
+  noctalia.setUpdateInterval(2000)
   render()
   request("status")
 end
 
 function onClose()
-  open = false
+  sequence += 1
+  open, busy, reading = false, false, false
 end
 
 function update()

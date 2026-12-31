@@ -41,15 +41,15 @@ Combine `--control-only` with a panel option to keep an existing engine. Source 
 
 ## Web UI
 
-Run `~/.local/bin/hifi-control web`. Switch EQ and Air independently. Both off removes the session filter. Air adds 240 frames at 48 kHz. With the high-rate preference off, Classic runs only at 48 kHz and Adaptive follows all six supported clocks. Unsupported Air clocks keep EQ if selected. The switches show the request. Active effects and delay show the running route. The dashboard refreshes every three seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
+Run `~/.local/bin/hifi-control web`. Switch EQ and Air independently. Both off removes the session filter. Air adds 240 frames at 48 kHz. With high rates off, Classic runs only at 48 kHz and Air 2 follows all six supported clocks. Unsupported Air clocks keep EQ if selected. The switches show the request. **Current path** and **DSP delay** show the running route. An ≈ marks an estimate. The dashboard refreshes every two seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
 
 Enable **High rates** while EQ or Air is active to suggest a higher graph rate for capable wired devices. This also allows [CPU Air processing](design.md#multirate-air) at 44.1, 88.2, 96, 176.4 and 192 kHz. A Bluetooth link retains its negotiated transport. The preference follows effect toggles and preset edits until both effects are off. Selecting an exact CLI mode replaces the preference. The legacy `air` mode keeps its original behavior. Upgrade both the engine and controls before using multirate Air.
 
-With Air off, **Auto setup** enables EQ, [Adaptive Air](adaptive.md) and high rates. It keeps the session's EQ choice. Use **Use auto** under Equalizer to clear a manual curve. With Air on, select **Classic** or **Adaptive**. Adjusting EQ or the rate preference keeps the chosen renderer. Turning Air off ends that selection. Enabling Air on its own starts Classic.
+With Air off, **Auto setup** enables EQ, [Adaptive Air](adaptive.md) and high rates. It keeps the session's EQ choice. Use **Use auto** under Equalizer to clear a manual curve. With Air on, select **Classic** or **Air 2**. The Air switch starts with the route-aware Air 2 renderer and remembers your selection for this login in `$XDG_RUNTIME_DIR/hifi-control.air`. The explicit `air-only` and `eq-air` commands select Classic for compatibility.
 
-Adaptive shows a recent activity bar, an estimated spectral edge when available, and a synthesis ceiling. The ceiling describes the highest band the processor can add on this route. The percentage shows how often synthesis ran over roughly 200 ms. Neither value measures hearing, quality or volume. The model updates inside the filter every 2.5 ms while the panel samples its status periodically.
+Air 2 shows a recent activity bar, an estimated spectral edge when available, and a synthesis ceiling. The ceiling describes the highest band the processor can add on this route. The percentage shows how often synthesis ran over roughly 200 ms. Neither value measures hearing, quality or volume. The model updates inside the filter every 2.5 ms while the panel samples its status periodically.
 
-![Session dashboard showing a stereo test signal](control.png)
+![Session dashboard on a virtual stereo output with the filtered music demo](control.png)
 
 The controls run a transient user service. A profile change stops any active installed Hi-Fi Curve service for this session. Turning both switches off stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
 
@@ -99,14 +99,45 @@ binds {
 }
 ```
 
+## Read the top bar at a glance
+
+All three displays use one Rust implementation. The two switches say what you selected for the session. The label says what the default output is doing now. Other active outputs appear separately in the dashboard. A superscript ⁺ on the bar means another output or a direct stream is active too.
+
+| Bar text | Meaning |
+| --- | --- |
+| `EQ+A2` or `A2` | Air 2 is adding high frequencies to this stereo stream. |
+| `EQ` | The equalizer is active. Air 2 may be waiting for evidence, a complete route or a single source. |
+| `Dry` | The filter retains its delay but is adding no treble or EQ. |
+| `Direct` | Playback bypasses this filter. Call and unsupported output layouts stay direct. |
+| `A1` or `EQ+A1` | Classic is in the path. This older renderer has no synthesis meter. |
+| `Idle` or `?` | No active playback or insufficient routing information. |
+
+Running `hifi-control bar` prints one JSON object with a short label and tooltip. For a Noctalia installation with the optional `tordex/stdout` plugin, add the following widget to your configuration and include `"hifi-status"` beside `"volume"` in the appropriate bar group. The normal volume shortcut and Web UI work without this widget.
+
+```toml
+[widget.hifi-status]
+type = "tordex/stdout:bar"
+cmd = "$HOME/.local/bin/hifi-control bar"
+interval = 2
+interval_units = "1"
+json = true
+
+[widget.hifi-status.actions]
+left = "panel-toggle rexllz/hifi-curve:panel"
+right = "exec $HOME/.local/bin/hifi-control web"
+```
+
+The Web UI and panel refresh independently. A brief difference is possible between snapshots, especially during a transient or a device change. A disconnected control clears its live reading. A badge alone cannot measure fidelity.
+
 ## Command reference
 
 | `hifi-control` argument | Action |
 | --- | --- |
-| `status` | JSON with selected profile, default device, volume, mute state and route |
+| `status` | JSON with requested settings, volume, mute, current `playback` and `other_outputs` |
+| `bar` | One JSON badge for the active route |
 | `web` | Open a local dashboard |
 | `auto` | Select EQ, Adaptive Air and high rates for this session |
-| `adaptive-on`, `adaptive-off` | Choose Adaptive or Classic while Air is on |
+| `adaptive-on`, `adaptive-off` | Choose Air 2 or Classic while Air is on |
 | `demo-play`, `demo-limited`, `demo-stop` | Restart original, restart the 10 kHz cut, or stop the demo |
 | `preset-prev`, `preset-next` | Apply the adjacent preset and enable EQ |
 | `eq-on`, `eq-off`, `air-on`, `air-off` | Change one effect and keep the other |

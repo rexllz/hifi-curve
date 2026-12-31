@@ -1,6 +1,7 @@
 //! End-to-end test on a new, hardware-free server. No desktop configuration.
 mod client;
 mod compat;
+mod controls;
 mod game;
 mod media;
 mod server;
@@ -534,6 +535,9 @@ fn main() -> Result<()> {
         return client::worker(side == "play", rate, q);
     }
     let has = |arg: &str| opts.iter().any(|s| s == arg);
+    if has("--controls") {
+        return controls::run(&Rig::new()?);
+    }
     if has("--media") {
         return media::run();
     }

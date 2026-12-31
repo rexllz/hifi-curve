@@ -1,0 +1,269 @@
+//! One interpretation of the current graph for the bar, panel and Web UI.
+//! Requested settings belong to the switches. Activity requires a live path.
+use serde_json::{Value, json};
+
+fn count(node: &Value, key: &str) -> u64 {
+    node[key].as_u64().unwrap_or(0)
+}
+
+fn rate(value: &Value) -> Option<String> {
+    let hz = value.as_u64().filter(|&hz| hz != 0)?;
+    Some(format!("{} kHz", hz as f64 / 1000.))
+}
+
+pub fn selected<'a>(
+    outputs: &'a [Value],
+    id: Option<u64>,
+    requested: Option<&'a str>,
+    adaptive: bool,
+) -> (&'a Value, &'a str, bool) {
+    let sink = outputs
+        .iter()
+        .find(|o| id.is_some() && o["id"].as_u64() == id)
+        .unwrap_or(&Value::Null);
+    let profile = requested
+        .or_else(|| sink["profile"].as_str())
+        .unwrap_or("off");
+    let adaptive = if requested.is_some() {
+        adaptive
+    } else {
+        sink["adaptive"] == true
+    };
+    (sink, profile, adaptive)
+}
+
+pub fn describe(node: &Value) -> Value {
+    let running = node["running"] == true;
+    let incoming = count(node, "streams_into_filter");
+    let direct = count(node, "direct_streams");
+    let eligible = node["eligible"] == true;
+    let linked = eligible
+        && running
+        && incoming > 0
+        && count(node, "active_filter_channels") == 2
+        && node["filter_linked"] != false;
+    let live = running && (incoming + direct > 0);
+    let profile = node["profile"].as_str().unwrap_or("off");
+    let effective = node["effective_profile"].as_str();
+    let hz = rate(&node["filter_rate_hz"]);
+    let output = rate(&node["rate_hz"]);
+    let report = &node["air_status"];
+    let adaptive = node["adaptive"] == true;
+    let known = linked && hz.is_some() && effective.is_some();
+    let eq = known && super::effects(effective.unwrap()).0;
+    let air = known && super::effects(effective.unwrap()).1;
+    let model = node["air_model_rate_hz"] == 48000;
+    let mixed = incoming > 1 || (incoming != 0 && direct != 0);
+    let verified = air
+        && model
+        && adaptive
+        && !mixed
+        && report["tracked_streams"] == 1
+        && report["mixed"] == false
+        && report["device_hz"]
+            .as_u64()
+            .is_some_and(|hz| hz > 0 && node["rate_hz"] == hz)
+        && report["source_hz"].as_u64().is_some_and(|hz| hz > 0);
+    let hold = node["air_hold"].as_str();
+    let state = if node.is_null() {
+        "unavailable"
+    } else if node["call"] == true {
+        "call"
+    } else if !eligible {
+        "excluded"
+    } else if !live {
+        "idle"
+    } else if incoming > 0 && !linked {
+        "incomplete"
+    } else if !linked {
+        "direct"
+    } else if !known {
+        "checking"
+    } else if super::effects(profile).1 && (!air || !model) {
+        "unsupported"
+    } else if !air {
+        if eq { "eq" } else { "bypass" }
+    } else if !adaptive {
+        "classic"
+    } else if mixed {
+        "mixed"
+    } else if let Some(reason) = hold {
+        reason
+    } else if verified {
+        report["state"].as_str().unwrap_or("checking")
+    } else {
+        "checking"
+    };
+    let adding = state == "extending" && verified && hold.is_none();
+    let classic = state == "classic";
+    let chain = match state {
+        "unavailable" | "incomplete" | "checking" if !eq => "Checking",
+        "idle" => "Idle",
+        "call" | "excluded" | "direct" => "Direct",
+        _ if matches!(effective, Some("reference" | "balanced" | "game" | "air")) => "Legacy",
+        _ if adding && eq => "EQ + Air 2",
+        _ if adding => "Air 2",
+        _ if classic && eq => "EQ + Classic",
+        _ if classic => "Classic",
+        _ if eq => "EQ",
+        _ => "Dry",
+    };
+    let explanation = match state {
+        "unavailable" => "No matching hardware output. Check the default device.",
+        "call" => "Bluetooth call path. Effects are off.",
+        "excluded" => "This output is outside the stereo playback path.",
+        "idle" => "Start playback to check the active route.",
+        "incomplete" => "The stereo return is incomplete. Check the output.",
+        "direct" => "Playback goes directly to this output.",
+        "checking" => "Waiting for a verified playback reading.",
+        "unsupported" => "Air is unavailable at this processing rate.",
+        "eq" => "The equalizer is processing playback.",
+        "bypass" => "The filter is passing audio through.",
+        "classic" => "Classic Air is selected. Live activity is unavailable.",
+        "mixed" => "Multiple streams. Air 2 is waiting for a single source.",
+        "communication" => "Communication or notification audio. Air 2 is on hold.",
+        "route-unknown" => "Unconfirmed source or output. Air 2 is on hold.",
+        "device-limit" => "The missing band is outside the output range.",
+        "quiet" => "Quiet passage. No added treble.",
+        "no-gap" => "No clear cutoff. No added treble.",
+        "uncertain" => "Low confidence. No added treble.",
+        "extending" if adding => "Air 2 is adding high frequencies.",
+        _ => "No verified Air 2 activity.",
+    };
+    let delay_ms = if linked {
+        node["algorithmic_delay_frames"]
+            .as_f64()
+            .zip(node["filter_rate_hz"].as_f64())
+            .filter(|(_, r)| *r > 0.)
+            .map(|(n, r)| n * 1000. / r)
+    } else {
+        None
+    };
+    let delay_confirmed =
+        delay_ms.is_some() && node["reported_delay_frames"] == node["algorithmic_delay_frames"];
+    let label = if state == "unavailable" {
+        "Unavailable"
+    } else if state == "incomplete" {
+        "Check route"
+    } else if !live {
+        "Idle"
+    } else if direct != 0 && linked {
+        "Split playback"
+    } else if !linked {
+        "Direct playback"
+    } else if adding || eq {
+        "Processing"
+    } else {
+        "Playing"
+    };
+    let mut detail = chain.to_string();
+    if linked && let Some(rate) = &hz {
+        detail.push_str(&format!(" · {rate}"));
+    }
+    if let Some(output) = output.as_deref().filter(|_| live) {
+        if linked {
+            detail.push_str(" → ");
+        } else {
+            detail.push_str(" · ");
+        }
+        detail.push_str(output);
+    }
+    if let Some(delay) = delay_ms.filter(|&d| d > 0.) {
+        let estimate = if delay_confirmed { "" } else { "≈" };
+        detail.push_str(&format!(" · {estimate}{delay:.2} ms"));
+    }
+    let badge = match (chain, live) {
+        ("Checking", _) => "?",
+        (_, false) => "Idle",
+        ("EQ + Air 2", _) => "EQ+A2",
+        ("Air 2", _) => "A2",
+        ("EQ + Classic", _) => "EQ+A1",
+        ("Classic", _) => "A1",
+        ("Direct", _) => "Direct",
+        (s, _) => s,
+    };
+    json!({"state":state,"live":live,"linked":linked,"eq":eq,"adding":adding,"verified":verified,
+      "chain":chain,"label":label,"detail":detail,"reason":explanation,"badge":badge,
+      "delay_ms":delay_ms,"delay_confirmed":delay_confirmed,"input_streams":incoming,
+      "direct_streams":direct,"output_rate":output,"filter_rate":hz})
+}
+
+pub fn bar(play: &Value, other: usize) -> Value {
+    let mut tips = vec![
+        json!(["Hi-Fi Curve", play["detail"]]),
+        json!(["Playback", play["reason"]]),
+    ];
+    if other > 0 {
+        tips.push(json!(["Other active outputs", other.to_string()]));
+    }
+    let mut text = play["badge"].as_str().unwrap_or("?").to_owned();
+    if other > 0 || (play["linked"] == true && play["direct_streams"] != 0) {
+        text.push('⁺');
+    }
+    let tooltip = tips
+        .iter()
+        .map(|t| format!("{}  {}", t[0].as_str().unwrap(), t[1].as_str().unwrap()))
+        .collect::<Vec<_>>()
+        .join("\n");
+    json!({"text":text,"class":play["state"],"textColor":if play["adding"]==true {"primary"} else {"on_surface_variant"},"tips":tips,"tooltip":tooltip})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn fixture() -> Value {
+        json!({"id":29,"eligible":true,"running":true,"profile":"eq-air","effective_profile":"eq-air",
+        "rate_hz":192000,"filter_rate_hz":48000,"air_model_rate_hz":48000,"reported_delay_frames":240,
+        "algorithmic_delay_frames":240,"streams_into_filter":1,"direct_streams":0,"active_filter_channels":2,
+        "adaptive":true,"filter_linked":true,
+        "air_status":{"tracked_streams":1,"mixed":false,"state":"extending","device_hz":192000,"source_hz":44100}})
+    }
+    #[test]
+    fn no_activity_from_another_sink_or_an_old_reading() {
+        let outputs = [
+            fixture(),
+            json!({"id":17,"running":true,"eligible":false,"call":true,"direct_streams":1,"rate_hz":16000}),
+        ];
+        let (node, profile, adaptive) = selected(&outputs, Some(17), None, false);
+        assert_eq!((profile, adaptive), ("off", false));
+        assert_eq!(describe(node)["state"], "call");
+        assert_eq!(describe(node)["adding"], false);
+        assert_eq!(selected(&outputs, None, None, false).1, "off");
+        assert_eq!(describe(&Value::Null)["badge"], "?");
+        let mut node = fixture();
+        assert_eq!(bar(&describe(&node), 0)["text"], "EQ+A2");
+        assert_eq!(describe(&node)["delay_ms"], 5.);
+        node["rate_hz"] = json!(44100);
+        assert_eq!(describe(&node)["adding"], false);
+        assert_eq!(describe(&node)["chain"], "EQ");
+    }
+
+    #[test]
+    fn requests_do_not_turn_into_processing_claims() {
+        for (key, value, state, chain) in [
+            ("running", json!(false), "idle", "Idle"),
+            ("streams_into_filter", json!(2), "mixed", "EQ"),
+            ("direct_streams", json!(1), "mixed", "EQ"),
+            ("active_filter_channels", json!(1), "incomplete", "Checking"),
+            ("filter_linked", json!(false), "incomplete", "Checking"),
+            ("air_hold", json!("communication"), "communication", "EQ"),
+            ("air_status", Value::Null, "checking", "EQ"),
+            ("effective_profile", json!("eq"), "unsupported", "EQ"),
+            ("filter_rate_hz", Value::Null, "checking", "Checking"),
+        ] {
+            let mut node = fixture();
+            node[key] = value;
+            let state_now = describe(&node);
+            assert_eq!(state_now["state"], state);
+            assert_eq!(state_now["chain"], chain);
+            assert_eq!(state_now["adding"], false);
+        }
+        let mut node = fixture();
+        node["profile"] = json!("air-only");
+        node["effective_profile"] = json!("air-only");
+        node["air_status"]["state"] = json!("no-gap");
+        assert_eq!(describe(&node)["chain"], "Dry");
+        assert_eq!(bar(&describe(&node), 1)["text"], "Dry⁺");
+    }
+}

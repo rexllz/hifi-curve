@@ -229,6 +229,7 @@ name = "hifi-control"
 version = "0.4.0-dev"
 dependencies = [
  "serde_json",
+ "tempfile",
  "tiny_http",
 ]
 

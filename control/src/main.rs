@@ -2,6 +2,7 @@
 mod demo;
 #[path = "../../src/eq.rs"]
 mod eq;
+mod playback;
 mod presets;
 mod web;
 use serde_json::{Value, json};
@@ -13,7 +14,10 @@ const SERVICE: &str = "hifi-curve.service";
 const SINK: &str = "@DEFAULT_AUDIO_SINK@";
 
 fn run(program: &str, args: &[&str]) -> Result<String> {
-    let output = Command::new(program).args(args).output()?;
+    let output = Command::new(program)
+        .args(args)
+        .env("LC_ALL", "C")
+        .output()?;
     if !output.status.success() {
         return Err(format!(
             "{program}: {}",
@@ -97,6 +101,10 @@ fn route() -> Result<Value> {
 }
 
 fn status() -> Result<Value> {
+    snapshot(false)
+}
+
+fn snapshot(bar: bool) -> Result<Value> {
     let graph = route()?;
     let outputs = graph["outputs"].as_array().ok_or("Missing outputs")?;
     let inspect = run("wpctl", &["inspect", SINK]).unwrap_or_default();
@@ -112,33 +120,46 @@ fn status() -> Result<Value> {
         .lines()
         .find_map(|s| s.split_once("api.bluez5.codec = "))
         .map(|(_, s)| s.trim_matches('"').to_ascii_uppercase());
-    let volume = run("wpctl", &["get-volume", SINK]).unwrap_or_default();
+    let (configured, high, curve, configured_adaptive) = if bar {
+        (None, false, None, false)
+    } else {
+        session_args()
+    };
+    let (sink, profile, adaptive) =
+        playback::selected(outputs, id, configured.as_deref(), configured_adaptive);
+    let current = playback::describe(sink);
+    let others: Vec<_> = outputs
+        .iter()
+        .filter(|o| o["id"].as_u64() != id && o["running"] == true)
+        .filter_map(|o| {
+            let view = playback::describe(o);
+            (view["live"] == true).then(|| json!({"id":o["id"],"playback":view}))
+        })
+        .collect();
+    if bar {
+        return Ok(playback::bar(&current, others.len()));
+    }
+    let volume = id
+        .and_then(|n| run("wpctl", &["get-volume", &n.to_string()]).ok())
+        .unwrap_or_default();
     let level = volume
         .split_whitespace()
         .nth(1)
         .and_then(|v| v.parse::<f64>().ok())
         .map(|v| (100. * v).round() as u32);
-    let sink = outputs
-        .iter()
-        .find(|o| id.is_some() && o["id"].as_u64() == id);
-    let (configured, high, curve, configured_adaptive) = session_args();
-    let adaptive = configured_adaptive || outputs.iter().any(|o| o["adaptive"] == true);
-    let profile = outputs
-        .iter()
-        .find_map(|o| o["profile"].as_str())
-        .or(configured.as_deref())
-        .unwrap_or("off");
     let legacy = matches!(profile, "reference" | "game" | "balanced" | "air");
     let (eq_on, air_on) = effects(profile);
     let saved = if eq_on { curve.clone() } else { saved_curve() };
-    let preset = if sink.is_some_and(|o| o["autoeq"].is_string()) {
+    let preset = if sink["autoeq"].is_string() {
         "AutoEQ"
     } else {
         presets::index(saved.as_deref()).map_or("Custom", |i| presets::PRESETS[i].0)
     };
     Ok(
         json!({"codec":codec,"demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
-        "sink":sink,"profile":profile,"high":high,"adaptive":adaptive,"eq":curve}),
+        "sink":sink,"profile":profile,"high":high,"adaptive":adaptive,"eq":curve,
+        "preferred_adaptive": if air_on {adaptive} else {prefer_adaptive()},
+        "playback":current,"other_outputs":others,"attached":outputs.iter().any(|o| o["profile"].is_string())}),
     )
 }
 
@@ -166,12 +187,34 @@ fn toggle(prior: &str, command: &str) -> Option<&'static str> {
     })
 }
 
-fn curve_path() -> Option<PathBuf> {
-    Some(PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?).join("hifi-control.eq"))
+fn session_path(name: &str) -> Option<PathBuf> {
+    let dir = PathBuf::from(env::var_os("XDG_RUNTIME_DIR")?);
+    dir.is_absolute().then(|| dir.join(name))
+}
+
+const CURVE: &str = "hifi-control.eq";
+const RENDERER: &str = "hifi-control.air";
+
+fn save(name: &str, text: &str) -> Result<()> {
+    use std::io::Write;
+    let path = session_path(name).ok_or("Missing session directory")?;
+    let mut file = tempfile::NamedTempFile::new_in(path.parent().ok_or("Invalid directory")?)?;
+    file.write_all(text.as_bytes())?;
+    file.persist(path)?;
+    Ok(())
+}
+
+// Default to the route-aware renderer on the first Air switch. The
+// explicitly named Classic profiles stay available for comparisons.
+fn prefer_adaptive() -> bool {
+    session_path(RENDERER)
+        .and_then(|path| std::fs::read_to_string(path).ok())
+        .as_deref()
+        != Some("classic")
 }
 
 fn saved_curve() -> Option<String> {
-    let value = std::fs::read_to_string(curve_path()?).ok()?;
+    let value = std::fs::read_to_string(session_path(CURVE)?).ok()?;
     eq::parse(&value).ok()?;
     Some(value)
 }
@@ -275,9 +318,12 @@ fn preview(profile: &str, high: bool, curve: Option<&str>, adaptive: bool) -> Re
         }
         let state = route()?;
         if state["outputs"].as_array().is_some_and(|a| {
-            a.iter()
-                .filter(|o| o["eligible"] == true)
-                .all(|o| o["profile"] == profile && (o["adaptive"] == true) == adaptive)
+            !a.iter().any(|o| o["eligible"] == true)
+                || a.iter().any(|o| {
+                    o["eligible"] == true
+                        && o["profile"] == profile
+                        && (o["adaptive"] == true) == adaptive
+                })
         }) {
             return Ok(());
         }
@@ -289,10 +335,14 @@ fn switch(command: &str) -> Result<()> {
     let (mode, requested) = command
         .split_once('/')
         .map_or((command, None), |(m, v)| (m, Some(v)));
-    let lock = File::create(
-        PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("No session")?)
-            .join("hifi-control.lock"),
-    )?;
+    let lock = File::options()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(
+            PathBuf::from(env::var_os("XDG_RUNTIME_DIR").ok_or("No session")?)
+                .join("hifi-control.lock"),
+        )?;
     lock.try_lock()
         .map_err(|_| "Another change is in progress")?;
     let before = status()?;
@@ -307,8 +357,17 @@ fn switch(command: &str) -> Result<()> {
         }
         _ => (mode, requested),
     };
-    let (profile, high, adaptive) =
-        effects_selection(prior, old_high, old_adaptive, mode, requested.is_some())?;
+    let (profile, high, adaptive) = effects_selection(
+        prior,
+        old_high,
+        if mode == "air-on" && !effects(prior).1 {
+            before["preferred_adaptive"] == true
+        } else {
+            old_adaptive
+        },
+        mode,
+        requested.is_some(),
+    )?;
     if let Some(values) = requested {
         if matches!(profile, "air-only" | "reference" | "off") {
             return Err("This profile has no EQ".into());
@@ -336,7 +395,7 @@ fn switch(command: &str) -> Result<()> {
         values => values,
     };
     let old = [PREVIEW, SERVICE].into_iter().find(|u| active(u));
-    if old.is_none() && prior != "off" {
+    if old.is_none() && (prior != "off" || before["attached"] == true) {
         return Err("Stop the foreground hifi-curve process first.".into());
     }
     if curve == previous_eq
@@ -344,6 +403,9 @@ fn switch(command: &str) -> Result<()> {
         && high == old_high
         && adaptive == old_adaptive
         && (profile != "off" || old.is_none())
+        && !(profile != "off"
+            && before["sink"]["eligible"] == true
+            && before["sink"]["profile"].is_null())
     {
         return Ok(());
     }
@@ -365,13 +427,20 @@ fn switch(command: &str) -> Result<()> {
         }
         return Err(error);
     }
-    // Keep the last applied curve across bypass and Air-only in this login.
-    if let Some(path) = curve_path() {
-        if effects(profile).0 {
-            let _ = std::fs::write(path, curve.unwrap_or_default());
-        } else if effects(prior).0 {
-            let _ = std::fs::write(path, previous_eq.unwrap_or_default());
-        }
+    // Save only after successful attachment. Keep independent choices
+    // across bypass and EQ-only or Air-only playback for this login.
+    if effects(profile).0 {
+        save(CURVE, curve.unwrap_or_default())?;
+    } else if effects(prior).0 {
+        save(CURVE, previous_eq.unwrap_or_default())?;
+    }
+    if effects(profile).1 || effects(prior).1 {
+        let active = if effects(profile).1 {
+            adaptive
+        } else {
+            old_adaptive
+        };
+        save(RENDERER, if active { "adaptive" } else { "classic" })?;
     }
     Ok(())
 }
@@ -422,10 +491,14 @@ fn main() -> Result<()> {
             )?;
         }
         "serve" => web::serve()?,
+        "bar" => println!(
+            "{}",
+            snapshot(true).unwrap_or_else(|_| playback::bar(&playback::describe(&Value::Null), 0))
+        ),
         "demo-worker" => demo::worker(false)?,
         "demo-limited-worker" => demo::worker(true)?,
         "help" | "--help" | "-h" => println!(
-            "hifi-control web | status | auto | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | adaptive-on | adaptive-off | high-on | high-off | off | mute | volume/0..100\nUse auto for EQ, Adaptive Air and wired high rates. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
+            "hifi-control web | status | bar | auto | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | adaptive-on | adaptive-off | high-on | high-off | off | mute | volume/0..100\nUse auto for EQ, Air 2 and wired high rates. air-on recalls your session choice, initially Air 2. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
         ),
         cmd => println!("{}", action(cmd)?),
     }

@@ -17,6 +17,7 @@
   "mute": "Mute",
   "loading": "Reading playback…",
   "missing": "Install Hi-Fi Curve and hifi-control under ~/.local/bin first.",
+  "high": "High rates",
   "eq": "EQ",
   "eq-air": "EQ + Air",
   "air-only": "Air",

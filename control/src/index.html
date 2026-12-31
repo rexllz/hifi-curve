@@ -65,13 +65,21 @@ footer{justify-content:space-between}
 #eqActions{flex-wrap:wrap;margin-top:18px}
 #eqNote{flex:1;min-width:165px}
 #eqPanel h2{margin:0}#eqPanel p{margin-top:6px}
+#hint{margin:14px 0 0;line-height:1.45;color:var(--ink);min-height:0}
+#others{margin-top:5px;line-height:1.45}
+#airReadout{min-width:min(200px,100%)}
+.metrics>*{min-width:0;overflow-wrap:anywhere}
+.metrics small{margin-bottom:5px}
+#off{font-size:14px;padding:8px 12px;flex-shrink:0}
+#live{white-space:nowrap}
+@media(max-width:410px){header svg{display:none}#bands label span{min-width:59px;font-size:13px}#bands output{font-size:13px;min-width:62px}.profiles .row{gap:8px}#eqStatus{text-align:right}}
 </style>
 <script src="/panel.js" defer></script></head>
 <body><main>
 <header><svg width="40" height="32" viewBox="0 0 40 32" aria-hidden="true"><path d="M3 14v5m7-12v18M17 2v28m7-19v10m7-15v20m7-13v6" fill="none" stroke="#acedd2" stroke-width="3.4" stroke-linecap="round"/></svg>
 <strong>Hi-Fi Curve</strong><small class="push" id="live">Connecting</small></header>
 <section>
-<div class="row"><div id="device"><div class="tag">Default output</div><h1 id="name">Reading device…</h1></div></div>
+<div class="row"><div id="device"><div class="tag">Default output</div><h1 id="name">Reading device…</h1></div><button id="off" disabled>Turn off</button></div>
 <p id="notice" role="alert" hidden></p>
 <svg viewBox="0 0 870 156" id="chart" role="img" aria-label="Five-band EQ response">
 <defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#82efbd" stop-opacity=".27"/><stop offset="1" stop-color="#82efbd" stop-opacity="0"/></linearGradient></defs>
@@ -79,7 +87,8 @@ footer{justify-content:space-between}
 <text id="topDb" y="26">+1</text><text y="75">0 dB</text><text id="bottomDb" y="124">−1</text>
 <path id="area" fill="url(#shade)"/><path id="path"/><g id="ticks"/></svg>
 <small id="caption">EQ response</small>
-<div class="metrics"><div><small>Input</small><b id="input">—</b></div><div><small>Active effects</small><b id="effective">—</b></div><div><small>Output</small><b id="output">—</b></div><div><small>DSP delay</small><b id="delay">—</b></div></div>
+<div class="metrics"><div><small>Input PCM</small><b id="input">—</b></div><div><small>Current path</small><b id="effective">—</b></div><div><small>Output PCM</small><b id="output">—</b></div><div><small>DSP delay</small><b id="delay">—</b></div></div>
+<p id="hint" aria-live="polite"></p><small id="others" hidden></small>
 </section>
 <section>
 <div class="profiles">
@@ -90,21 +99,20 @@ footer{justify-content:space-between}
 <div id="airMode" class="row">
 <button id="auto" disabled>Auto setup</button>
 <button id="classic" aria-pressed="false" hidden disabled>Classic</button>
-<button id="adaptive" aria-pressed="false" hidden disabled>Adaptive</button>
-<div id="airReadout"><small id="analysis">EQ + Adaptive Air + wired high rates</small>
+<button id="adaptive" aria-pressed="false" hidden disabled>Air 2</button>
+<div id="airReadout"><small id="analysis">EQ + Air 2 + wired high rates</small>
 <div id="activity" hidden aria-hidden="true"><span></span></div></div>
 </div>
 <div class="row audition">
-<small>Minifunk · ADnova · 48 kHz stereo<br>Each click starts at 0:00 · 4 passes</small>
+<small>Minifunk · ADnova · 48 kHz stereo<br><span id="listening">Each play starts at 0:00</span> · 4 passes</small>
 <button id="demo" disabled>Play original</button>
 <button id="limited" disabled>Play 10 kHz cut</button>
 <button id="stop" disabled>Stop</button></div>
 <button hidden id="legacy" disabled>Stop legacy processing</button>
-<p id="hint" aria-live="polite"></p>
 </section>
 <section id="eqPanel">
 <div class="row"><h2>Equalizer</h2><small class="push" id="eqStatus"></small></div>
-<p>Choose a sound or fine-tune the five bands. Use auto applies a device match or the default curve.</p>
+<p>Pick a preset or move the sliders, then press Apply. <b>Use auto</b> selects a matching device curve or the gentle default.</p>
 <div id="presets"></div><div id="bands"></div>
 <div class="row" id="eqActions"><small id="eqNote"></small>
 <button id="reset" disabled>Use auto</button><button id="apply" disabled>Apply EQ</button></div>
