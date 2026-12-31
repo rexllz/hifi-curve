@@ -205,10 +205,16 @@ mod recipe_tests {
         let base = read("sources.txt");
         let first = read("supplementary.txt");
         let last = read("independent.txt");
-        // One validation pass rejects repeated file hashes, IDs, archive
-        // handles and source page handles across all four old and two new sets.
-        let all = parse_tracks(&[&base[..], &first, &last].join("\n"));
-        assert_eq!(all.len(), 286 + 44 + 87);
+        // Reject repeated file hashes, IDs and handles (both archive and
+        // source page) across the original partitions and all later panels.
+        let challenge = read("challenge.txt");
+        let all = parse_tracks(&[&base[..], &first, &last, &challenge].join("\n"));
+        assert_eq!(all.len(), 286 + 44 + 87 + 38);
+        assert!(parse_tracks(&challenge).iter().all(|t| t.split == "audit"));
+        assert_eq!(
+            format!("{:x}", Sha256::digest(challenge.as_bytes())),
+            "52527687600b1517255e038d15634bf9ac5fd6a4e0b318e45a1a4a823c536d4e"
+        );
         let mut audit = parse_tracks(&first);
         assert_eq!(audit.len(), 44);
         let first_hashes: BTreeSet<_> = audit.iter().map(|t| t.sha.clone()).collect();
