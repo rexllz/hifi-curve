@@ -271,13 +271,14 @@ struct StereoPair {
 }
 
 impl StereoPair {
-    fn add(&mut self, graph: &Graph, link: u32, from: u32, to: u32) {
+    fn add(&mut self, graph: &Graph, link: u32, from: u32, to: u32, mono: bool) {
         self.count += 1;
         let Some(&(a, b)) = graph.ports.get(&link) else {
             return;
         };
         if let Some((x, y)) = self.previous.replace((a, b)) {
-            self.invalid |= x == a || y == b;
+            // One mono port may feed both sides. Each destination still needs its own link.
+            self.invalid |= (!mono && x == a) || y == b;
         }
         let position = |port, node| {
             graph
@@ -310,14 +311,29 @@ struct Path {
     broken_input: bool,
     incomplete_ports: bool,
     conflict: bool,
+    feedback: bool,
 }
 impl Path {
     fn linked(&self) -> bool {
         !self.feeding.is_empty() && !self.broken_path()
     }
-    fn broken_path(&self) -> bool {
-        !self.feeding.is_empty()
+    // A second copy of the same player is different from two players
+    // sharing an output. A delayed dry copy can also cause an echo.
+    fn fault(&self) -> Option<&'static str> {
+        if self.feedback {
+            Some("feedback")
+        } else if !self.feeding.is_disjoint(&self.direct) {
+            Some("duplicate")
+        } else if !self.feeding.is_empty()
             && (self.channels != 2 || self.wrong_return || self.broken_input || self.conflict)
+        {
+            Some("stereo")
+        } else {
+            None
+        }
+    }
+    fn broken_path(&self) -> bool {
+        self.fault().is_some()
     }
     fn source(&self) -> Option<u32> {
         (self.feeding.len() == 1).then(|| *self.feeding.first().unwrap())
@@ -348,24 +364,35 @@ impl Graph {
             if !active {
                 continue;
             }
+            // Reject direct cycles through the return, the inlet's own
+            // monitor or the destination monitor. Ordinary capture taps
+            // only receive samples and cannot satisfy this condition.
+            path.feedback |= Some(to) == path.input.map(|p| p.0)
+                && (from == id || from == to || Some(from) == path.send);
             if Some(from) == path.send {
                 if to == id {
-                    returned.add(self, link, from, to);
+                    returned.add(self, link, from, to, false);
                 } else if !self.monitors.contains(&to) {
                     path.conflict = true;
                 }
             } else if Some(to) == path.input.map(|p| p.0) {
                 path.feeding.insert(from);
                 path.incoming += 1;
-                if self.nodes.get(&from).is_some_and(|p| p.negotiated_stereo) {
-                    stereo.entry(from).or_default().add(self, link, from, to);
+                if let Some(player) = self.nodes.get(&from) {
+                    let mono = player.pcm.channels == Some(1);
+                    if mono || player.negotiated_stereo {
+                        stereo
+                            .entry(from)
+                            .or_default()
+                            .add(self, link, from, to, mono);
+                    }
                 }
             } else if to == id {
                 path.direct.insert(from);
             }
         }
-        // A valid mono stream can fan out to both inputs. Only withdraw a
-        // filter for a broken input pair when the source is confirmed stereo.
+        // Check both input legs for a mono or stereo PCM player. A
+        // multichannel downmix may legitimately expose more connections.
         path.channels = returned.count;
         path.wrong_return = returned.invalid;
         path.broken_input = stereo.values().any(|pair| pair.count != 2 || pair.invalid);
@@ -526,8 +553,10 @@ impl Graph {
                 continue;
             }
             let path = self.path(id, target);
-            if self.workers.contains_key(&id) && self.failed_return(id, path.broken_path(), now) {
-                eprintln!("Incomplete stereo link. Returning this output to WirePlumber.");
+            if self.workers.contains_key(&id)
+                && (path.feedback || self.failed_return(id, path.broken_path(), now))
+            {
+                eprintln!("Invalid playback path. Returning this output to WirePlumber.");
                 self.failed.insert(id);
                 self.retire(id);
                 continue;
@@ -581,6 +610,7 @@ impl Graph {
             let path = self.path(*id, target);
             let route = self.route(*id, &path, wireless);
             let linked = eligible && output.running && path.linked();
+            let fault = path.fault();
             let Path {
                 input,
                 send,
@@ -648,6 +678,7 @@ impl Graph {
                 "classic_meter":classic_meter,
                 "film":film,
                 "filter_linked":linked,
+                "link_fault":fault,
                 "air_hold":name.and_then(|_| route.hold().map(|s| s.name())),
                 "air_status":live,
                 "autoeq":applied.map(|m|m.name),
@@ -959,21 +990,21 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                             ParamType::Format => {
                                 let format = pod.and_then(Format::negotiated);
                                 let rate = format.as_ref().and_then(Format::current);
+                                let pcm = format.as_ref().map(Format::pcm).unwrap_or_default();
                                 let negotiated_stereo =
                                     format.as_ref().is_some_and(Format::is_stereo);
                                 let incompatible = pod.is_some()
                                     && format.as_ref().is_none_or(Format::incompatible);
                                 if (follow
                                     && (node.current_rate != rate
+                                        || node.pcm.channels != pcm.channels
                                         || node.negotiated_stereo != negotiated_stereo))
                                     || node.incompatible != incompatible
                                 {
                                     param_query();
                                 }
                                 node.current_rate = rate;
-                                if inspect {
-                                    node.pcm = format.as_ref().map(Format::pcm).unwrap_or_default();
-                                }
+                                node.pcm = pcm;
                                 node.negotiated_stereo = negotiated_stereo;
                                 node.incompatible = incompatible;
                             }
@@ -1245,6 +1276,22 @@ mod tests {
         let held = |g: &Graph| g.route(1, &g.path(1, 200), false).hold();
         use hifi_curve::live::State;
         assert_eq!(held(&graph), None);
+        // Another direct stream on this output is legitimate. A copy of
+        // an input stream invalidates the route even with distinct ports.
+        graph.links.insert(31, (5, 1, true));
+        assert_eq!(graph.path(1, 200).fault(), None);
+        graph.links.insert(32, (4, 1, true));
+        let out = &graph.snapshot()["outputs"][0];
+        assert_eq!(out["filter_linked"], false);
+        assert_eq!(out["link_fault"], "duplicate");
+        graph.links.remove(&32);
+        graph.links.remove(&31);
+        for from in [1, 2, 3] {
+            graph.links.insert(33, (from, 2, true));
+            assert_eq!(graph.path(1, 200).fault(), Some("feedback"));
+            graph.links.remove(&33);
+        }
+        assert_eq!(held(&graph), None);
         // Unique port IDs can still map the left side to the right. Check
         // both legs, including a transiently missing or reused port.
         for (a, b, parent) in [(98, 99, 1), (57, 61, 4)] {
@@ -1304,7 +1351,18 @@ mod tests {
         assert!(graph.path(1, 200).broken_path());
         graph.nodes.get_mut(&4).unwrap().negotiated_stereo = false;
         assert!(!graph.path(1, 200).broken_path());
+        graph.nodes.get_mut(&4).unwrap().pcm.channels = Some(1);
+        assert!(graph.path(1, 200).broken_path());
         graph.links.get_mut(&13).unwrap().2 = true;
+        assert!(!graph.path(1, 200).broken_path());
+        // A real mono port has no independent left/right designation.
+        graph.ports.extend([(12, (87, 44)), (13, (87, 45))]);
+        assert!(!graph.path(1, 200).broken_path());
+        assert_eq!(held(&graph), Some(State::NoRoute));
+        graph.ports.insert(13, (87, 44));
+        assert!(graph.path(1, 200).broken_path());
+        graph.ports.extend([(12, (57, 44)), (13, (61, 45))]);
+        graph.nodes.get_mut(&4).unwrap().pcm.channels = None;
         assert_eq!(held(&graph), Some(State::NoRoute));
         graph.nodes.get_mut(&4).unwrap().negotiated_stereo = true;
         assert_eq!(held(&graph), None);

@@ -173,7 +173,8 @@ pub fn describe(node: &Value) -> Value {
         && running
         && incoming > 0
         && count(node, "active_filter_channels") == 2
-        && node["filter_linked"] != false;
+        && node["filter_linked"] != false
+        && node["link_fault"].is_null();
     let live = running && (incoming + direct > 0);
     let profile = node["profile"].as_str().unwrap_or("off");
     let effective = node["effective_profile"].as_str();
@@ -264,6 +265,12 @@ pub fn describe(node: &Value) -> Value {
         "call" => "Bluetooth call path. Effects are off.",
         "excluded" => "This output is outside the stereo playback path.",
         "idle" => "Start playback to check the active route.",
+        "incomplete" if node["link_fault"] == "duplicate" => {
+            "The same stream reaches this output twice. Checking links."
+        }
+        "incomplete" if node["link_fault"] == "feedback" => {
+            "The output feeds its own filter. Withdrawing this filter."
+        }
         "incomplete" => "Check for missing or crossed stereo links.",
         "direct" => "Playback goes directly to this output.",
         "checking" => "Waiting for a verified playback reading.",
@@ -585,6 +592,19 @@ mod tests {
         n["profile"] = Value::Null;
         assert!(describe(&n)["selection"].is_null());
         assert!(describe(&n)["eq_setting"].is_null());
+    }
+
+    #[test]
+    fn duplicate_or_looped_paths_cannot_report_an_effect() {
+        for (fault, reason) in [("duplicate", "twice"), ("feedback", "own filter")] {
+            let mut node = fixture();
+            node["link_fault"] = json!(fault);
+            let p = describe(&node);
+            assert_eq!(p["state"], "incomplete");
+            assert_eq!(p["adding"], false);
+            assert_eq!(p["eq"], false);
+            assert!(bar(&p, &[])["tooltip"].as_str().unwrap().contains(reason));
+        }
     }
 
     #[test]

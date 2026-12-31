@@ -345,6 +345,81 @@ pub fn run(rig: &Rig) -> Result<()> {
         crossed.stop()?;
         expect("direct", "Direct")?;
     }
+    // A patch bay can leave the same player on both paths. A dry copy
+    // delayed by Film would create an echo even with synthesis held.
+    let mut duplicate = rig.run("eq-air", false)?;
+    expect("extending", active_badge)?;
+    for side in ["FL", "FR"] {
+        rig.link(
+            &source.replace(":output_FL", &format!(":output_{side}")),
+            &format!("fixture.main:playback_{side}"),
+        )?;
+    }
+    let duplicate_view = read("status")?;
+    ensure(
+        duplicate_view["playback"]["linked"] == false
+            && duplicate_view["playback"]["adding"] != true,
+        "duplicate direct and filtered playback passed verification",
+    )?;
+    expect("direct", "Direct")?;
+    ensure(
+        duplicate.0.try_wait()?.is_none(),
+        "duplicate playback stopped the controller",
+    )?;
+    wait_for(
+        "one direct link to each side after duplicate withdrawal",
+        || {
+            let links = rig.output("pw-link", &["-l"])?;
+            Ok(["FL", "FR"].into_iter().all(|side| {
+                let from = source.replace(":output_FL", &format!(":output_{side}"));
+                let to = format!("|-> fixture.main:playback_{side}");
+                let lines = links.lines().map(str::trim).collect::<Vec<_>>();
+                lines.iter().filter(|&&s| s == to).count() == 1
+                    && lines.windows(2).any(|p| p[0] == from && p[1] == to)
+            }))
+        },
+    )?;
+    duplicate.stop()?;
+    replay.stop()?;
+    expect("idle", "Idle")?;
+    let mut mono_filter = rig.run("eq-air", false)?;
+    let mono = Task(
+        rig.cmd("pw-play")
+            .args(["--raw", "--rate=44100", "--channels=1", "--format=s16", "-"])
+            .stdin(File::open("/dev/zero")?)
+            .spawn()?,
+    );
+    expect("route-unknown", "EQ")?;
+    let inputs = rig.output("pw-link", &["-i"])?;
+    let dest = inputs
+        .lines()
+        .map(str::trim)
+        .find(|p| p.starts_with("hifi-curve.in.") && p.ends_with(":playback_FR"))
+        .ok_or("missing right input for mono playback")?;
+    let links = rig.output("pw-link", &["-l"])?;
+    let port = links
+        .lines()
+        .map(str::trim)
+        .skip_while(|p| *p != dest)
+        .nth(1)
+        .and_then(|s| s.strip_prefix("|<- "))
+        .ok_or("unlinked mono playback")?;
+    rig.output("pw-link", &["-d", port, dest])?;
+    wait_for("restore both mono legs or fall back to direct", || {
+        let p = read("status")?;
+        Ok(p["playback"]["state"] == "direct"
+            || (p["playback"]["state"] == "route-unknown"
+                && rig
+                    .output("pw-link", &["-l"])?
+                    .lines()
+                    .map(str::trim)
+                    .any(|l| l == format!("|-> {dest}"))))
+    })?;
+    drop(mono);
+    mono_filter.stop()?;
+    expect("idle", "Idle")?;
+    let mut replay = stimulus(rig)?;
+    expect("direct", "Direct")?;
     let mut eq = rig.run_with_eq("eq", true, Some("1.5,0.75,0,-0.5,-0.5"))?;
     expect("eq", "EQ")?;
     let current = read("status")?;
@@ -481,7 +556,7 @@ pub fn run(rig: &Rig) -> Result<()> {
     println!("PASS  pinned output details follow concurrent playback and an idle default");
     eq.stop()?;
     println!(
-        "PASS  bar and dashboard agree on idle, synthesis, mixed, speech, mono, production, broken and crossed input and return links, direct, EQ and voice routes across 36 switches"
+        "PASS  bar and dashboard agree on idle, synthesis, mixed, speech, mono, production, duplicate paths, broken and crossed input and return links, direct, EQ and voice routes across 36 switches"
     );
     Ok(())
 }
