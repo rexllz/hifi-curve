@@ -23,7 +23,7 @@ article,aside,.box{border:1px solid var(--edge);border-radius:22px;background:va
 #file{position:absolute;opacity:0;width:1px;height:1px}.muted,.note,details{font-size:.88rem;color:var(--soft)}.muted{color:var(--quiet)}.note{line-height:1.55}
 #scope{border-radius:14px;overflow:hidden;margin:16px 0 22px;padding:18px 17px 12px;background:#0a1719;border:1px solid #293e40}
 canvas{display:block;width:100%;height:115px}.time{justify-content:space-between;margin-top:9px;color:var(--soft);letter-spacing:.03em}
-.listen{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}.testing .listen{grid-template-columns:repeat(3,minmax(0,1fr))}
+.listen{display:grid;gap:10px;grid-template-columns:repeat(2,minmax(0,1fr))}.testing:not(.preference) .listen{grid-template-columns:repeat(3,minmax(0,1fr))}
 .play{display:flex;align-items:center;gap:14px;text-align:left;padding:16px;font-size:1.1rem;position:relative;overflow:hidden}
 .play b{font:700 1.52rem/1 ui-monospace,monospace}.play .ico{width:36px;height:36px;border-radius:50%;display:grid;place-items:center;background:#385255;flex-shrink:0}
 .play .ico::after{content:"";border:7px solid transparent;border-left:10px solid currentColor;border-right:0;margin-left:3px}
@@ -35,8 +35,8 @@ canvas{display:block;width:100%;height:115px}.time{justify-content:space-between
 .numeral{font:640 1.96rem/1.12 ui-monospace,monospace;color:var(--ice);letter-spacing:-.035em}#action{flex:1}
 aside label:not(.check){display:block;color:var(--soft);font-size:.87rem;margin:17px 0 6px;font-weight:600}aside select{width:100%;font-size:.94rem}
 .check{display:flex;gap:9px;align-items:center;font-size:.93rem;margin:15px 0 10px}.check input{width:17px;height:17px;margin:0}
-#blind{margin-top:8px;width:100%;background:transparent;color:var(--ice);border-color:#51776c}
-.box{display:grid;grid-template-columns:1fr 1.1fr;gap:34px;margin:18px 0}
+#blind,#prefer{margin-top:8px;width:100%;background:transparent;color:var(--ice);border-color:#51776c}
+#prefer{background:var(--ice);color:var(--deep);font-weight:680}#setupNote{margin:9px 0 0}#score{overflow-wrap:anywhere}#score:empty{display:none}.box{display:grid;grid-template-columns:1fr 1.1fr;gap:34px;margin:18px 0}
 #guess{margin:16px 0 0;padding:16px 0 8px;border-top:1px solid var(--edge)}
 #guess button{flex:1}.numbers{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px}.numbers span{font:520 .81rem/1.55 ui-monospace,monospace;color:var(--soft)}
 #message{color:var(--gold);margin-top:10px}#message:empty{display:none}.box h2{margin-top:8px}
@@ -49,7 +49,7 @@ footer{font-size:.82rem;padding-bottom:32px;overflow-wrap:anywhere}footer p{colo
 <header><div class="mark"><svg viewBox="0 0 40 32" aria-hidden="true" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M3 14v5m7-12v18M17 2v28m7-19v10m7-15v20m7-13v6"/></svg>Hi-Fi Curve</div>
 <div class="row"><span class="badge" data-t="privacy"></span><button id="lang"></button></div></header>
 <main>
-<div class="title"><div><h1 data-t="heading"></h1><p data-t="sub"></p></div><div class="row"><button id="demo" data-t="sample"></button><label class="file">＋ <span data-t="open"></span><input id="file" type="file" accept="audio/*,.flac,.ogg,.opus,.m4a,.wav,.mp3"></label></div></div>
+<div class="title"><div><h1 data-t="heading"></h1><p id="subtitle" data-t="sub"></p></div><div class="row"><button id="demo" data-t="sample"></button><label class="file">＋ <span data-t="open"></span><input id="file" type="file" accept="audio/*,.flac,.ogg,.opus,.m4a,.wav,.mp3"></label></div></div>
 <div class="grid">
 <article id="desk" aria-busy="true">
 <div class="row between"><p class="over" data-t="preview"></p><small id="timeStart" class="muted"></small></div>
@@ -66,8 +66,8 @@ footer{font-size:.82rem;padding-bottom:32px;overflow-wrap:anywhere}footer p{colo
 <div class="row"><button id="stop" data-t="stop" disabled></button><button id="source" data-t="original" disabled></button></div>
 <label><span data-t="volume"></span> <input type="range" id="level" min="0" max="1" step=".01" value=".68"></label></div>
 <div id="guess" hidden>
-<p id="round" class="over"></p><p class="note" data-t="listenAll"></p>
-<div class="row"><button id="guessA" disabled>X = A</button><button id="guessB" disabled>X = B</button></div>
+<p id="round" class="over"></p><p class="note" id="question" data-t="listenAll"></p>
+<div class="row"><button id="guessA" disabled>X = A</button><button id="guessB" disabled>X = B</button><button id="equal" data-t="tie" hidden disabled></button></div>
 </div>
 <div id="reading">
 <div class="status"><div><div class="numeral" id="duty"></div><small class="muted" id="dutyLabel"></small></div><div id="action" class="note"></div></div>
@@ -77,13 +77,13 @@ footer{font-size:.82rem;padding-bottom:32px;overflow-wrap:anywhere}footer p{colo
 <aside>
 <div class="wide"><div class="over" data-t="setup"></div><h2 data-t="experiment"></h2></div>
 <div><label for="damage" data-t="signal"></label><select id="damage"><option value="1" data-t="low"></option><option value="0" data-t="none"></option></select></div>
-<div><label for="pair" data-t="what"></label><select id="pair"><option data-t="pair0"></option><option data-t="pair1"></option><option data-t="pair2"></option><option data-t="pair3"></option><option data-t="pair4"></option></select></div>
+<div><label for="pair" data-t="what"></label><select id="pair"><option data-t="pair0"></option><option data-t="pair1"></option><option data-t="pair2"></option><option data-t="pair3"></option><option data-t="pair4"></option></select><p class="note" id="setupNote" data-t="filmDelay" hidden></p></div>
 <div><label for="route" data-t="sim"></label><select id="route"><option data-t="wire"></option><option data-t="bt"></option><option data-t="mixed"></option><option data-t="unknown"></option></select></div>
 <div><label class="check"><input type="checkbox" id="match" checked><span data-t="match"></span></label><p id="matchNote" class="note"></p></div>
-<div class="wide"><button id="blind" disabled data-t="test"></button><p class="note" id="score" aria-live="polite"></p></div>
+<div class="wide"><button id="prefer" disabled data-t="preference"></button><button id="blind" disabled data-t="test"></button><p class="note" id="score" aria-live="polite"></p></div>
 </aside>
 </div>
-<div class="box"><div><p class="over" data-t="guide"></p><h2 data-t="try"></h2><p data-t="instruction"></p></div><div><h3 data-t="before"></h3><p class="note" data-t="caution"></p><p class="note" data-t="blindnote"></p></div></div>
+<div class="box"><div><p class="over" data-t="guide"></p><h2 data-t="try"></h2><p id="instructions" data-t="instruction"></p></div><div><h3 data-t="before"></h3><p class="note" data-t="caution"></p><p class="note" data-t="blindnote"></p></div></div>
 <noscript>JavaScript and WebAssembly are required to process the audio on this device.</noscript>
 </main>
 <footer><p><a href="https://github.com/rexllz/hifi-curve" rel="noreferrer">GitHub</a> · <a href="https://rexllz.github.io/hifi-curve/" id="guide" rel="noreferrer" data-t="learn"></a> · <a href="https://github.com/rexllz/hifi-curve/blob/main/control/assets/README.md" rel="noreferrer">ADnova — minifunk (CC0)</a></p>
@@ -91,7 +91,8 @@ footer{font-size:.82rem;padding-bottom:32px;overflow-wrap:anywhere}footer p{colo
 <script>
 "use strict";
 const by=id=>document.getElementById(id);
-const zh=new URLSearchParams(location.search).get("lang")==="zh"||(!location.search&&navigator.language.startsWith("zh"));
+const params=new URLSearchParams(location.search);
+const zh=params.get("lang")==="zh"||(!params.has("lang")&&navigator.language.startsWith("zh"));
 const words={
 privacy:["LOCAL AUDIO · NO UPLOAD","本地处理 · 无需上传"],
 heading:["Listening room","同一段，听两遍"],
@@ -106,15 +107,22 @@ sim:["Air 2 route simulation","模拟 Air 2 的播放环境"],wire:["One stereo 
 match:["Match loudness","响度对齐"],matched:["Louder clips are turned down for comparison. The meters show the original levels.","只在试听页降低较响的版本来公平对比。下方读数为对齐前的数值。"],
 unmatched:["Original levels with a common safety margin. A louder clip can seem clearer.","各版本仅保留相同的峰值余量。声音变大时，听起来也可能更清晰。"],
 quiet:["Too quiet to match reliably. Using the same safe gain for every clip.","片段太安静，无法可靠对齐。所有版本使用相同增益。"],
-test:["Start a blind test · 12 trials","开始盲听 · 共 12 轮"],cancel:["End blind test","退出盲听"],
+test:["Can I tell? · 12 ABX trials","能分辨吗？ · 12 轮 ABX"],
+preference:["Which do I prefer? · 6 trials","更喜欢哪版？ · 6 轮盲选"],
+preferencePrompt:["Listen to 1 and 2, then choose the one you prefer. The order is shuffled.","先播放 1 和 2，再选更喜欢的声音。顺序随机，听不出差异可以选平手。"],
+pick:["Prefer ","选 "],tie:["Tie","平手"],picks:["Your choices","你的选择"],personal:["For this excerpt only.","只代表你对这段声音的偏好。"],
+filmSubtitle:["The clips start on the same beat. Listen for detail, sharpness and any extra hiss.","两段已对齐起点。留意细节、齿音和有没有多出的沙沙声。"],
+filmDelay:["The clips are aligned here. Film buffers about 90 ms on Linux and can affect lip sync.","试听已消除时间差。Linux 上 Film 缓冲约 90 毫秒，可能影响音画同步。"],
+filmInstruction:["Film checks the high notes proposed by Air 2 against later sounds. Try both the simulated cutoff and your own recording. Keep the version you prefer. A tie favors the faster option for daily use.","Film 会多听后面的一小段，再调整 Air 2 准备补的高频。先试模拟损失，再用自己的录音关掉模拟。反复听都分不出偏好时，日常可以选延时较短的普通版。"],
+cancel:["End blind test","退出盲听"],
 guide:["03 / Listening notes","03 / 怎么听"],try:["Listen for the cymbals.","先听镲片的尾音。"],
 instruction:["Play A twice, then B. Try the original for context. Switch off the simulated cutoff to hear what Air 2 does to the intact clip.","先点两次 A，再点 B，最后听原片段。关掉模拟损失，再比较 Air 2 对正常音源的影响。"],
 before:["Before you compare","试听前先确认"],
 caution:["Turn off any system effects to avoid a second pass. The browser renders 48 kHz audio here. The route menu simulates decisions without changing your devices.","先关闭系统里的音效，避免处理两次。页面按 48 kHz 渲染。播放环境菜单只模拟判断条件，不会更改设备。"],
-blindnote:["A blind test checks whether you can tell two versions apart. You may still prefer either one.","盲听检验的是你能否分辨两种声音。喜欢哪种，由你决定。"],
+blindnote:["The six choices hide the names, balance the order and allow a tie. ABX asks whether X matches A or B. Both use matched loudness. Results stay on this page.","6 轮偏好测试隐藏版本名称，轮换左右顺序，可选平手。ABX 让你判断 X 和 A、B 中哪一段相同。两种测试都对齐响度，结果只留在本页。"],
 credit:["The demo comes from the Classic training set. Use it for listening only. You can also open a mono or stereo file and select up to 20 seconds. Files stay in this tab.","示例来自第一代模型的训练集，只用于试听。也可以打开自己的单声道或立体声音频，每次试听最长 20 秒。文件仅在当前标签页处理。"],
 learn:["Product guide","使用指南"],licenses:["Project and dependency licenses","项目及依赖许可"],
-dry:["Direct","原声"],cut:["10 kHz cut","限带音源"],classic:["Classic","第一代"],active:["Air 2 activity","Air 2 工作占比"],flat:["Fixed EQ","固定 EQ"],
+dry:["Direct","原声"],cut:["10 kHz cut","限带音源"],classic:["Classic","第一代"],active:["Air 2 activity","Air 2 工作占比"],flat:["Fixed EQ","固定 EQ"],filmActive:["Film activity","Film 工作占比"],
 curve:["The default curve nudges bass and presence. It cannot measure your headphones.","默认曲线轻调低频和人声清晰度。它无法直接测量耳机的频响。"],
 wait:["With more than one player or an uncertain format, Air 2 keeps the input unchanged. EQ still works if selected.","多路混音或格式不明时，Air 2 保留原声。已开启的 EQ 继续工作。"],
 nogap:["No sustained gap triggered an addition. A and B may sound the same.","这一段没有触发高频补充。两边可能听起来一样。"],
@@ -131,34 +139,52 @@ const study="@@STUDY@@";
 if(study){
   words.heading=["Listening lab","长延时试听室"];
   words.sub=["The experimental model reads 60 ms ahead. Both clips start on the same beat.","实验模型多看 60 毫秒。已对齐两段音频的起点，每次点击都从头播放。"];
-  words.instruction=["Compare live Air 2 (5 ms) and an offline research model (65 ms). Both process the same input. The longer wait may bring little audible change. This model is absent from desktop playback.","A 是桌面版 Air 2（5 毫秒），B 是实验模型（65 毫秒）。两边输入相同，多等这段时间，听感差异也可能很小。实验模型仅在本页试听。"];
+  words.labInstruction=["Compare live Air 2 (5 ms) and an offline research model (65 ms). Both process the same input. The longer wait may bring little audible change. This model is absent from desktop playback.","A 是桌面版 Air 2（5 毫秒），B 是实验模型（65 毫秒）。两边输入相同，多等这段时间，听感差异也可能很小。实验模型仅在本页试听。"];
   words.labActive=["65 ms activity","实验版工作占比"];
 }
 const t=key=>words[key][zh?1:0];
 document.documentElement.lang=zh?"zh-Hans":"en";document.title=t("heading")+" · Hi-Fi Curve";
 document.querySelectorAll("[data-t]").forEach(el=>el.textContent=t(el.dataset.t));
 by("lang").textContent=zh?"English":"简体中文";
-by("lang").onclick=()=>{location.search=zh?"?lang=en":"?lang=zh"};
+by("lang").onclick=()=>{
+  const film=!study&&menuPair()[1]===5;
+  location.search="?lang="+(zh?"en":"zh")+(film?"&compare=film":"");
+};
 if(zh)by("guide").href+="?lang=zh";
 const bytes=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0));
 const engine=WebAssembly.instantiate(bytes("@@WASM@@"),{}).then(r=>r.instance.exports);
 const framesPerSecond=48000;
-const menu=[[0,1],[0,2],[2,3],[0,3],[4,1]],labels=[t("dry"),"Air 2","EQ","EQ + Air 2",t("classic")];
+const menu=[[0,1],[0,2],[2,3],[0,3],[4,1]];
+const labels=[t("dry"),"Air 2","EQ","EQ + Air 2",t("classic"),"Film","EQ + Film",zh?"实验 · 65 ms":"Lab · 65 ms"];
+function option(a,b){
+  menu.push([a,b]);
+  by("pair").add(new Option(labels[a]+" → "+labels[b]));
+}
 let researchEngine;
 if(study){
-  menu.push([1,5],[0,5]);
-  labels.push(zh?"实验 · 65 ms":"Lab · 65 ms");
-  for(const title of [zh?"Air 2 → 实验 65 ms":"Air 2 → Lab 65 ms", zh?"原声 → 实验 65 ms":"Direct → Lab 65 ms"]){
-    by("pair").add(new Option(title));
-  }
+  option(1,7);option(0,7);
   by("pair").selectedIndex=5;
+}else{
+  option(1,5);option(0,5);option(3,6);option(2,6);
+  if(params.get("compare")==="film")by("pair").selectedIndex=5;
 }
 const menuPair=()=>menu[by("pair").selectedIndex];
+function describePair(){
+  const [a,b]=menuPair();
+  const film=b===5||b===6;
+  by("setupNote").hidden=!film;
+  by("instructions").textContent=t(film?"filmInstruction":b===7?"labInstruction":"instruction");
+  if(!study)by("subtitle").textContent=t(film?"filmSubtitle":"sub");
+  const simple=b===2||a===4;
+  if(simple)by("route").selectedIndex=0;
+  by("route").disabled=simple;
+}
+describePair();
 const fmt=s=>Math.floor(s/60)+":"+String(Math.floor(s%60)).padStart(2,"0")+"."+Math.floor(s*10%10);
 const display=(ids,hide)=>ids.forEach(id=>by(id).hidden=hide);
 const lock=(ids,value)=>ids.forEach(id=>by(id).disabled=value);
 let ctx,bus,node,fade,animation=0,session=0,request=0,source=null,stems=null,game=null,wave=[],usableMatch=false;
-const common=["listenA","listenB","listenX","source","blind"];
+const common=["listenA","listenB","listenX","source","blind","prefer"];
 function reset(){
   session++;
   stop();
@@ -166,7 +192,8 @@ function reset(){
   stems=null;
   by("desk").setAttribute("aria-busy","true");
   by("playing").textContent=t("render");by("message").textContent="";
-  by("score").textContent="";by("meter").textContent="";
+  by("score").textContent="";by("meter").textContent="";by("matchNote").textContent="";
+  by("nameA").textContent=by("nameB").textContent="";
   by("reading").hidden=true;lock(common,true);
   return session;
 }
@@ -199,8 +226,25 @@ function paint(fraction){
   if(fraction>0){g.fillStyle="#fff5dd";g.fillRect(w*fraction,0,1.5,h)}
 }
 window.addEventListener("resize",()=>{if(!node)paint(0)});
-function render(module,mode,limited,route,n){
-  const ptr=module.render_audio(mode,limited?1:0,route);
+async function render(module,mode,limited,route,n,ticket){
+  if(ticket!==session)throw Error("superseded");
+  let ptr;
+  if(module.begin_audio){
+    if(!module.begin_audio(mode,limited?1:0,route))throw Error("engine");
+    // Leave time for a repaint, cancellation or a different excerpt.
+    // The original 65 ms research binary only exposes render_audio.
+    let start=performance.now(),state;
+    while((state=module.render_step(4096))===0){
+      if(performance.now()-start<10)continue;
+      await new Promise(done=>setTimeout(done,0));
+      if(ticket!==session)throw Error("superseded");
+      start=performance.now();
+    }
+    if(state!==1)throw Error("engine");
+    ptr=module.audio_result();
+  }else{
+    ptr=module.render_audio(mode,limited?1:0,route);
+  }
   if(!ptr)throw Error("engine");
   const stats=Array.from(new Float32Array(module.memory.buffer,module.statistics(),4));
   const samples=new Float32Array(module.memory.buffer,ptr,n*2);
@@ -230,7 +274,7 @@ async function prepare(ticket){
   try{
     const [a,b]=menuPair();
     const module=await engine;
-    const lab=b===5?await (researchEngine??=WebAssembly.instantiate(bytes(study),{}).then(r=>r.instance.exports)):null;
+    const lab=b===7?await (researchEngine??=WebAssembly.instantiate(bytes(study),{}).then(r=>r.instance.exports)):null;
     if(ticket!==session||!source)return;
     const from=Math.round(+by("cut").value*framesPerSecond);
     const n=Math.min(framesPerSecond*20,source.length-from);
@@ -249,9 +293,12 @@ async function prepare(ticket){
       new Float32Array(lab.memory.buffer,other,2*n).set(dst);
     }
     const limited=by("damage").value==="1",route=by("route").selectedIndex;
-    const A=render(module,a,limited,route,n),B=render(lab||module,lab?1:b,limited,route,n);
+    const A=await render(module,a,limited,route,n,ticket);
+    const B=await render(lab||module,lab?1:b,limited,route,n,ticket);
+    if((b===5||b===6)&&B.stats[3]!==4336)throw Error("engine");
     if(lab&&B.stats[3]!==3120)throw Error("engine");
-    const original=limited||a!==0?render(module,0,false,route,n):A;
+    const original=limited||a!==0?await render(module,0,false,route,n,ticket):A;
+    if(ticket!==session)return;
     stems={A,B,original};levels();
     by("nameA").textContent=limited&&a===0?t("cut"):labels[a];by("nameB").textContent=labels[b];
     by("timeStart").textContent=fmt(from/framesPerSecond)+" – "+fmt((from+n)/framesPerSecond)+" · 48 kHz";
@@ -259,16 +306,17 @@ async function prepare(ticket){
     by("pos").textContent=fmt(0);makeWave(original.buf);
     const activity=B.stats[2];
     by("duty").textContent=activity<0?"5 "+(zh?"段":"bands"):(activity>0&&activity<.1?"<0.1":activity.toFixed(1))+"%";
-    by("dutyLabel").textContent=t(activity<0?"flat":lab?"labActive":"active");
+    by("dutyLabel").textContent=t(activity<0?"flat":lab?"labActive":b===5||b===6?"filmActive":"active");
     by("action").textContent=t(activity<0?"curve":route>1?"wait":!activity?"nogap":route?"wireless":"addition");
     by("meter").replaceChildren(...[A,B].map((clip,i)=>{
-      const [l,p]=clip.stats,span=document.createElement("span");
-      span.textContent=(i?"B":"A")+"  "+(Number.isFinite(l)?l.toFixed(1):"−∞")+" LUFS · "+p.toFixed(1)+" dBTP";
+      const [l,p,active,delay]=clip.stats,span=document.createElement("span");
+      span.textContent=(i?"B":"A")+"  "+(Number.isFinite(l)?l.toFixed(1):"−∞")+" LUFS · "+p.toFixed(1)+" dBTP"+(active>=0?" · "+(delay/48).toFixed(1)+" ms":"");
       return span;
     }));
     by("desk").setAttribute("aria-busy","false");by("reading").hidden=false;lock(common,false);
     if(identical(A.buf,B.buf)){by("blind").disabled=true;by("score").textContent=t("same")}
     if(!usableMatch)by("blind").disabled=true;
+    by("prefer").disabled=by("blind").disabled;
   } catch(e) {if(ticket===session)failure(e.message==="clip"?"fail":"engine")}
 }
 const refresh=()=>{if(source){const ticket=reset();setTimeout(()=>prepare(ticket),0)}};
@@ -316,6 +364,7 @@ function stop(){
   by("pos").textContent=fmt(0);by("stop").disabled=true;
   if(stems)by("playing").textContent=t("ready");paint(0);
 }
+const mapped=k=>game?.preference&&game.flip?(k==="A"?"B":"A"):k;
 async function play(which){
   if(!stems)return;
   stop();const serial=request;
@@ -330,7 +379,7 @@ async function play(which){
       finally{clearTimeout(timeout)}
     }
     if(serial!==request||!stems)return;
-    const clip=stems[which==="X"?game.x:which];
+    const clip=stems[which==="X"?game.x:mapped(which)];
     const current=ctx.createBufferSource(),start=ctx.currentTime;
     current.buffer=clip.buf;bus.gain.value=Number(by("level").value);
     // Taper just the preview boundaries. Repeated clicks start at sample zero.
@@ -341,13 +390,13 @@ async function play(which){
     fade.gain.linearRampToValueAtTime(0,start+clip.buf.duration);
     current.connect(fade);fade.connect(bus);
     node=current;by("message").textContent="";
-    by("playing").textContent=t("playing")+" · "+(which==="original"?t("sampleName"):which);
+    by("playing").textContent=t("playing")+" · "+(which==="original"?t("sampleName"):slotName(which));
     by(which==="original"?"source":"listen"+which).setAttribute("aria-pressed","true");by("stop").disabled=false;
     current.onended=()=>{if(node===current){current.disconnect();fade.disconnect();node=null;fade=null;stop()}};
     current.start(0,0);
     if(game){
       game.heard.add(which);
-      if(game.heard.size===3)lock(["guessA","guessB"],false);
+      if(game.heard.size===(game.preference?2:3))lock(guessButtons,false);
     }
     function draw(){
       if(node!==current)return;
@@ -363,49 +412,78 @@ by("level").oninput=()=>{
   if(!node||!stems)return;
   bus.gain.setTargetAtTime(Number(by("level").value),ctx.currentTime,.01);
 };
+const guessButtons=["guessA","guessB","equal"];
+const preferenceTrials=6,abxTrials=12;
+const slotName=k=>game?.preference?(k==="A"?"1":"2"):k;
 function endBlind(){
+  if(game){by("match").checked=game.priorMatch;levels()}
   game=null;
-  by("desk").classList.remove("testing");
-  display(["guess","listenX"],true);
-  display(["nameA","nameB","source","reading"],false);
-  by("blind").textContent=t("test");by("match").disabled=false;
+  by("desk").classList.remove("testing","preference");
+  display(["guess","listenX","equal"],true);
+  display(["nameA","nameB","source","reading","blind","prefer"],false);
+  for(const k of ["A","B"])by("listen"+k).querySelector("b").textContent=k;
+  by("blind").textContent=t("test");by("prefer").textContent=t("preference");
+  by("match").disabled=false;
 }
 function next(){
   stop();game.heard.clear();
-  game.x=(crypto.getRandomValues(new Uint8Array(1))[0]&1)?"A":"B";
-  by("round").textContent=t("trial")+" "+(game.done+1)+" / 12";
-  lock(["guessA","guessB"],true);
+  if(game.preference){
+    game.flip=game.order[game.done];
+  }else{
+    game.x=(crypto.getRandomValues(new Uint8Array(1))[0]&1)?"A":"B";
+  }
+  by("round").textContent=t("trial")+" "+(game.done+1)+" / "+game.trials;
+  lock(guessButtons,true);
 }
-by("blind").onclick=()=>{
+function startTest(preference){
   stop();
   if(game){endBlind();return}
-  if(!stems||by("blind").disabled)return;
+  const button=preference?"prefer":"blind";
+  if(!stems||by(button).disabled||!usableMatch)return;
   by("score").textContent="";
-  game={done:0,correct:0,heard:new Set()};
-  by("desk").classList.add("testing");
-  display(["guess","listenX"],false);
-  display(["nameA","nameB","source","reading"],true);
-  by("blind").textContent=t("cancel");by("match").checked=true;by("match").disabled=true;levels();next();
-};
-for(const key of ["A","B","X"])by("listen"+key).onclick=()=>play(key);
-for(const key of ["A","B"])by("guess"+key).onclick=()=>{
-  if(!game||game.heard.size!==3)return;
-  if(key===game.x)game.correct++;
-  if(++game.done<12)next();
-  else{
-    const score=game.correct;stop();endBlind();
-    by("score").textContent=t("result")+" · "+score+" / 12";
+  const trials=preference?preferenceTrials:abxTrials;
+  // Each version gets the first position equally often in preference trials.
+  const order=Array.from({length:trials},(_,i)=>i%2===0);
+  for(let i=order.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [order[i],order[j]]=[order[j],order[i]];
   }
-};
+  game={done:0,correct:0,heard:new Set(),preference,trials,order,priorMatch:by("match").checked,votes:{A:0,B:0,tie:0}};
+  by("desk").classList.add("testing");
+  by("desk").classList.toggle("preference",preference);
+  by("guess").hidden=false;by("listenX").hidden=preference;
+  by("equal").hidden=!preference;
+  by("question").textContent=t(preference?"preferencePrompt":"listenAll");
+  for(const k of ["A","B"]){
+    by("listen"+k).querySelector("b").textContent=slotName(k);
+    by("guess"+k).textContent=preference?t("pick")+slotName(k):"X = "+k;
+  }
+  display(["nameA","nameB","source","reading",preference?"blind":"prefer"],true);
+  by(button).textContent=t("cancel");by("match").checked=true;by("match").disabled=true;levels();next();
+}
+by("blind").onclick=()=>startTest(false);
+by("prefer").onclick=()=>startTest(true);
+for(const key of ["A","B","X"])by("listen"+key).onclick=()=>play(key);
+function answer(choice){
+  if(!game||game.heard.size!==(game.preference?2:3))return;
+  if(game.preference)game.votes[choice==="tie"?"tie":mapped(choice)]++;
+  else if(choice===game.x)game.correct++;
+  if(++game.done<game.trials){next();return}
+  const {preference,correct,trials,votes}=game;
+  stop();endBlind();
+  by("score").textContent=preference?
+    t("picks")+" · "+by("nameA").textContent+" "+votes.A+" / "+by("nameB").textContent+" "+votes.B+" / "+t("tie")+" "+votes.tie+(zh?"。":". ")+t("personal"):
+    t("result")+" · "+correct+" / "+trials;
+}
+for(const key of ["A","B"])by("guess"+key).onclick=()=>answer(key);
+by("equal").onclick=()=>answer("tie");
 by("source").onclick=()=>play("original");by("stop").onclick=stop;
 by("demo").onclick=()=>load();
 by("file").onchange=e=>{const file=e.target.files[0];e.target.value="";if(file)load(file)};
-by("cut").oninput=()=>{if(stems)reset();by("timeStart").textContent=fmt(+by("cut").value)};
+by("cut").oninput=()=>{if(source)reset();by("timeStart").textContent=fmt(+by("cut").value)};
 by("cut").onchange=refresh;
 for(const id of ["pair","damage","route"])by(id).onchange=()=>{
-  const [a,b]=menuPair(),simple=b===2||a===4;
-  if(simple)by("route").selectedIndex=0;
-  by("route").disabled=simple;
+  describePair();
   refresh();
 };
 by("match").onchange=()=>{stop();levels()};
