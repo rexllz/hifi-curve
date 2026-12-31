@@ -46,6 +46,17 @@ fn active(unit: &str) -> bool {
     run("systemctl", &["--user", "is-active", unit]).is_ok()
 }
 
+// During RestartSec an installed service may have no MainPID. An explicit
+// session stop must cancel the pending restart without changing enablement.
+fn stopping_target(unit: &str) -> bool {
+    active(unit)
+        || run(
+            "systemctl",
+            &["--user", "show", "-p", "ActiveState", "--value", unit],
+        )
+        .is_ok_and(|s| matches!(s.as_str(), "activating" | "reloading" | "refreshing"))
+}
+
 fn session_args() -> (Option<String>, bool, Option<String>, bool) {
     // The transient unit carries the actual arguments. The installed unit
     // expands its options from an environment file, so read only its argv.
@@ -142,9 +153,13 @@ fn status() -> Result<Value> {
 
 fn snapshot(bar: bool) -> Result<Value> {
     let graph = route()?;
-    let outputs = graph["outputs"].as_array().ok_or("Missing outputs")?;
     let inspect = run("wpctl", &["inspect", SINK]).unwrap_or_default();
-    let output = Output::parse(&inspect);
+    snapshot_from(&graph, &inspect, bar)
+}
+
+fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
+    let outputs = graph["outputs"].as_array().ok_or("Missing outputs")?;
+    let output = Output::parse(inspect);
     let id = output
         .filter(|current| outputs.iter().any(|o| current.matches(o)))
         .map(|current| u64::from(current.id));
@@ -395,9 +410,21 @@ fn switch(command: &str) -> Result<()> {
         )?;
     lock.try_lock()
         .map_err(|_| "Another change is in progress")?;
-    let before = status()?;
+    let before = match status() {
+        // The user can still turn a managed session off while the sound
+        // server is unavailable. Never infer a route or start a replacement.
+        Err(error) if command == "off" => {
+            let Some(unit) = [PREVIEW, SERVICE].into_iter().find(|u| stopping_target(u)) else {
+                return Err(error);
+            };
+            run("systemctl", &["--user", "stop", unit])?;
+            return Ok(());
+        }
+        result => result?,
+    };
     let prior = before["profile"].as_str().unwrap_or("off");
     let retry = mode == "retry" && requested.is_none();
+    let reload = command == "reload";
     if retry && before["can_retry"] != true {
         return Err("No missing session filter to restart.".into());
     }
@@ -411,7 +438,7 @@ fn switch(command: &str) -> Result<()> {
         }
         _ => (mode, requested),
     };
-    let (profile, high, adaptive) = if retry {
+    let (profile, high, adaptive) = if retry || reload {
         (prior, old_high, old_adaptive)
     } else {
         effects_selection(
@@ -452,11 +479,21 @@ fn switch(command: &str) -> Result<()> {
         None if matches!(profile, "eq" | "eq-air") => before["saved_eq"].as_str(),
         values => values,
     };
-    let old = [PREVIEW, SERVICE].into_iter().find(|u| active(u));
+    let old = [PREVIEW, SERVICE].into_iter().find(|u| {
+        if command == "off" {
+            stopping_target(u)
+        } else {
+            active(u)
+        }
+    });
+    if reload && (old != Some(PREVIEW) || prior == "off" || before["foreground"] == true) {
+        return Err("Reload requires a running dashboard preview.".into());
+    }
     if old.is_none() && (prior != "off" || before["attached"] == true) {
         return Err("Stop the foreground hifi-curve process first.".into());
     }
-    if curve == previous_eq
+    if !reload
+        && curve == previous_eq
         && profile == prior
         && high == old_high
         && adaptive == old_adaptive
@@ -533,7 +570,10 @@ fn action(cmd: &str) -> Result<Value> {
         }
         mode => switch(mode)?,
     }
-    status()
+    match status() {
+        Err(_) if cmd == "off" => snapshot_from(&json!({"outputs":[]}), "", false),
+        result => result,
+    }
 }
 
 fn main() -> Result<()> {
@@ -564,7 +604,7 @@ fn main() -> Result<()> {
         "demo-worker" => demo::worker(false)?,
         "demo-limited-worker" => demo::worker(true)?,
         "help" | "--help" | "-h" => println!(
-            "hifi-control web | status | bar | auto | retry | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | adaptive-on | adaptive-off | high-on | high-off | off | mute | volume/0..100\nUse auto for EQ, Air 2 and wired high rates. air-on recalls your session choice, initially Air 2. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
+            "hifi-control web | status | bar | auto | retry | reload | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | adaptive-on | adaptive-off | high-on | high-off | off | mute | volume/0..100\nUse auto for EQ, Air 2 and wired high rates. air-on recalls your session choice, initially Air 2. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
         ),
         cmd => println!("{}", action(cmd)?),
     }
@@ -659,7 +699,15 @@ mod tests {
 
     #[test]
     fn validate_before_touching_playback() {
-        for invalid in ["air-high", "game-high", "off-high", "unknown", "air; off"] {
+        for invalid in [
+            "air-high",
+            "game-high",
+            "off-high",
+            "unknown",
+            "reload",
+            "reload-high",
+            "air; off",
+        ] {
             assert!(parse_mode(invalid).is_err());
         }
         assert_eq!(parse_mode("reference-high").unwrap(), ("reference", true));

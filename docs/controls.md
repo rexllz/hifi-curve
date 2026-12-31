@@ -37,7 +37,9 @@ Use the [build prerequisites](../README.md#build-and-try). Choose one installer 
 | `./install.sh --bind-volume` | Standard install, enabled panel and middle-click action |
 | `./install.sh --noctalia-files` | Standard install and panel files, with enablement left to your desktop configuration |
 
-Combine `--control-only` with a panel option to keep an existing engine. Source builds also accept `--without-neural`. Selecting Air then returns an error before stopping a running filter. Installation leaves playback and login startup unchanged. Close existing dashboards and reopen them after updating.
+Combine `--control-only` with a panel option to keep an existing engine. Source builds also accept `--without-neural`. Selecting Air then returns an error before stopping a running filter. Installation leaves playback and login startup unchanged. Close existing dashboards and reopen them after updating. A running filter still has its old code until restarted. If the dashboard preview is running, use `~/.local/bin/hifi-control reload` while playback is paused. It reopens the same session settings with the installed binaries. A failed start triggers a second attempt with the prior settings. Keep the previous install if you may need to restore its binaries.
+
+For a running login service, use `systemctl --user restart hifi-curve.service` instead. A foreground session can be stopped with Ctrl+C and started again with the same command. Skip these steps when processing is already off.
 
 ## Web UI
 
@@ -147,6 +149,7 @@ After a persistent link fault, the filter on that output is withdrawn. If a serv
 | --- | --- |
 | `status` | JSON with requested settings, volume, mute, current `playback` and `other_outputs` |
 | `bar` | One JSON badge for the active route |
+| `reload` | Reopen a running dashboard preview after an upgrade with the same effects, curve and rate preference |
 | `retry` | Reopen the current session if the default eligible output is missing its filter |
 | `web` | Open a local dashboard |
 | `auto` | Select EQ, Adaptive Air and high rates for this session |
@@ -157,7 +160,7 @@ After a persistent link fault, the filter on that output is withdrawn. If a serv
 | `eq`, `air-only`, `eq-air` | Select an exact combination |
 | `high-on`, `high-off` | Change the rate preference while keeping the selected EQ and Air switches |
 | `eq-high`, `air-only-high`, `eq-air-high` | Select effects and request up to 192 kHz on wired outputs |
-| `off` | Stop the preview or active user service for this session |
+| `off` | Stop the preview or active user service for this session, including during a PipeWire outage. The result can show `unavailable` until audio returns. |
 | `mute`, `volume/35` | Toggle mute or set the default output to 35%. Range 0–100 |
 | `--version`, `--help` | Check installation and usage |
 

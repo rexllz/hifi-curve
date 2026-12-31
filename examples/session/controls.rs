@@ -27,6 +27,13 @@ pub fn run(rig: &Rig) -> Result<()> {
     };
     let mut filter = rig.run("eq-air", false)?;
     expect("idle", "Idle")?;
+    for cmd in ["reload", "reload/default"] {
+        ensure(
+            !rig.cmd(&control).arg(cmd).output()?.status.success()
+                && filter.0.try_wait()?.is_none(),
+            "preview reload must leave a foreground controller alone",
+        )?;
+    }
     wait_for("idle filter settings on the top bar", || {
         let bar = read("bar")?;
         Ok(bar["text"] == "Idle"
