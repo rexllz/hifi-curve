@@ -18,7 +18,6 @@ pub type Stereo = [f32; 2];
 #[cfg(target_os = "linux")]
 pub const START_PROFILE: &str = "HIFI_CURVE_INITIAL_PROFILE";
 pub const EQ_ENV: &str = "HIFI_CURVE_EQ"; // Private controller-to-DSP startup weights.
-pub const HEADROOM: f32 = 0.7943282; // -2 dB ahead of the oversampled detector.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 #[repr(u8)]
@@ -160,6 +159,6 @@ impl Engine {
             let divisor = y[0].abs().max(y[1].abs()).max(1.);
             return y.map(|v| v / divisor);
         }
-        self.peak.process(wet.map(|v| v * HEADROOM))
+        self.peak.process(wet)
     }
 }

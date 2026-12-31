@@ -54,11 +54,11 @@ In the 0.4 development build, choose a preset or drag the five sliders, then pre
 | Profile | Default | Optional EQ |
 | --- | --- | --- |
 | Game | Unity, flat, zero lookahead | Fixed weights only |
-| Reference | Flat, −2 dB and peak protection | None |
-| Balanced | Adaptive EQ, −2 dB and peak protection | Replaces the starting curve, keeps adaptation |
+| Reference | Flat, no fixed trim and peak protection | None |
+| Balanced | Adaptive EQ, no fixed trim and peak protection | Replaces the starting curve, keeps adaptation |
 | Air | Balanced plus conditional 48 kHz synthesis | Same EQ behavior as Balanced |
 
-The eight presets are original listening preferences. Open-ear is a mild starting point, not calibration for a particular device. Adjust in small steps and check at matched loudness. Game can sound louder than in 0.3. It limits overloads at sample instants only. If a boost sounds rough, reduce it or use Balanced.
+The eight presets are original listening preferences. Open-ear is a mild starting point, not calibration for a particular device. Adjust in small steps and check at matched loudness. Start at a lower listening level when upgrading. All profiles now use zero fixed trim. Dense or boosted material can trigger more peak reduction. Game limits overloads at sample instants only. If a boost sounds rough, reduce it or use Balanced.
 
 The five weights are in dB at 130, 350, 2300, 5000 and 10000 Hz. Each accepts −4 to +4. The bands overlap, so actual response can exceed an individual weight. Examples for one session follow.
 

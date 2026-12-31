@@ -87,7 +87,7 @@ const modes=["Balanced","Game","Reference","Air","Original"];
 const notes=[
 "Fixed voicing with subtle stereo-linked adjustments. Estimated peaks include the spaces between samples.",
 "Unity gain and flat tone. Linked sample guard, no lookahead.",
-"Flat EQ with the same 2 dB trim and peak protection as Balanced. Use this for a fair EQ comparison.",
+"Flat EQ with no fixed trim. The same peak guard as Balanced attenuates high peaks.",
 "Optional 48 kHz high-band synthesis, then Balanced. Added tones may be wrong. Check cymbals and consonants.",
 "Unprocessed browser decode. The loudness control still applies when enabled."
 ];

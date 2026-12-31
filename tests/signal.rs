@@ -180,3 +180,34 @@ fn custom_curve_changes_game_but_not_reference() {
     }
     assert!((10. * (energy / 24.).log10() - 3.).abs() < 0.01);
 }
+
+#[test]
+fn protected_profiles_have_unity_gain_until_peaks_need_attenuation() {
+    for profile in [Profile::Balanced, Profile::Reference, Profile::Air] {
+        if !profile.available() {
+            continue;
+        }
+        for rate in [44100, 48000, 96000, 192000] {
+            let mut fx = Engine::new(rate, profile).with_eq([0.; 5]);
+            let delay = fx.latency();
+            let mut peak = 0f32;
+            for i in 0..(delay + 2048) {
+                let x = match i {
+                    0 => 0.125,
+                    1024 => 1.25,
+                    _ => 0.,
+                };
+                let [l, r] = fx.process([x, -0.5 * x]);
+                if i == delay {
+                    assert_eq!([l, r], [0.125, -0.0625], "{profile:?} at {rate}");
+                }
+                assert_eq!(r, -0.5 * l);
+                peak = peak.max(l.abs());
+            }
+            assert!(
+                (0.85..=0.89126).contains(&peak),
+                "{profile:?} at {rate}: {peak}"
+            );
+        }
+    }
+}

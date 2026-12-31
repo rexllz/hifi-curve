@@ -19,7 +19,7 @@ const HELP: &str = "Hi-Fi Curve — stereo playback on PipeWire + WirePlumber
 Profiles
   balanced    Light stereo-linked adaptation and oversampled peak detection
   game        Flat at unity by default, no lookahead, linked sample guard
-  reference   Balanced trim and peak detector, with tone disabled
+  reference   Flat at unity with the same peak detector as Balanced
   air         Experimental high-band synthesis at 48 kHz (neural build only)
 
 The optional run EQ sets 130, 350, 2300, 5000 and 10000 Hz (-4 to +4 dB).

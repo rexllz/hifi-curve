@@ -20,7 +20,7 @@ Native PipeWire / PulseAudio compatibility / routed ALSA
 
 ## Live dashboard and desktop controls
 
-The development build includes a [five-band EQ](docs/controls.md#session-equalizer) and changes Game to flat unity gain. Use the current source checkout and `./install.sh` for these features. The **0.3.0** download and tagged commands below still have the old Game curve and fixed −5 dB trim. Lower your listening level before comparing versions.
+The development build includes a [five-band EQ](docs/controls.md#session-equalizer) and removes fixed attenuation from every profile. Use the current source checkout and `./install.sh` for these features. The **0.3.0** download and tagged commands below still have the old Game curve and fixed −5 dB trim. Lower your listening level before comparing versions.
 
 The [Web UI and Noctalia panel](docs/controls.md) control session profiles, volume and the high-rate preference. The dashboard shows the negotiated rate and DSP delay while audio is playing. Noctalia and Niri are optional.
 
@@ -61,7 +61,7 @@ The following commands are individual trials. Stop one before starting another.
 | --- | --- | ---: |
 | `hifi-curve run balanced` | Five fixed bands, slow linked adaptation and peak guard | 1.17 ms |
 | `hifi-curve run game` | Flat, unity gain with a linked sample guard, requests 128 frames at 48 kHz | 0 ms |
-| `hifi-curve run reference` | Flat tone, −2 dB headroom and the same peak guard as Balanced | 1.17 ms |
+| `hifi-curve run reference` | Flat tone, no fixed trim and the same peak guard as Balanced | 1.17 ms |
 | `hifi-curve run air` | Experimental synthesis at 48 kHz, then Balanced | 6.17 ms |
 | `hifi-curve run balanced --high-rate` | Suggest up to 192 kHz on a capable wired device | Depends on the negotiated rate |
 

@@ -95,7 +95,7 @@ function chart(db,rate) {
   }
   $("path").setAttribute("d",line);
   $("area").setAttribute("d",line+"L848 128H52Z");
-  $("caption").textContent = (draft?"Preview at ":"Fixed EQ at ")+khz(rate)+" · excludes adaptation, trim and peak protection";
+  $("caption").textContent = (draft?"Preview at ":"Fixed EQ at ")+khz(rate)+" · excludes adaptation and peak protection";
 }
 function draw(s) {
   const out = s.sink, live = out?.running, p = s.profile;

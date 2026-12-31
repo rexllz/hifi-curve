@@ -65,7 +65,7 @@ footer{justify-content:space-between}
 <section>
 <div class="row"><div id="device"><div class="tag">Default output</div><h1 id="name">Reading device…</h1></div><button id="off" disabled>Off</button></div>
 <p id="notice" role="alert" hidden></p>
-<svg viewBox="0 0 870 156" id="chart" role="img" aria-label="Static EQ response, excluding adaptation, trim and limiting">
+<svg viewBox="0 0 870 156" id="chart" role="img" aria-label="Static EQ response, excluding adaptation and limiting">
 <defs><linearGradient id="shade" x2="0" y2="1"><stop stop-color="#82efbd" stop-opacity=".27"/><stop offset="1" stop-color="#82efbd" stop-opacity="0"/></linearGradient></defs>
 <path d="M52 22H848 M52 71H848 M52 120H848" stroke="#39544b" stroke-dasharray="4 5"/>
 <text id="topDb" y="26">+1</text><text y="75">0 dB</text><text id="bottomDb" y="124">−1</text>
@@ -79,7 +79,7 @@ footer{justify-content:space-between}
 <button value="balanced" disabled><b>Balanced</b><small>Adaptive EQ</small></button>
 <button value="air" disabled><b>Air</b><small>Neural · 48 kHz</small></button>
 <button value="game" disabled><b>Game</b><small>0 dB · No lookahead</small></button>
-<button value="reference" disabled><b>Reference</b><small>Flat · −2 dB trim</small></button>
+<button value="reference" disabled><b>Reference</b><small>Flat · Peak guard</small></button>
 </div>
 <label class="row" id="rate"><span>Prefer high sample rates<small id="rateHelp">Up to 192 kHz on compatible wired outputs</small></span><input id="high" type="checkbox" disabled></label>
 <p id="hint" aria-live="polite"></p>
