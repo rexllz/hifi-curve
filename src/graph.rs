@@ -69,6 +69,14 @@ fn stereo(position: Option<&str>, channels: Option<&str>) -> bool {
     }
 }
 
+fn call_route(p: &DictRef) -> bool {
+    p.get("api.bluez5.profile").is_some_and(|v| {
+        ["headset", "handsfree", "hsp", "hfp"]
+            .iter()
+            .any(|prefix| v.starts_with(prefix))
+    })
+}
+
 fn classify(p: &DictRef) -> Kind {
     let name = p.get("node.name").unwrap_or_default();
     if let Some(target) = name
@@ -104,11 +112,7 @@ fn classify(p: &DictRef) -> Kind {
     };
     let wireless = p.get("device.api").is_some_and(|v| v.starts_with("bluez"))
         || p.get("api.bluez5.profile").is_some();
-    let call = p.get("api.bluez5.profile").is_some_and(|v| {
-        ["headset", "handsfree", "hsp", "hfp"]
-            .iter()
-            .any(|prefix| v.starts_with(prefix))
-    });
+    let call = call_route(p);
     let position = p.get("audio.position");
     let channels = p.get("audio.channels");
     let layout = if call {
@@ -128,6 +132,8 @@ fn classify(p: &DictRef) -> Kind {
 }
 
 struct Endpoint {
+    auto: Option<crate::autoeq::Match>,
+    call: bool,
     kind: Kind,
     running: bool,
     formats: Vec<Format>,
@@ -177,14 +183,20 @@ impl Graph {
                 } else {
                     None
                 };
-                desired.insert(*id, (target, hint));
+                let auto =
+                    if matches!(host.profile, Profile::Eq | Profile::EqAir) && host.eq.is_none() {
+                        output.auto
+                    } else {
+                        None
+                    };
+                desired.insert(*id, (target, hint, auto));
             }
         }
         self.workers
-            .retain(|id, w| desired.get(id) == Some(&(w.target, w.hint)));
-        for (id, (target, hint)) in desired {
+            .retain(|id, w| desired.get(id) == Some(&(w.target, w.hint, w.auto)));
+        for (id, (target, hint, auto)) in desired {
             if let std::collections::btree_map::Entry::Vacant(entry) = self.workers.entry(id) {
-                entry.insert(host.launch(target, hint)?);
+                entry.insert(host.launch(target, hint, auto)?);
             }
         }
         Ok(())
@@ -251,10 +263,14 @@ impl Graph {
             let effective = input
                 .zip(rate)
                 .map(|((_, mode), rate)| mode.effective(rate));
+            let applied = input.and_then(|(id, _)| self.nodes.get(&id)?.auto);
             outputs.push(json!({
+                "autoeq":applied.map(|m|m.name),
+                "autoeq_weights":applied.map(|m|m.weights),
                 "id": id,
                 "eligible": eligible,
                 "wireless": wireless,
+                "call":output.call,
                 "running": output.running,
                 "rate_hz": output.current_rate,
                 "filter_rate_hz": filter_rate,
@@ -412,6 +428,8 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                     .info(move |info| {
                         let mut state = graph.borrow_mut();
                         let entry = state.nodes.entry(id).or_insert_with(|| Endpoint {
+                            auto: None,
+                            call: false,
                             kind: Kind::Ignore,
                             running: false,
                             formats: Vec::new(),
@@ -427,7 +445,18 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                         {
                             entry.driver = p.get("node.driver-id").and_then(|v| v.parse().ok());
                             let kind = classify(p);
-                            if entry.kind != kind {
+                            entry.call = call_route(p);
+                            let auto = match kind {
+                                Kind::Output { .. } if !inspect => {
+                                    p.get("node.description").and_then(crate::autoeq::lookup)
+                                }
+                                Kind::Input { .. } if inspect => {
+                                    p.get("hifi-curve.autoeq").and_then(crate::autoeq::lookup)
+                                }
+                                _ => None,
+                            };
+                            if entry.kind != kind || entry.auto != auto {
+                                entry.auto = auto;
                                 entry.kind = kind;
                                 info_query();
                             }
@@ -533,6 +562,8 @@ mod tests {
             graph.nodes.insert(
                 id,
                 Endpoint {
+                    auto: None,
+                    call: false,
                     kind,
                     running: true,
                     formats: vec![],
@@ -580,6 +611,8 @@ mod tests {
         graph.nodes.insert(
             64,
             Endpoint {
+                auto: None,
+                call: false,
                 kind: Kind::Output {
                     target: 789,
                     layout: Layout::InspectFormat,

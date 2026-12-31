@@ -309,6 +309,34 @@ fn high(rig: &Rig, web: bool) -> Result<()> {
     Ok(())
 }
 
+fn autoeq(rig: &Rig) -> Result<()> {
+    let mut engine = rig.run("eq", false)?;
+    rig.add_sink("WH-1000XM4", 900, "FL FR")?;
+    wait_for("plugged model matched independently", || {
+        let sinks = rig.status()?;
+        Ok(sinks.len() == 2
+            && sinks.iter().all(|s| s["profile"] == "eq")
+            && sinks
+                .iter()
+                .filter(|s| s["autoeq"] == "Sony WH-1000XM4" && s["autoeq_weights"].is_string())
+                .count()
+                == 1)
+    })?;
+    engine.stop()?;
+    wait_for("detach", || {
+        Ok(rig.status()?.iter().all(|s| s["profile"].is_null()))
+    })?;
+    let _manual = rig.run_with_eq("eq", false, Some("0,0,0,0,0"))?;
+    wait_for("manual curve wins", || {
+        Ok(rig
+            .status()?
+            .iter()
+            .all(|s| s["profile"] == "eq" && s["autoeq"].is_null()))
+    })?;
+    println!("PASS  AutoEq hotplug, unknown output and manual override");
+    Ok(())
+}
+
 fn demo(rig: &Rig) -> Result<()> {
     let mut playback = Task(
         rig.cmd(rig.bin.with_file_name("hifi-control"))
@@ -404,6 +432,9 @@ fn main() -> Result<()> {
         return client::worker(side == "play", rate, q);
     }
     let has = |arg: &str| opts.iter().any(|s| s == arg);
+    if has("--autoeq") {
+        return autoeq(&Rig::new()?);
+    }
     if has("--demo") {
         return demo(&Rig::new()?);
     }

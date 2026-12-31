@@ -57,7 +57,8 @@ render = function()
     if not sink or not sink.eligible then
       detail = noctalia.tr("unavailable")
       if sink and sink.wireless then
-        detail = rate(sink.rate_hz) .. " · " .. noctalia.tr("stereo")
+        local codec = data.codec and (" · " .. data.codec) or ""
+        detail = rate(sink.rate_hz) .. codec .. (sink.call and " · Call mode" or "") .. " · Effects off"
       end
     elseif sink.running then
       if sink.active_filter_channels == 2 and sink.streams_into_filter > 0 then
@@ -70,6 +71,8 @@ render = function()
       else
         detail = noctalia.tr("direct") .. rate(sink.rate_hz)
       end
+    elseif sink.rate_hz then
+      detail = rate(sink.rate_hz) .. " · " .. noctalia.tr("idle")
     end
     table.insert(rows, ui.column({ gap = 4, padding = 12, radius = 10, fill = "primary/0.08" }, {
       ui.label({ text = data.name, fontWeight = "semibold", maxLines = 1 }),
@@ -83,7 +86,7 @@ render = function()
       table.insert(rows, ui.row({ align = "center", gap = 8 }, {
         ui.column({ flexGrow = 1, gap = 2 }, {
           ui.label({ text = noctalia.tr(id) }),
-          ui.label({ text = noctalia.tr(help), fontSize = 12, color = "on_surface_variant" }),
+          ui.label({ text = (id == "eq" and sink and sink.autoeq) or noctalia.tr(help), fontSize = 12, color = "on_surface_variant" }),
         }),
         ui.toggle({ key = id .. "-" .. tostring(checked) .. "-" .. round, checked = checked, enabled = not busy,
           onChange = function(value)
@@ -101,7 +104,7 @@ render = function()
       ui.label({ text = data.preset, fontWeight = "semibold", flexGrow = 1, maxLines = 1 }),
       ui.button({ text = "›", controlSize = "sm", enabled = not busy,
         onClick = function() request("preset-next") end }),
-      ui.button({ text = noctalia.tr(data.demo and "stop" or "play"), controlSize = "sm", enabled = not busy,
+      ui.button({ text = data.demo and "Stop demo" or "Play demo", controlSize = "sm", enabled = not busy,
         onClick = function() request(data.demo and "demo-stop" or "demo-play") end }),
     }))
     table.insert(rows, ui.row({ align = "center", gap = 8 }, {

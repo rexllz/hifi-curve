@@ -57,7 +57,7 @@ To check the demo on a private virtual output, build the whole workspace with `c
 
 ## Session equalizer
 
-Select one of eight presets or drag the sliders and press **Apply EQ** (or **Enable EQ**). Applying enables EQ and keeps Air as selected. Reset previews the original mild curve. The last applied weights are remembered in `$XDG_RUNTIME_DIR/hifi-control.eq` for this login, even across direct playback. The chart shows only the fixed EQ.
+Select one of eight presets or drag the sliders and press **Apply EQ** (or **Enable EQ**). Applying enables EQ and keeps Air as selected. **Use auto** enables EQ and clears the manual override. Each eligible output uses its own [offline AutoEq match](../data/README.md) or Default. The panel shows AutoEQ only for a matched filter. Bluetooth call mode bypasses both effects. The last applied weights are remembered in `$XDG_RUNTIME_DIR/hifi-control.eq` for this login, even across direct playback. The chart shows only the fixed EQ.
 
 EQ and Air have no adaptive gain, fixed trim, lookahead or release. A stereo sample pair above full scale is scaled together for that frame only. This can distort loud peaks and leaves intersample overs possible. Reduce boosts if needed. The presets are listening preferences without device-specific calibration.
 
@@ -70,7 +70,7 @@ hifi-control off
 hifi-curve run eq-air --eq=0,-0.5,1,0,0
 ```
 
-For a measured headphone correction, check the [AutoEq model index](https://github.com/jaakkopasanen/AutoEq/blob/master/results/INDEX.md). Different frequency centers and Q factors require an appropriate parametric equalizer. Avoid stacking corrections.
+Run `hifi-control eq-on/default` to restore automatic selection and keep the Air switch unchanged. The five-band approximation cannot reproduce a full parametric correction. Avoid stacking corrections.
 
 ## Noctalia and Niri
 

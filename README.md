@@ -2,7 +2,7 @@
 
 A small Rust playback processor for Linux. Games, browsers and music players that use normal WirePlumber routing share the filter for their selected stereo device. Existing streams can move into the filter while playing. The physical sink remains the desktop default.
 
-**Development build 0.4.0-dev** runs locally with an optional user service. The audio path requires no account, telemetry or network access. The default profile applies a mild EQ. Neural high-band synthesis requires explicit selection.
+**Development build 0.4.0-dev** runs locally with an optional user service. The audio path requires no account, telemetry or network access. With EQ enabled, the default uses a [local AutoEq match](data/README.md) or a mild generic curve. Manual settings take priority. Neural high-band synthesis requires explicit selection.
 
 ```text
 Native PipeWire / PulseAudio compatibility / routed ALSA

@@ -90,6 +90,10 @@ fn status() -> Result<Value> {
         .find_map(|s| s.split_once("node.description = "))
         .map(|(_, s)| s.trim_matches('"'))
         .unwrap_or("Default output");
+    let codec = inspect
+        .lines()
+        .find_map(|s| s.split_once("api.bluez5.codec = "))
+        .map(|(_, s)| s.trim_matches('"').to_ascii_uppercase());
     let volume = run("wpctl", &["get-volume", SINK]).unwrap_or_default();
     let level = volume
         .split_whitespace()
@@ -108,9 +112,13 @@ fn status() -> Result<Value> {
     let legacy = matches!(profile, "reference" | "game" | "balanced" | "air");
     let (eq_on, air_on) = effects(profile);
     let saved = if eq_on { curve.clone() } else { saved_curve() };
-    let preset = presets::index(saved.as_deref()).map_or("Custom", |i| presets::PRESETS[i].0);
+    let preset = if sink.is_some_and(|o| o["autoeq"].is_string()) {
+        "AutoEQ"
+    } else {
+        presets::index(saved.as_deref()).map_or("Custom", |i| presets::PRESETS[i].0)
+    };
     Ok(
-        json!({"demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
+        json!({"codec":codec,"demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
         "sink":sink,"profile":profile,"high":high,"eq":curve}),
     )
 }

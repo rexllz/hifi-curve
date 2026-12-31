@@ -28,6 +28,7 @@ pub struct Worker {
     _config: NamedTempFile,
     pub target: u64,
     pub hint: Option<u32>,
+    pub auto: Option<crate::autoeq::Match>,
 }
 
 fn library() -> Result<PathBuf> {
@@ -47,7 +48,13 @@ fn library() -> Result<PathBuf> {
     Err("missing DSP library. Build both targets with cargo build --release --locked".into())
 }
 
-fn config(library: &Path, target: u64, profile: Profile, hint: Option<u32>) -> Result<String> {
+fn config(
+    library: &Path,
+    target: u64,
+    profile: Profile,
+    hint: Option<u32>,
+    auto: Option<crate::autoeq::Match>,
+) -> Result<String> {
     let lib = library.to_str().ok_or("library path must be UTF-8")?;
     let rate = hint
         .map(|r| format!("node.rate = 1/{r}"))
@@ -55,6 +62,12 @@ fn config(library: &Path, target: u64, profile: Profile, hint: Option<u32>) -> R
     // Substitute the escaped path last. No names supplied by a device or a
     // remote client are interpolated into the PipeWire configuration.
     Ok(include_str!("chain.conf")
+        .replace(
+            "@AUTOEQ@",
+            &auto
+                .map(|m| format!(r#"hifi-curve.autoeq = "{}""#, m.key))
+                .unwrap_or_default(),
+        )
         .replace("@TARGET@", &target.to_string())
         .replace("@MODE@", profile.name())
         .replace("@PROFILE@", &(profile as u8).to_string())
@@ -99,12 +112,17 @@ impl Host {
         })
     }
 
-    pub fn launch(&self, target: u64, hint: Option<u32>) -> Result<Worker> {
+    pub fn launch(
+        &self,
+        target: u64,
+        hint: Option<u32>,
+        auto: Option<crate::autoeq::Match>,
+    ) -> Result<Worker> {
         let mut file = tempfile::Builder::new()
             .prefix("playback-")
             .suffix(".conf")
             .tempfile_in(&self.runtime)?;
-        let text = config(&self.library, target, self.profile, hint)?;
+        let text = config(&self.library, target, self.profile, hint, auto)?;
         file.write_all(text.as_bytes())?;
         file.flush()?;
         let parent = std::process::id() as libc::pid_t;
@@ -117,7 +135,7 @@ impl Host {
             .env_remove("PIPEWIRE_CONFIG_NAME")
             .env_remove("PIPEWIRE_CONFIG_PREFIX");
         cmd.env_remove(hifi_curve::EQ_ENV);
-        if let Some(weights) = &self.eq {
+        if let Some(weights) = self.eq.as_deref().or_else(|| auto.map(|m| m.weights)) {
             cmd.env(hifi_curve::EQ_ENV, weights);
         }
         // SAFETY: Only async-signal-safe Linux system calls and raw OS errors
@@ -144,6 +162,7 @@ impl Host {
             _config: file,
             target,
             hint,
+            auto,
         })
     }
 }
@@ -170,6 +189,7 @@ mod tests {
             Path::new("/an @RATE@ \"odd\" file.so"),
             52,
             Profile::Game,
+            None,
             None,
         )
         .unwrap();

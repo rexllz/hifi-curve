@@ -9,10 +9,10 @@ const khz = n => n ? (n/1000)+" kHz" : "—";
 
 let chips=[];
 const centers=[130,350,2300,5000,10000], base=[.5,-.75,1,0,.5];
-const weights = s => s.saved_eq ? s.saved_eq.split(",").map(Number) : base;
-let draft = null, reset = false;
-function edit(values,restore=false) {
-  draft = values.slice(); reset=restore;
+const weights = s => (s.sink?.autoeq_weights || s.saved_eq)?.split(",").map(Number) || base;
+let draft = null;
+function edit(values) {
+  draft = values.slice();
   displayEq(state);
   controls();
 }
@@ -45,13 +45,13 @@ function displayEq(s) {
     input.value=db[i];
     output.textContent=(db[i]>0?"+":"")+Number(db[i]).toFixed(2)+" dB";
   });
-  $("eqStatus").textContent=draft?"Preview · not applied":s.preset+(s.eq_on?" · Selected":" · EQ off");
+  $("eqStatus").textContent=draft?"Preview · not applied":s.sink?.autoeq?"AutoEQ · "+s.sink.autoeq:s.preset+(s.eq_on?" · Selected":" · EQ off");
   $("eqNote").textContent="Large boosts may distort. Reduce boosts if you hear rough peaks.";
   $("apply").textContent=s.eq_on?"Apply EQ":"Enable EQ";
   chart(db,s.sink?.filter_rate_hz>=44100 ? s.sink.filter_rate_hz : 48000, !s.eq_on || !!draft);
 }
-$("reset").onclick=()=>edit(base,true);
-$("apply").onclick=()=>request(!draft?"eq-on":(state.air_on?"eq-air":"eq")+"/"+(reset?"default":draft.join(",")));
+$("reset").onclick=()=>request((state.air_on?"eq-air":"eq")+"/default");
+$("apply").onclick=()=>request(!draft?"eq-on":(state.air_on?"eq-air":"eq")+"/"+draft.join(","));
 function chart(db,rate,preview) {
   const bands=centers.map((f,i)=>[f,[.75,.9,1.15,1.5,.85][i],db[i]]);
   const scale=Math.max(2,Math.ceil(1.65*Math.max(...db.map(Math.abs))));
@@ -96,13 +96,14 @@ function draw(s) {
   $("live").classList.toggle("active",live);
   $("input").textContent = live && out.stream_rates_hz.length ? out.stream_rates_hz.map(khz).join(" · ") : "—";
   $("effective").textContent = routed ? title(actual || "unknown") : live ? "Direct" : "—";
-  $("output").textContent = live ? khz(out.rate_hz) : "—";
+  $("output").textContent = khz(out?.rate_hz);
   $("delay").textContent = routed && hz && out.algorithmic_delay_frames!=null ?
     (out.algorithmic_delay_frames*1000/hz).toFixed(2)+" ms" : "—";
   $("legacy").hidden=!s.legacy;
   $("eq").checked=s.eq_on;
   $("air").checked=s.air_on;
-  $("hint").textContent = out?.wireless && !out.eligible ? "EQ and Air inactive on this Bluetooth output. Switch from calls to stereo for music." :
+  $("hint").textContent = out?.call ? [s.codec,"Call mode · EQ and Air inactive. Switch to Bluetooth stereo for music."].filter(Boolean).join(" · ") :
+    out?.wireless && !out.eligible ? "EQ and Air inactive on this Bluetooth output. Switch from calls to stereo for music." :
     !out?.eligible ? "Default route unavailable or excluded. Check the system audio panel." :
     p==="off" ? "Direct playback. Turn on EQ, Air or both." :
     !live ? title(p)+" selected. Start playback to check the actual rate." :
@@ -135,8 +136,8 @@ async function request(action="status") {
     const s = await res.json();
     if (seq!==sequence) return;
     if (!res.ok) throw Error(s.error);
-    if (state && (state.saved_eq!==s.saved_eq || (writing && action.includes("/") && !action.startsWith("volume/")))) {
-      draft=null; reset=false;
+    if (state && (state.sink?.id!==s.sink?.id || state.saved_eq!==s.saved_eq || (writing && action.includes("/") && !action.startsWith("volume/")))) {
+      draft=null;
     }
     state = s; draw(s);
     if (writing || $("notice").dataset.network) $("notice").hidden = true;

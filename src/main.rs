@@ -1,3 +1,4 @@
+mod autoeq;
 mod format;
 mod graph;
 mod host;
@@ -11,13 +12,14 @@ type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
 const HELP: &str = "Hi-Fi Curve — stereo playback on PipeWire + WirePlumber
 
+  hifi-curve --autoeq-license             Show the embedded AutoEq notice
   hifi-curve status [--json]              Inspect actual routing and PCM rates
   hifi-curve run [PROFILE] [--high-rate] [--eq=dB,dB,dB,dB,dB]  Run until Ctrl+C, with no saved changes
   hifi-curve on [PROFILE] [--high-rate]   Enable the installed user service
   hifi-curve off                          Stop it and disable autostart
 
 Effects
-  eq          Fixed five-band EQ (default)
+  eq          Automatic device match or mild five-band EQ (default)
   air-only    Neural high-band synthesis at 48 kHz, bypass at other rates
   eq-air      Air followed by EQ, EQ alone at other rates
 
@@ -186,6 +188,10 @@ fn run() -> Result<()> {
     match args.first().map(String::as_str) {
         None | Some("--help" | "-h" | "help") => {
             println!("{HELP}");
+            Ok(())
+        }
+        Some("--autoeq-license") => {
+            print!("{}", include_str!("../data/AutoEq-LICENSE.txt"));
             Ok(())
         }
         Some("--version") => {
