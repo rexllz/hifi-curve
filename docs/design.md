@@ -34,6 +34,8 @@ The controller recognizes [PipeWire playback roles](https://docs.pipewire.org/gr
 | `adaptive` | The worker selected the Adaptive renderer, including Film. |
 | `film` | The worker selected the optional second network. Check `air_status` for activity. |
 | `classic_meter` | A managed Classic worker reports live activity. Earlier workers without this marker never receive an active Classic badge. |
+| `link_fault` | `duplicate` means one source feeds both paths. `feedback` means a loop. `stereo` covers a missing, crossed or conflicting connection. Null means no such fault was observed. |
+| `peak_guard_recent` | A live EQ or Air worker scaled at least one overflowing stereo frame in the current block or the previous four seconds of audio. False means no recent hit. Null means no matching reading. |
 | `air_status` | Recent detector and route snapshot for active Air playback. Null when no report is available. |
 | `algorithmic_delay_frames` | Expected buffering from the selected DSP and the estimated graph rate |
 | `reported_delay_frames` | Frame component of the filter's SPA process latency. Excludes queueing, device and acoustic delay. |
@@ -121,6 +123,8 @@ Every 20 ms a separate Q 1.4 bank sums left and right **power**. Anti-phase cont
 The reference is a preference derived from the centered median spectrum of seven short examples. The [reference data](../model/preference.csv) document it. This is a description of a recording's balance. Inverting a headphone response would require information about the actual headphone, fit and target.
 
 Balanced, Reference and Air send the signal to the peak guard at unity gain. This removes the old 2 dB margin. Loud or boosted passages can engage the guard more often and reduce dynamics. The guard uses a linked detector with a nominal −1 dBFS ceiling, a moving peak queue, a short gain ramp and a 200 ms release. At 48 kHz the interpolation and ramp require 32 + 24 frames. This is an estimate of intersample peaks, without certification or a guarantee against later clipping. Game defaults to flat unity gain. It divides both channels by the larger absolute sample when either exceeds full scale. This is a zero-lookahead sample guard. Boosting a hot signal can introduce distortion. The historical −5 dB stress-test result describes builds through 0.3. It can still produce intersample overs on extreme signals. Unsupported rates outside 32–768 kHz pass through the DSP.
+
+The independent EQ and Air switches use the same zero-lookahead sample guard as Game. Managed workers for these switches retain a four-second event flag measured in audio frames. At the end of each block they publish the flag and its availability in bits 32 and 33 of the existing report word (availability first). A stream or profile change clears the counter. The reader requires a matching route revision and linked playback. EQ-only meters carry no Air activity. Neither reading nor displaying the flag changes gain, buffering or the guard itself.
 
 ## Audio-thread constraints
 

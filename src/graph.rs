@@ -561,7 +561,7 @@ impl Graph {
                 self.retire(id);
                 continue;
             }
-            let (route, source) = if host.profile.uses_air() {
+            let (route, source) = if host.profile.uses_air() || host.profile == Profile::Eq {
                 let wireless = matches!(self.nodes[&id].kind, Kind::Output { wireless: true, .. });
                 (self.route(id, &path, wireless), path.source())
             } else {
@@ -655,31 +655,34 @@ impl Graph {
             let name = inlet.and_then(|n| n.meter.as_deref());
             let film = name.is_some_and(meter::is_film);
             let classic_meter = name.is_some_and(meter::is_classic);
+            let air_meter = name.filter(|n| !meter::is_eq(n));
             let plan = input
                 .zip(rate)
                 .map(|((_, mode, multi), rate)| mode.plan_for(rate, multi, film));
             let applied = input.and_then(|(id, ..)| self.nodes.get(&id)?.auto);
-            let live = name
+            let reading = name
                 .filter(|_| linked)
-                .and_then(|name| meter::Meter::snapshot(&meter::runtime().ok()?, name).ok())
-                .filter(|(observed, _)| *observed == route)
-                .and_then(|(route, report)| {
-                    let r = report?;
-                    Some(json!({
-                        "state":r.state.name(),"edge_hz":r.edge_hz,
-                        "ceiling_hz":r.ceiling_hz,"activity_percent":r.activity_percent,
-                        "mixed":route.streams>1 || route.guard == Guard::Concurrent,"tracked_streams":route.streams,
-                        "source_hz":route.source_hz,"device_hz":route.device_hz,
-                        "wireless":route.wireless
-                    }))
-                });
+                .and_then(|name| meter::Meter::reading(&meter::runtime().ok()?, name).ok())
+                .filter(|r| r.route == route);
+            let peak = reading.and_then(|r| r.peak_guard_recent);
+            let report = reading.filter(|_| air_meter.is_some()).and_then(|r| r.air);
+            let live = report.map(|r| {
+                json!({
+                    "state":r.state.name(),"edge_hz":r.edge_hz,
+                    "ceiling_hz":r.ceiling_hz,"activity_percent":r.activity_percent,
+                    "mixed":route.streams>1 || route.guard == Guard::Concurrent,"tracked_streams":route.streams,
+                    "source_hz":route.source_hz,"device_hz":route.device_hz,
+                    "wireless":route.wireless
+                })
+            });
             outputs.push(json!({
-                "adaptive":name.is_some() && !classic_meter,
+                "adaptive":air_meter.is_some() && !classic_meter,
+                "peak_guard_recent":peak,
                 "classic_meter":classic_meter,
                 "film":film,
                 "filter_linked":linked,
                 "link_fault":fault,
-                "air_hold":name.and_then(|_| route.hold().map(|s| s.name())),
+                "air_hold":air_meter.and_then(|_| route.hold().map(|s| s.name())),
                 "air_status":live,
                 "autoeq":applied.map(|m|m.name),
                 "autoeq_weights":applied.map(|m|m.weights),

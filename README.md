@@ -139,6 +139,7 @@ To remove the [optional controls](docs/controls.md#remove-the-integration), stop
 | The DAC stays at 48 kHz | Check the negotiated sink rate separately from the client format. Stop other playback before trying `eq --high-rate`. A 192 kHz transport cannot recover lost frequencies. |
 | The sound becomes dull during calls | Check the Bluetooth profile and channel count. The filter skips headset call mode. |
 | Air sounds harsh or changes little | Check the effective mode and compare at matched loudness. Air can leave an entire lossy recording unchanged when it does not detect a supported cutoff. |
+| A `!` appears on the bar | The [peak guard](docs/peak-guard.png) scaled an overflowing stereo frame. Reduce EQ boosts or lower the player level if it keeps appearing. |
 | Silence or unexpected volume | Lower the volume. End a foreground process with Ctrl+C or use `hifi-control off` for this session. Check direct playback before restarting. |
 
 ## Evidence

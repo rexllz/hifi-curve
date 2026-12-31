@@ -123,7 +123,10 @@ All three displays use one Rust implementation. The two switches say what you se
 | `Dry` | The filter retains its delay but is adding no treble or EQ. |
 | `Direct` | Playback bypasses this filter. Call and unsupported output layouts stay direct. |
 | `A1` or `EQ+A1` | Classic is adding high frequencies on a verified stereo route. Older workers must restart before they can report activity. |
+| `!` at the end | [Peak guard](peak-guard.png) acted on a recent stereo frame. Check the tooltip for the affected output. |
 | `Idle` or `?` | No active playback or insufficient routing information. |
+
+If **!** appears often, try **Flat** or reduce positive bands one at a time. Lowering the player's signal before it enters the filter can also help. Turning down an amplifier after the filter cannot undo digital overload. The warning disappears after four seconds of audio without another event. Stopping a stream or changing the route clears the live warning. The curve preview predicts EQ boost and the warning reports an actual event. Neither measures clipping that happened inside the recording or later at the DAC.
 
 Running `hifi-control bar` prints one JSON object with a short label and tooltip. For a Noctalia installation with the optional `tordex/stdout` plugin, add the following widget to your configuration and include `"hifi-status"` beside `"volume"` in the appropriate bar group. The normal volume shortcut and Web UI work without this widget.
 

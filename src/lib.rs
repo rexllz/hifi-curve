@@ -150,6 +150,8 @@ pub struct Engine {
     tone: Tone,
     custom_eq: bool,
     peak: Peak,
+    #[cfg(target_os = "linux")]
+    guard_hit: bool,
     #[cfg(feature = "neural")]
     air: Option<neural::Stream>,
     #[cfg(feature = "neural")]
@@ -173,6 +175,8 @@ impl Engine {
             tone: Tone::new(rate, profile.adaptive()),
             custom_eq: false,
             peak: Peak::new(rate),
+            #[cfg(target_os = "linux")]
+            guard_hit: false,
             #[cfg(feature = "neural")]
             air: (rate == 48000 || (multirate && air_bridge(rate))).then(neural::Stream::default),
             #[cfg(feature = "neural")]
@@ -264,6 +268,10 @@ impl Engine {
 
     pub fn reset(&mut self) {
         self.peak.reset();
+        #[cfg(target_os = "linux")]
+        {
+            self.guard_hit = false;
+        }
         self.tone.reset();
         #[cfg(feature = "neural")]
         if let Some(air) = &mut self.air {
@@ -322,6 +330,10 @@ impl Engine {
             // Touch only an overflowing stereo frame. No envelope or recovery tail.
             let y = wet;
             let divisor = y[0].abs().max(y[1].abs()).max(1.);
+            #[cfg(target_os = "linux")]
+            if divisor > 1. {
+                self.guard_hit = true;
+            }
             return y.map(|v| v / divisor);
         }
         self.peak.process(wet)

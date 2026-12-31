@@ -610,3 +610,89 @@ pub fn policy_restart(rig: &mut Rig) -> Result<()> {
     println!("PASS  three policy restarts with the same 32 kHz client and controller");
     Ok(())
 }
+
+// A deliberately hot, boosted tone goes only to this fixture's null sink.
+// Each low segment outlasts the four-second warning and both UI refreshes.
+pub fn headroom(rig: &Rig, eq_only: bool) -> Result<()> {
+    let profile = if eq_only { "eq" } else { "eq-air" };
+    let mut worker = rig.run_with_eq(profile, false, Some("0,0,4,0,0"))?;
+    let ctl = rig.bin.with_file_name("hifi-control");
+    let read = |cmd: &str| -> Result<Value> {
+        let r = rig.cmd(&ctl).arg(cmd).output()?;
+        ensure(r.status.success(), "control snapshot failed")?;
+        Ok(serde_json::from_slice(&r.stdout)?)
+    };
+    let expect = |peak: bool| -> Result<bool> {
+        let view = read("status")?;
+        let p = &view["playback"];
+        let sink = &view["sink"];
+        let bar = read("bar")?;
+        Ok(p["eq"] == true
+            && p["linked"] == true
+            && sink["peak_guard_recent"] == peak
+            && p["peak_warning"].is_string() == peak
+            && bar["text"]
+                .as_str()
+                .is_some_and(|s| s.ends_with('!') == peak)
+            && bar["tooltip"]
+                .as_str()
+                .is_some_and(|s| s.contains("Peak guard") == peak)
+            && (!eq_only
+                || (sink["adaptive"] == false
+                    && sink["classic_meter"] == false
+                    && sink["air_status"].is_null())))
+    };
+    let client = |hot: bool| -> Result<Task> {
+        let mut file = tempfile::tempfile_in(rig.home.path())?;
+        for i in 0..12 {
+            let amplitude: f32 = if hot && (i == 0 || i >= 7) {
+                0.92
+            } else {
+                0.05
+            };
+            let audio: Vec<_> = (0..48000)
+                .flat_map(|t| {
+                    let v = amplitude
+                        * (std::f32::consts::TAU * hifi_curve::eq::CENTERS[2] as f32 * t as f32
+                            / 48000.)
+                            .sin();
+                    [v, -v * 0.5].into_iter().flat_map(f32::to_le_bytes)
+                })
+                .collect();
+            file.write_all(&audio)?;
+        }
+        file.rewind()?;
+        Ok(Task(
+            rig.cmd("pw-play")
+                .args(["--raw", "--format=f32", "--rate=48000", "--channels=2", "-"])
+                .stdin(file)
+                .spawn()?,
+        ))
+    };
+    let mut peaks = client(true)?;
+    wait_for("boosted frame reaches both surfaces", || expect(true))?;
+    wait_for("quiet segment clears the notice", || expect(false))?;
+    wait_for("second boosted segment", || expect(true))?;
+    peaks.stop()?;
+    wait_for("idle has no peak reading", || {
+        let v = read("status")?;
+        Ok(v["playback"]["live"] == false
+            && v["sink"]["peak_guard_recent"].is_null()
+            && v["playback"]["peak_warning"].is_null())
+    })?;
+    let mut quiet = client(false)?;
+    wait_for(
+        "new player on the same clock clears the old warning",
+        || expect(false),
+    )?;
+    worker.stop()?;
+    wait_for("direct has no previous EQ warning", || {
+        let v = read("status")?;
+        Ok(v["playback"]["state"] == "direct"
+            && v["sink"]["peak_guard_recent"].is_null()
+            && v["playback"]["peak_warning"].is_null())
+    })?;
+    quiet.stop()?;
+    println!("PASS  {profile} guard warning, expiry and replacement");
+    Ok(())
+}

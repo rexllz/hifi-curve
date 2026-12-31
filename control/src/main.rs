@@ -172,6 +172,25 @@ fn snapshot(bar: bool) -> Result<Value> {
     snapshot_from(&graph, &inspect, bar)
 }
 
+// Show each secondary device separately, even when the default is idle.
+fn other_output(o: &Value) -> Option<Value> {
+    let view = playback::describe(o);
+    if view["live"] != true {
+        return None;
+    }
+    let title = format!("Output {}", o["id"]);
+    let detail = view["detail"].as_str().unwrap_or("Checking");
+    let mut summary = match playback::pcm_line(o, true) {
+        Some(info) => format!("{detail} · {info}"),
+        None => detail.to_owned(),
+    };
+    if view["peak_warning"].is_string() {
+        summary.insert_str(0, "Peak guard · ");
+    }
+    let line = format!("{title} · {summary}");
+    Some(json!({"id":o["id"],"title":title,"line":line,"summary":summary,"playback":view}))
+}
+
 fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
     let outputs = graph["outputs"].as_array().ok_or("Missing outputs")?;
     let output = Output::parse(inspect);
@@ -212,21 +231,7 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
     let others: Vec<_> = outputs
         .iter()
         .filter(|o| o["id"].as_u64() != id && o["running"] == true)
-        .filter_map(|o| {
-            let view = playback::describe(o);
-            (view["live"] == true).then(|| {
-                // A secondary device's live path must never be attributed
-                // to the default, even if the default is currently idle.
-                let title = format!("Output {}", o["id"]);
-                let detail = view["detail"].as_str().unwrap_or("Checking");
-                let summary = match playback::pcm_line(o, true) {
-                    Some(info) => format!("{detail} · {info}"),
-                    None => detail.to_owned(),
-                };
-                let line = format!("{title} · {summary}");
-                json!({"id":o["id"],"title":title,"line":line,"summary":summary,"playback":view})
-            })
-        })
+        .filter_map(other_output)
         .collect();
     if bar {
         return Ok(playback::bar(&current, &others));
@@ -721,6 +726,39 @@ mod tests {
         outputs[1]["profile"] = Value::Null;
         assert!(!ready(&outputs, Some(selected)));
         assert!(!ready(&outputs, None));
+    }
+
+    #[test]
+    fn a_peak_on_a_secondary_eq_output_is_not_attributed_to_the_default() {
+        let mut sink = json!({
+            "id":347, "profile":"eq", "running":true, "eligible":true,
+            "active_filter_channels":2, "streams_into_filter":1,
+            "filter_rate_hz":48000, "effective_profile":"eq", "peak_guard_recent":true
+        });
+        let other = other_output(&sink).unwrap();
+        assert!(
+            other["line"]
+                .as_str()
+                .unwrap()
+                .starts_with("Output 347 · Peak guard · ")
+        );
+        let bar = playback::bar(&playback::describe(&Value::Null), &[other]);
+        assert!(bar["text"].as_str().unwrap().ends_with("⁺!"));
+        assert!(
+            bar["tooltip"]
+                .as_str()
+                .unwrap()
+                .contains("Output 347  Peak guard")
+        );
+        sink["filter_linked"] = json!(false);
+        assert!(
+            !other_output(&sink).unwrap()["summary"]
+                .as_str()
+                .unwrap()
+                .contains("Peak guard")
+        );
+        sink["running"] = json!(false);
+        assert!(other_output(&sink).is_none());
     }
 
     #[test]

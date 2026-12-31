@@ -542,6 +542,9 @@ fn main() -> Result<()> {
     if has("--policy-restart") {
         return controls::policy_restart(&mut Rig::new()?);
     }
+    if has("--headroom") {
+        return controls::headroom(&Rig::new()?, has("--eq-only"));
+    }
     if has("--controls") {
         return controls::run(&Rig::new()?);
     }

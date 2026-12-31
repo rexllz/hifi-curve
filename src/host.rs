@@ -168,6 +168,8 @@ impl Host {
             Some(Meter::create_for(&self.runtime, route, self.film)?)
         } else if self.profile.uses_air() {
             Some(Meter::create_classic(&self.runtime, route)?)
+        } else if self.profile == Profile::Eq {
+            Some(Meter::create_eq(&self.runtime, route)?)
         } else {
             None
         };

@@ -22,6 +22,18 @@ const PREFIX: &str = "air2-";
 // than silently running the five-millisecond model under a long-delay label.
 const FILM_PREFIX: &str = "film-";
 const CLASSIC_PREFIX: &str = "air1-";
+const EQ_PREFIX: &str = "eq-";
+// These two bits in the existing report word were zero on earlier workers.
+// The low 32 bits keep their Air meaning, including the absent-report value.
+const GUARD_AVAILABLE: u64 = 1 << 32;
+const GUARD_RECENT: u64 = 1 << 33;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Reading {
+    pub route: Route,
+    pub air: Option<Report>,
+    pub peak_guard_recent: Option<bool>,
+}
 const RANDOM: usize = 14;
 const REV: u32 = 54;
 const DATA: u64 = (1 << REV) - 1;
@@ -66,8 +78,12 @@ pub fn is_classic(name: &str) -> bool {
     valid(name, CLASSIC_PREFIX)
 }
 
+pub fn is_eq(name: &str) -> bool {
+    valid(name, EQ_PREFIX)
+}
+
 fn open(dir: &Path, name: &str, write: bool) -> io::Result<File> {
-    if !valid(name, PREFIX) && !is_film(name) && !is_classic(name) {
+    if !valid(name, PREFIX) && !is_film(name) && !is_classic(name) && !is_eq(name) {
         return Err(io::Error::other("invalid meter name"));
     }
     let file = OpenOptions::new()
@@ -127,6 +143,9 @@ impl Meter {
     pub fn create_classic(dir: &Path, route: Route) -> io::Result<(NamedTempFile, Self)> {
         Self::create_named(dir, route, CLASSIC_PREFIX)
     }
+    pub fn create_eq(dir: &Path, route: Route) -> io::Result<(NamedTempFile, Self)> {
+        Self::create_named(dir, route, EQ_PREFIX)
+    }
     fn create_named(dir: &Path, route: Route, prefix: &str) -> io::Result<(NamedTempFile, Self)> {
         let file = tempfile::Builder::new()
             .prefix(prefix)
@@ -156,12 +175,29 @@ impl Meter {
         }
     }
     pub fn publish(&self, ticket: Ticket, report: Option<Report>) {
-        let data = u64::from(report.map_or(u32::MAX, Report::encode));
+        self.publish_reading(ticket, report, None)
+    }
+    pub(crate) fn publish_reading(
+        &self,
+        ticket: Ticket,
+        report: Option<Report>,
+        peak: Option<bool>,
+    ) {
+        let flag = match peak {
+            None => 0,
+            Some(false) => GUARD_AVAILABLE,
+            Some(true) => GUARD_AVAILABLE | GUARD_RECENT,
+        };
+        let data = u64::from(report.map_or(u32::MAX, Report::encode)) | flag;
         self.words()
             .report
             .store(ticket.0 & !DATA | data, Ordering::Release);
     }
     pub fn snapshot(dir: &Path, name: &str) -> io::Result<(Route, Option<Report>)> {
+        let reading = Self::reading(dir, name)?;
+        Ok((reading.route, reading.air))
+    }
+    pub fn reading(dir: &Path, name: &str) -> io::Result<Reading> {
         // Never map a path obtained from a remote graph property. A status
         // read is outside real time. Reject a late result after a route
         // change, even when both sources have the same nominal sample rate.
@@ -173,12 +209,13 @@ impl Meter {
         let report = u64::from_ne_bytes(tail.try_into().unwrap());
         let mut check = [0; 8];
         file.read_exact_at(&mut check, 0)?;
-        let reading = if *a == check && (route ^ report) & !DATA == 0 {
-            Report::decode(report as u32)
-        } else {
-            None
-        };
-        Ok((Route::decode(route), reading))
+        let current = *a == check && (route ^ report) & !DATA == 0;
+        Ok(Reading {
+            route: Route::decode(route),
+            air: current.then(|| Report::decode(report as u32)).flatten(),
+            peak_guard_recent: (current && report & GUARD_AVAILABLE != 0)
+                .then_some(report & GUARD_RECENT != 0),
+        })
     }
 }
 
@@ -194,6 +231,33 @@ impl Drop for Meter {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn guard_flag_is_separate_from_air_and_expires_across_streams() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        for (file, meter) in [
+            Meter::create_eq(dir, Route::default()).unwrap(),
+            Meter::create(dir, Route::default()).unwrap(),
+        ] {
+            assert_eq!(file.as_file().metadata().unwrap().len(), 16);
+            let name = file.path().file_name().unwrap().to_str().unwrap();
+            let air = (!is_eq(name)).then(Report::default);
+            let ticket = meter.ticket();
+            meter.publish(ticket, air);
+            assert_eq!(Meter::reading(dir, name).unwrap().peak_guard_recent, None);
+            for flag in [false, true] {
+                meter.publish_reading(ticket, air, Some(flag));
+                let r = Meter::reading(dir, name).unwrap();
+                assert_eq!(r.peak_guard_recent, Some(flag));
+                assert_eq!(r.air, air);
+            }
+            meter.set_route(Route::default(), true);
+            meter.publish_reading(ticket, air, Some(true));
+            let r = Meter::reading(dir, name).unwrap();
+            assert!(r.air.is_none() && r.peak_guard_recent.is_none());
+        }
+    }
+
     #[test]
     fn classic_meter_never_implies_an_adaptive_renderer() {
         let temp = tempfile::tempdir().unwrap();

@@ -68,6 +68,7 @@ footer{justify-content:space-between}
 #eqNote{flex:1;min-width:165px}
 #eqPanel h2{margin:0}#eqPanel p{margin-top:6px}
 #hint{margin:14px 0 0;line-height:1.45;color:var(--ink);min-height:0}
+#guard{margin:9px 0 0;padding:8px 12px;border-radius:9px;font-size:14px;color:#ffdfab;background:#453421;border-left:3px solid #ebba77}
 #others{margin-top:5px;line-height:1.55;white-space:pre-line;overflow-wrap:anywhere}
 #pcm{color:var(--dim);font-size:13px;overflow-wrap:anywhere;margin-top:8px}
 #pcm summary{cursor:pointer;width:fit-content;max-width:100%}
@@ -95,7 +96,7 @@ footer{justify-content:space-between}
 <small id="caption">EQ response</small>
 <div class="metrics"><div><small>Input PCM</small><b id="input">—</b></div><div><small>Current path</small><b id="effective">—</b></div><div><small>Output PCM</small><b id="output">—</b></div><div><small>DSP delay</small><b id="delay">—</b></div></div>
 <details id="pcm" hidden><summary id="pcmText"></summary><p>These formats describe decoded samples in PipeWire. F32 means 32-bit floating point, S16 means signed 16-bit, P means planar and ch counts channels. A player or audio driver can convert samples. These numbers cannot tell you the original bitrate, whether the source was lossless or the resolution at the headphone jack.</p></details>
-<p id="hint" aria-live="polite"></p><small id="others" hidden></small>
+<p id="hint" aria-live="polite"></p><p id="guard" role="status" hidden></p><small id="others" hidden></small>
 <button id="retry" hidden disabled>Filter unavailable · Retry session</button>
 </section>
 <section>

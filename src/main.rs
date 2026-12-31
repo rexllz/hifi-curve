@@ -183,6 +183,11 @@ fn status(json: bool) -> Result<()> {
             node["active_filter_channels"],
             node["direct_streams"]
         );
+        if node["peak_guard_recent"] == true {
+            println!(
+                "  Peak guard recently scaled an overflowing frame. Try less EQ boost or a lower player level."
+            );
+        }
         if node["adaptive"] == true {
             let renderer = if node["film"] == true {
                 "Air 2 Film"

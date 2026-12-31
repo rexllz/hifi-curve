@@ -360,12 +360,16 @@ pub fn describe(node: &Value) -> Value {
         ("Direct", _) => "Direct",
         (s, _) => s,
     };
+    let warning = (known
+        && node["peak_guard_recent"] == true
+        && matches!(effective, Some("eq" | "eq-air" | "air-only")))
+    .then_some("Peak guard acted recently. Try less EQ boost or a lower player level.");
     let eq_setting = (matches!(profile, "eq" | "eq-air") && node.get("manual_eq").is_some())
         .then(|| super::presets::describe(node["autoeq"].as_str(), node["manual_eq"].as_str()).1);
     let eq_detail = eq_setting.as_ref().filter(|_| eq);
     let analysis = verified.then(|| analysis(report)).flatten();
     json!({"state":state,"film":film,"classic_meter":classic_meter,"live":live,"linked":linked,"eq":eq,"eq_detail":eq_detail,"adding":adding,"verified":verified,
-      "selection":selection(node),"eq_setting":eq_setting,"analysis":analysis,
+      "peak_warning":warning,"selection":selection(node),"eq_setting":eq_setting,"analysis":analysis,
       "pcm":live.then(||pcm_line(node,false)).flatten(),
       "chain":chain,"label":label,"detail":detail,"reason":explanation,"badge":badge,
       "source_rates":sources,"delay_ms":delay_ms,"delay_confirmed":delay_confirmed,"input_streams":incoming,
@@ -379,6 +383,9 @@ pub fn bar(play: &Value, others: &[Value]) -> Value {
     ];
     if play["live"] == true && play["source_rates"].as_str().is_some_and(|s| !s.is_empty()) {
         tips.push(json!(["Input PCM", play["source_rates"]]));
+    }
+    if let Some(warning) = play["peak_warning"].as_str() {
+        tips.push(json!(["Level", warning]));
     }
     if let Some(info) = play["pcm"].as_str() {
         tips.push(json!(["Format", info]));
@@ -414,12 +421,19 @@ pub fn bar(play: &Value, others: &[Value]) -> Value {
     if !others.is_empty() || (play["linked"] == true && play["direct_streams"] != 0) {
         text.push('⁺');
     }
+    let peak = play["peak_warning"].is_string()
+        || others
+            .iter()
+            .any(|o| o["playback"]["peak_warning"].is_string());
+    if peak {
+        text.push('!');
+    }
     let tooltip = tips
         .iter()
         .filter_map(|t| Some(format!("{}  {}", t[0].as_str()?, t[1].as_str()?)))
         .collect::<Vec<_>>()
         .join("\n");
-    json!({"text":text,"class":play["state"],"textColor":if play["adding"]==true {"primary"} else {"on_surface_variant"},"tips":tips,"tooltip":tooltip})
+    json!({"text":text,"class":play["state"],"textColor":if peak {"error"} else if play["adding"]==true {"primary"} else {"on_surface_variant"},"tips":tips,"tooltip":tooltip})
 }
 
 #[cfg(test)]
@@ -592,6 +606,26 @@ mod tests {
         n["profile"] = Value::Null;
         assert!(describe(&n)["selection"].is_null());
         assert!(describe(&n)["eq_setting"].is_null());
+    }
+
+    #[test]
+    fn recent_guard_event_is_live_and_separate_from_air_activity() {
+        let mut n = fixture();
+        n["peak_guard_recent"] = json!(true);
+        let p = describe(&n);
+        assert!(p["peak_warning"].is_string());
+        let badge = bar(&p, &[]);
+        assert!(badge["text"].as_str().unwrap().ends_with('!'));
+        assert!(badge["tooltip"].as_str().unwrap().contains("Peak guard"));
+        n["filter_linked"] = json!(false);
+        let off = describe(&n);
+        assert!(off["peak_warning"].is_null());
+        n["filter_linked"] = json!(true);
+        n["running"] = json!(false);
+        let idle = describe(&n);
+        assert!(idle["peak_warning"].is_null());
+        let another = json!({"title":"Output 2","summary":"EQ · Peak guard","playback":p});
+        assert_eq!(bar(&idle, &[another])["text"], "Idle⁺!");
     }
 
     #[test]

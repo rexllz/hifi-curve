@@ -6,6 +6,10 @@ Run from the project root as a normal user. Use a local PipeWire and WirePlumber
 cargo build --release --locked --features neural --workspace --lib --bins --example session --example bench
 probe=target/release/examples/session
 "$probe" --controls
+"$probe" --eq-only --headroom
+"$probe" --headroom
+"$probe" --adaptive --headroom
+"$probe" --film --headroom
 "$probe" --policy-restart
 "$probe" --demo
 "$probe" --multirate --browser --matrix
@@ -30,6 +34,7 @@ probe=target/release/examples/session
 
 ## What to verify
 
+- **Headroom** sends a deliberately loud 2.3 kHz test tone only to a private null output with a +4 dB band. It checks the same warning on the worker, controller and bar, expiry during a quieter passage, a new event, removal on stop and a quiet replacement at the same rate. The EQ-only test also runs without the neural build. Never send this fixture to headphones or speakers.
 - **Controls** compares JSON status with the bar command on the same graph. For Classic, check the 44.1 kHz fallback without the rate bridge and the active `EQ+A1` badge at 48 kHz. Exercise active synthesis, a second player, speech, mono, production audio, a music player tagged as a link group or virtual stream, missing or crossed input and return channels, direct playback, EQ and a call layout. Change the default 36 times while reading 90 snapshots. A stale mute or volume request must leave the new output untouched. Idle settings stay visible in the tooltip. Pin a 44.1 kHz stream to another output. Check that the separate line retains its 44.1 kHz PCM format during concurrent playback and after pausing the default. It should clear when the pinned client exits. On the default output verify single-stream sample type and channel count, two distinct entries for overlapping streams at the same rate, a mono explanation, and no stale format at idle. A second stream clears the activity reading. A preview reload request must leave a foreground session running. To reproduce a channel swap on the private graph, disconnect both return links and connect FL to FR and FR to FL. Verify that the path immediately loses its verified status and becomes direct after the fault persists. Repeat between the stereo player and filter input. Both cases must preserve the running controller and allow a new session. With Film selected, use `pw-link` on the private graph to connect both player outputs directly to the corresponding fixture playback ports while leaving their filtered links intact. The duplicate must lose verified status and fall back to one direct link per side. WirePlumber may log that it cannot create links already owned by the test. Monitor taps and separate players are controls. Repeat the lost-input check on a mono player routed to two ports. The feedback-cycle tests operate on synthetic graph data only.
 - **Policy restart** keeps a single silent 32 kHz stereo client and the controller running across three stops and starts of the private WirePlumber process. Each stop must remove the filter and meter. Each restart must restore the verified route. Stopping the controller must leave the same client playing directly. Sound can be interrupted until a session manager returns.
 - **HTML media** plays a local 96 kb/s AAC or Opus clip in Firefox. It compares normal routing with a filtered route. Change the default output three times. Stop and reattach the filter three times while playback continues. Removing the current device is a separate check. The browser may pause when a headset disappears. Compare with direct playback and check a fresh client on the surviving device. No command tries to resume the user's player.

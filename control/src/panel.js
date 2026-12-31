@@ -136,6 +136,9 @@ function draw(s) {
   $("rateHelp").textContent=s.legacy || s.profile==="off" ? "Enable EQ or Air first" :
     out?.wireless ? "Wired devices only" : out?.best_high_rate_hz ? "Wired · up to "+khz(out.best_high_rate_hz) : "No higher rate advertised";
   $("hint").textContent=[s.codec,p.reason].filter(Boolean).join(" · ");
+  const guard=p.peak_warning||"";
+  if ($("guard").textContent!==guard) $("guard").textContent=guard;
+  $("guard").hidden=!guard;
   const notes=[];
   if (s.foreground) notes.push("Foreground session · Stop it in the terminal to edit effects here.");
   if (p.linked) {
@@ -206,6 +209,8 @@ async function request(action="status") {
       $("legacy").hidden=true;
       $("delay").title="";
       $("others").hidden=true;
+      $("guard").textContent="";
+      $("guard").hidden=true;
       $("name").textContent="No current reading";
       $("caption").textContent="Last EQ preview";
       for(const id of ["eq","air","high"]) $(id).checked=false;
