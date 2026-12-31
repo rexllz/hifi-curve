@@ -222,6 +222,7 @@
     call: ["Call mode","蓝牙通话模式"],
     surround: ["Surround","环绕声输出"],
     odd: ["64 kHz clock","64 kHz 时钟"],
+    peak: ["Strong EQ boost","大幅提升 EQ"],
     idle: ["Paused","暂停播放"]
   };
   const reasons = {
@@ -237,7 +238,7 @@
     extending: ["Air 2 is active", "Air 2 正在补高频",
       "This example has one stereo stream with a clear cutoff. Air 2 estimates a small addition from the remaining frequencies.",
       "示例中只有一路双声道声音，高频有明显截断。Air 2 用还在的频段估计合适的补充量。"],
-    "no-gap": ["No obvious cutoff", "高频本来就很完整",
+    "no-gap": ["No obvious cutoff", "没有发现明显的高频截断",
       "Air 2 keeps the original signal aligned and adds nothing. An enabled EQ still works. This can also happen on high-quality music.",
       "Air 2 保持原声对齐，暂时不添加内容。已打开的 EQ 仍会工作。高品质音乐也常遇到这种情况。"],
     uncertain: ["Keep a quiet passage intact", "不确定时保留原声",
@@ -279,6 +280,7 @@
     const path = guide.routes[scene][idx];
     all("#scenes button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.scene === scene)));
     $("badge").textContent = path.badge;
+    $("badge").classList.toggle("warning", path.peak);
     $("sourceRate").textContent = path.input || "—";
     $("chain").textContent = path.chain;
     $("outRate").textContent = path.out || "—";
@@ -308,6 +310,12 @@
     if (film.checked && path.delay > 0) note = tr(
       "Film buffers all apps on this path even when treble is unchanged. Switch Film off for less delay.",
       "这条路径上的所有应用都会增加 Film 的缓冲，即使没有补高频。关闭 Film 可降低延时。");
+    if (path.latencyNote) note = tr(
+      "The player has identified a game. Film still buffers its sound. Select regular Air 2 for a shorter delay or turn Air off for EQ alone.",
+      "播放器把这路声音标为游戏。Film 即使没有补高频，也会让游戏声音延后。切回普通 Air 2 可降低延时，关掉 Air 则可去掉这段缓冲。");
+    if (path.peak) note = tr(
+      "The ! means the boost pushed a stereo frame past the limit. The guard reduced that frame. Try Flat or a smaller boost. Turn EQ off here to compare the badge.",
+      "这里的 ! 表示 EQ 提升过多，触发了保护。程序只缩小超限的那一帧。可试试 Flat 或降低增益。关掉这里的 EQ，看看顶栏怎么变。");
     $("decision").querySelector(".explain").textContent = note;
   }
 

@@ -123,6 +123,7 @@ progress::-webkit-progress-value{background:var(--current)}
 .barbrand{margin-right:auto;display:inline-flex;align-items:center;font-weight:650}
 .bartext{color:var(--sub);font-size:.8rem}
 .barline strong{color:var(--mint);font-size:.98rem}
+.barline strong.warning{color:var(--amber)}
 .switches{gap:1.35rem;flex-wrap:wrap;margin:1.55rem 0}
 .switches label{cursor:pointer;gap:.56rem;position:relative;line-height:1.35;font-weight:630}
 .switches input{width:1px;height:1px;position:absolute;opacity:0;left:0;top:50%}

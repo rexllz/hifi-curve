@@ -301,9 +301,9 @@ fn demo(curves: &[Curve]) -> Result<Value> {
 
 // These are illustrative input scenarios. Route::hold, Profile::plan_for and
 // playback::describe determine the path, delay and badge for each selection.
-const SCENES: [&str; 13] = [
+const SCENES: [&str; 14] = [
     "video", "game", "music", "dac", "wireless", "mixed", "speech", "relay", "unknown", "call",
-    "surround", "odd", "idle",
+    "surround", "odd", "peak", "idle",
 ];
 fn example(scene: &str, switches: u8) -> Value {
     let eq = switches & 1 != 0;
@@ -313,7 +313,7 @@ fn example(scene: &str, switches: u8) -> Value {
     let mut route = source();
     let mut expected = State::Extending;
     match scene {
-        "game" => expected = State::NoGap,
+        "game" | "peak" => expected = State::NoGap,
         "music" => {
             route.device_hz = Some(44100);
             route.source_hz = Some(44100);
@@ -362,6 +362,8 @@ fn example(scene: &str, switches: u8) -> Value {
         "id":1,"eligible":eligible,"call":scene=="call","running":route.streams>0,
         "streams_into_filter":if linked {route.streams}else{0},
         "direct_streams":if linked{0}else{route.streams},"active_filter_channels":if linked{2}else{0},
+        "filtered_game":linked && matches!(scene,"game"|"mixed"),
+        "peak_guard_recent":linked && eq && scene=="peak",
         "filter_linked":linked, "adaptive":eligible&&air, "film":eligible&&film,
         "profile":(eligible&&(eq||air)).then(||profile.name()),
         "effective_profile":effective.name(),"filter_rate_hz":clock,"rate_hz":clock,"stream_rates_hz":rates,
@@ -375,6 +377,7 @@ fn example(scene: &str, switches: u8) -> Value {
     let view = playback::describe(sink);
     let badge = playback::bar(&view, &[]);
     json!({"badge":badge["text"],"state":view["state"],"chain":view["chain"],"delay":view["delay_ms"],
+        "latencyNote":view["latency_note"].is_string(),"peak":view["peak_warning"].is_string(),
         "input":if view["live"]==true {view["source_rates"].as_str()} else {None},
         "out":if view["live"]==true {view["output_rate"].as_str()} else {None},
         "ceiling":(view["verified"]==true).then(||route.ceiling_hz()/1000)})
@@ -546,6 +549,21 @@ mod tests {
         assert_eq!(example("video", 11)["badge"], "EQ+Film");
         assert_eq!(example("video", 10)["badge"], "Film");
         assert_eq!(example("dac", 15)["delay"], 92.);
+    }
+    #[test]
+    fn notices_follow_the_rendered_path_during_each_example() {
+        for scene in SCENES {
+            for switches in 0..16 {
+                let path = example(scene, switches);
+                let game = matches!(scene, "game" | "mixed") && switches & 10 == 10;
+                let boosted = scene == "peak" && switches & 1 == 1;
+                assert_eq!(path["latencyNote"], game, "{scene} {switches}");
+                assert_eq!(path["peak"], boosted, "{scene} {switches}");
+                assert_eq!(path["badge"].as_str().unwrap().ends_with('!'), boosted);
+            }
+        }
+        assert_eq!(example("peak", 11)["badge"], "EQ!");
+        assert_eq!(example("peak", 10)["badge"], "Dry");
     }
     #[test]
     fn matched_comparison_keeps_the_actual_treble_correction() {
