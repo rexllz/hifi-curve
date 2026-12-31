@@ -101,14 +101,14 @@ hifi-curve status --json
 hifi-curve off
 ```
 
-`on` enables login startup and restarts the service. Bare `on` reuses the last saved profile. `off` stops the service and disables autostart. Profile changes re-create the filters, so a short interruption is possible. No daemon restart or system-level installation is needed.
+`on` restarts the service and enables login startup. Stop a dashboard preview with `hifi-control off` first. Bare `on` reuses the last saved profile. New settings are written to `service-v4.conf` so an older installation can keep reading its original file. If a service command fails, the CLI tries to restore the previous profile and session state. `off` stops the service and disables autostart. Profile changes re-create the filters, so a short interruption is possible. No daemon restart or system-level installation is needed.
 
 To remove the [optional controls](docs/controls.md#remove-the-integration), stop the preview and remove any volume binding first. To remove the engine, run `hifi-curve off`, delete just the following files and run `systemctl --user daemon-reload`. The configuration root follows XDG_CONFIG_HOME, normally `~/.config`.
 
 - `~/.local/bin/hifi-curve`
 - `~/.local/lib/hifi-curve/libhifi_curve.so`
 - `~/.config/systemd/user/hifi-curve.service`
-- `~/.config/hifi-curve/service.conf` if a profile was saved
+- `~/.config/hifi-curve/service-v4.conf` and the older `~/.config/hifi-curve/service.conf` if saved
 
 ## Rates, routing and limits
 

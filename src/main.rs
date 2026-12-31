@@ -2,11 +2,9 @@ mod autoeq;
 mod format;
 mod graph;
 mod host;
+mod service;
 use hifi_curve::Profile;
-use std::{
-    env,
-    process::{Command, ExitCode},
-};
+use std::{env, process::ExitCode};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
 
@@ -182,47 +180,6 @@ fn status(json: bool) -> Result<()> {
     Ok(())
 }
 
-fn systemctl(args: &[&str]) -> Result<()> {
-    if !Command::new("systemctl")
-        .arg("--user")
-        .args(args)
-        .status()?
-        .success()
-    {
-        return Err("user service operation failed".into());
-    }
-    Ok(())
-}
-
-fn service(start: bool, args: &[String]) -> Result<()> {
-    let (profile, high, adaptive) = options(args)?;
-    if start && !args.is_empty() {
-        let dir = env::var_os("XDG_CONFIG_HOME")
-            .map(std::path::PathBuf::from)
-            .or_else(|| env::var_os("HOME").map(|p| std::path::PathBuf::from(p).join(".config")))
-            .ok_or("no user configuration directory")?
-            .join("hifi-curve");
-        std::fs::create_dir_all(&dir)?;
-        let temp = tempfile::NamedTempFile::new_in(&dir)?;
-        std::fs::write(
-            temp.path(),
-            format!(
-                "HIFI_CURVE_OPTIONS={}{}{}\n",
-                profile.name(),
-                if high { " --high-rate" } else { "" },
-                if adaptive { " --adaptive" } else { "" }
-            ),
-        )?;
-        temp.persist(dir.join("service.conf"))?;
-    }
-    if start {
-        systemctl(&["enable", "hifi-curve.service"])?;
-        systemctl(&["restart", "hifi-curve.service"])
-    } else {
-        systemctl(&["disable", "--now", "hifi-curve.service"])
-    }
-}
-
 fn run() -> Result<()> {
     let args: Vec<_> = env::args().skip(1).collect();
     let tail = args.get(1..).unwrap_or_default();
@@ -265,8 +222,8 @@ fn run() -> Result<()> {
             graph::observe(Some(host))?;
             Ok(())
         }
-        Some("on") => service(true, tail),
-        Some("off") if tail.is_empty() => service(false, tail),
+        Some("on") => service::start(tail),
+        Some("off") if tail.is_empty() => service::stop(),
         _ => Err("unknown command. See --help".into()),
     }
 }
