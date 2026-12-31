@@ -665,7 +665,19 @@ impl Graph {
             let plan = input
                 .zip(rate)
                 .map(|((_, mode, multi), rate)| mode.plan_for(rate, multi, film));
-            let applied = input.and_then(|(id, ..)| self.nodes.get(&id)?.auto);
+            // One immutable snapshot for all five bands. A manual choice
+            // masks this output's AutoEq match until automatic mode returns.
+            let session = name.and_then(meter::session);
+            let selected = session.and_then(|id| id.read(&meter::runtime().ok()?).ok());
+            let manual = if session.is_some() {
+                selected.and_then(|curve| curve.text())
+            } else {
+                inlet.and_then(|n| n.manual.clone())
+            };
+            let eq_known = session.is_none() || selected.is_some();
+            let applied = inlet
+                .filter(|_| eq_known && manual.is_none())
+                .and_then(|n| n.auto);
             let reading = name
                 .filter(|_| linked)
                 .and_then(|name| meter::Meter::reading(&meter::runtime().ok()?, name).ok())
@@ -692,7 +704,9 @@ impl Graph {
                 "air_status":live,
                 "autoeq":applied.map(|m|m.name),
                 "autoeq_weights":applied.map(|m|m.weights),
-                "manual_eq":inlet.and_then(|n|n.manual.as_deref()),
+                "manual_eq":manual,
+                "eq_readable":eq_known,
+                "live_eq":session.is_some(),
                 "high_preference":inlet.and_then(|n|n.high),
                 "id": id,
                 "object_serial": target,

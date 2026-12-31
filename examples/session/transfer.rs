@@ -77,20 +77,15 @@ fn stimulus(rate: usize) -> Vec<Stereo> {
     x
 }
 
-fn measure(
+pub(super) fn capture(
     rig: &Rig,
     profile: Profile,
     rate: u32,
     quantum: u32,
-    eq: Option<&str>,
     multi: bool,
-) -> Result<i64> {
-    let frames = rate as usize;
-    let mut src = stimulus(frames);
-    let probe = multi && profile == Profile::AirOnly && rate == 192000;
-    if probe {
-        append_probe(&mut src, frames);
-    }
+    src: &[Stereo],
+    during: impl FnOnce() -> Result<()>,
+) -> Result<Vec<[f32; 4]>> {
     let wave = rig.home.path().join("stimulus.pcm");
     let output = rig.home.path().join("stereo-taps.pcm");
     fs::write(
@@ -166,7 +161,7 @@ fn measure(
             }))
         })?;
     }
-    if probe {
+    if profile == Profile::AirOnly && multi && rate == 192000 {
         wait_for("live meter on the limited probe", || {
             let outputs = rig.status()?;
             if play.0.try_wait()?.is_some() {
@@ -186,6 +181,7 @@ fn measure(
             }))
         })?;
     }
+    during()?;
     wait_for("timing stimulus", || Ok(play.0.try_wait()?.is_some()))?;
     ensure(play.0.wait()?.success(), "test source failed")?;
     fs::write(done, [])?;
@@ -203,6 +199,24 @@ fn measure(
             })
         })
         .collect();
+    Ok(data)
+}
+
+fn measure(
+    rig: &Rig,
+    profile: Profile,
+    rate: u32,
+    quantum: u32,
+    eq: Option<&str>,
+    multi: bool,
+) -> Result<i64> {
+    let frames = rate as usize;
+    let mut src = stimulus(frames);
+    let probe = multi && profile == Profile::AirOnly && rate == 192000;
+    if probe {
+        append_probe(&mut src, frames);
+    }
+    let data = capture(rig, profile, rate, quantum, multi, &src, || Ok(()))?;
     let first = |ch: usize| data.iter().position(|f| f[ch].abs() > 0.05);
     let dry = first(2).ok_or("missing dry tap")?;
     let wet = first(0).ok_or("missing output tap")?;

@@ -120,3 +120,35 @@ fn managed_route_changes_and_meter_do_no_heap_work() {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_curve_switch_including_the_shared_word_needs_no_heap_work() {
+    use hifi_curve::live_eq::{Curve, Session};
+    let tmp = tempfile::tempdir().unwrap();
+    let id = Session::fresh();
+    let auto = Curve::parse(None).unwrap();
+    let manual = Curve::parse(Some("0.25,-1.5,4,-3.75,0")).unwrap();
+    let _file = id.create(tmp.path(), auto).unwrap();
+    let writer = id.connect(tmp.path()).unwrap();
+    let reader = id.connect(tmp.path()).unwrap();
+    for rate in [44100, 48000, 88200, 96000, 176400, 192000] {
+        let mut fx = Engine::new(rate, Profile::Eq);
+        COUNT.set(Some(0));
+        for (old, next) in [(auto, manual), (manual, auto)] {
+            writer.update(old, next).unwrap();
+            let selection = reader.current().unwrap();
+            assert_eq!(selection, next);
+            assert!(fx.retune(selection.manual().unwrap_or(hifi_curve::eq::BASE_DB)));
+            for _ in 0..rate / 40 {
+                std::hint::black_box(fx.process([0.5, -0.2]));
+            }
+        }
+        fx.reset();
+        assert_eq!(
+            COUNT.replace(None),
+            Some(0),
+            "heap work during update at {rate}"
+        );
+    }
+}

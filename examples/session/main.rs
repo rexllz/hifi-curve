@@ -5,6 +5,7 @@ mod compat;
 mod controls;
 mod game;
 mod media;
+mod retune;
 mod server;
 mod soak;
 mod tones;
@@ -528,6 +529,9 @@ fn demo(rig: &Rig) -> Result<()> {
 
 fn main() -> Result<()> {
     let opts: Vec<String> = env::args().skip(1).collect();
+    if let Some(result) = retune::test_manager(&opts) {
+        return result;
+    }
     if let [side, rate, q] = opts.as_slice()
         && matches!(side.as_str(), "play" | "capture")
     {
@@ -541,6 +545,9 @@ fn main() -> Result<()> {
     let has = |arg: &str| opts.iter().any(|s| s == arg);
     if has("--policy-restart") {
         return controls::policy_restart(&mut Rig::new()?);
+    }
+    if has("--retune") {
+        return retune::run(&Rig::new()?, has("--eq-only"), has("--high-rate"));
     }
     if has("--headroom") {
         return controls::headroom(&Rig::new()?, has("--eq-only"));

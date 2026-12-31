@@ -54,10 +54,19 @@ impl Band {
     }
 }
 
+#[cfg(target_os = "linux")]
+struct Transition {
+    target: [f64; 5],
+    step: [f64; 5],
+    left: u32,
+}
+
 pub(crate) struct Tone {
     filters: [Band; 5],
     analysis: [Band; 5],
     fixed: [f64; 5],
+    #[cfg(target_os = "linux")]
+    transition: Option<Transition>,
     adaptive: bool,
     frame: [f64; 5],
     history: [f64; 5],
@@ -76,6 +85,8 @@ impl Tone {
             filters: array::from_fn(|i| Band::new(CENTERS[i], Q[i], rate)),
             analysis: CENTERS.map(|f| Band::new(f, 1.4, rate)),
             fixed: BASE_DB.map(|db| 10f64.powf(db / 20.) - 1.),
+            #[cfg(target_os = "linux")]
+            transition: None,
             adaptive,
             frame: [0.; 5],
             history: [0.; 5],
@@ -90,9 +101,31 @@ impl Tone {
 
     pub(crate) fn set_fixed(&mut self, gains: [f64; 5]) {
         self.fixed = gains.map(|db| 10f64.powf(db / 20.) - 1.);
+        #[cfg(target_os = "linux")]
+        {
+            self.transition = None;
+        }
+    }
+
+    // Parallel bands have identical filter state for every setting. Moving
+    // only the five multipliers is exactly a stereo crossfade between two
+    // warm EQs, with a single filter bank and no extra delay.
+    #[cfg(target_os = "linux")]
+    pub(crate) fn retune(&mut self, gains: [f64; 5]) {
+        let target = gains.map(|db| 10f64.powf(db / 20.) - 1.);
+        let left = self.period.max(1);
+        self.transition = Some(Transition {
+            target,
+            step: array::from_fn(|i| (target[i] - self.fixed[i]) / f64::from(left)),
+            left,
+        });
     }
 
     pub fn reset(&mut self) {
+        #[cfg(target_os = "linux")]
+        if let Some(change) = self.transition.take() {
+            self.fixed = change.target;
+        }
         for band in self.filters.iter_mut().chain(&mut self.analysis) {
             band.s = [[0.; 2]; 2];
         }
@@ -116,6 +149,18 @@ impl Tone {
 
     #[inline]
     pub fn process(&mut self, input: Stereo) -> Stereo {
+        #[cfg(target_os = "linux")]
+        if let Some(change) = &mut self.transition {
+            change.left -= 1;
+            if change.left == 0 {
+                self.fixed = change.target;
+                self.transition = None;
+            } else {
+                for i in 0..5 {
+                    self.fixed[i] += change.step[i];
+                }
+            }
+        }
         let x = input.map(f64::from);
         let mut y = x;
         for i in 0..5 {

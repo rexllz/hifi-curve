@@ -57,7 +57,7 @@ Every current Air renderer shows an activity bar and a synthesis ceiling. Air 2 
 
 EQ edits, rate changes, Retry and Reload preserve Film. Turning Air off, selecting Auto setup or starting a new login clears the trial. Closing a panel leaves the session running. Film has no login-service option.
 
-![Session dashboard with Film active on the filtered demo through a virtual stereo output](control.png)
+![Session dashboard with Air 2 and Warm active on the filtered demo through a virtual stereo output](control.png)
 
 The controls run a transient user service. A profile change stops any active installed Hi-Fi Curve service for this session. Turning both switches off stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
 
@@ -69,7 +69,11 @@ Press **Play original** or **Play 10 kHz cut** in either panel. Both control one
 
 Both variants use the same 48 kHz stereo format and duration. A symmetric 97-tap filter reduces content above 10 kHz in the second one. Both play through your current effects. To isolate synthesis, disable EQ, keep the output volume fixed and replay the cut version after each change. The original can serve as a reference with both effects off.
 
-In Noctalia the arrows immediately apply the previous or next preset, enable EQ and keep Air unchanged. The Web UI lets you preview a curve before applying. Changes can cause a brief gap while the filter reconnects. A clean recording may not trigger audible Air synthesis.
+In Noctalia the arrows immediately apply the previous or next preset, enable EQ and keep Air unchanged. The Web UI lets you preview a curve before applying. A clean recording may not trigger audible Air synthesis.
+
+For a continuous comparison, enable EQ once, then switch between **Flat** and a preset while the same passage plays. In a current dashboard session, the controls say **Presets blend without reconnecting.** Manual bands and **Use auto** use the same 20 ms transition. The audio keeps moving through the filter at its existing delay. Flat leaves Air intact. To compare with direct playback, turn both effects off.
+
+Changing effects, renderer or rate preference, reloading or retrying can briefly interrupt playback. An older engine, an existing login service or a manual value that cannot be represented in steps of 0.0025 dB can also require a reconnect. If the EQ readout becomes unknown, check the session and retry before assuming a preset took effect.
 
 To check the demo on a private virtual output, build the whole workspace with `cargo build --locked --release --workspace --lib --bins --example session --features neural` and run `target/release/examples/session --demo`. Add `--adaptive` to verify that the filter detects the controlled cut while both PCM rates remain 48 kHz.
 

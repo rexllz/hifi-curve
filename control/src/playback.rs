@@ -31,6 +31,7 @@ pub fn effects(mode: &str) -> (bool, bool) {
     )
 }
 
+pub const EQ_UNAVAILABLE: &str = "EQ reading unavailable";
 fn count(node: &Value, key: &str) -> u64 {
     node[key].as_u64().unwrap_or(0)
 }
@@ -369,12 +370,22 @@ pub fn describe(node: &Value) -> Value {
         && node["peak_guard_recent"] == true
         && matches!(effective, Some("eq" | "eq-air" | "air-only")))
     .then_some("Peak guard acted recently. Try less EQ boost or a lower player level.");
-    let eq_setting = (matches!(profile, "eq" | "eq-air") && node.get("manual_eq").is_some())
-        .then(|| super::presets::describe(node["autoeq"].as_str(), node["manual_eq"].as_str()).1);
+    let eq_setting =
+        (matches!(profile, "eq" | "eq-air") && node.get("manual_eq").is_some()).then(|| {
+            if node["eq_readable"] == false {
+                EQ_UNAVAILABLE.to_owned()
+            } else {
+                super::presets::describe(node["autoeq"].as_str(), node["manual_eq"].as_str()).1
+            }
+        });
     let eq_detail = eq_setting.as_ref().filter(|_| eq);
+    let eq_note = (node["live_eq"] == true
+        && node["eq_readable"] == true
+        && matches!(profile, "eq" | "eq-air"))
+    .then_some("Presets blend without reconnecting.");
     let analysis = verified.then(|| analysis(report)).flatten();
     json!({"state":state,"film":film,"classic_meter":classic_meter,"live":live,"linked":linked,"eq":eq,"eq_detail":eq_detail,"adding":adding,"verified":verified,
-      "peak_warning":warning,"latency_note":latency_note,"selection":selection(node),"eq_setting":eq_setting,"analysis":analysis,
+      "peak_warning":warning,"latency_note":latency_note,"selection":selection(node),"eq_setting":eq_setting,"eq_note":eq_note,"analysis":analysis,
       "pcm":live.then(||pcm_line(node,false)).flatten(),
       "chain":chain,"label":label,"detail":detail,"reason":explanation,"badge":badge,
       "source_rates":sources,"delay_ms":delay_ms,"delay_confirmed":delay_confirmed,"input_streams":incoming,
@@ -403,6 +414,9 @@ pub fn bar(play: &Value, others: &[Value]) -> Value {
     }
     if let Some(eq) = play["eq_setting"].as_str() {
         tips.push(json!(["EQ setting", eq]));
+    }
+    if let Some(note) = play["eq_note"].as_str() {
+        tips.push(json!(["EQ changes", note]));
     }
     if let Some(summary) = play["analysis"].as_str() {
         tips.push(json!([
@@ -455,6 +469,25 @@ mod tests {
         "adaptive":true,"filter_linked":true,"stream_rates_hz":[44100],
         "air_status":{"tracked_streams":1,"mixed":false,"state":"extending","device_hz":192000,"source_hz":44100}})
     }
+    #[test]
+    fn tuning_hint_tracks_the_current_session_including_initial_silence() {
+        let mut node = json!({"profile":"eq-air","eligible":true,"live_eq":true,"eq_readable":true,"manual_eq":null});
+        let idle = describe(&node);
+        assert_eq!(idle["badge"], "Idle");
+        assert!(
+            bar(&idle, &[])["tooltip"]
+                .as_str()
+                .unwrap()
+                .contains("without reconnecting")
+        );
+        node["eq_readable"] = json!(false);
+        assert!(describe(&node)["eq_note"].is_null());
+        assert_eq!(describe(&node)["eq_setting"], EQ_UNAVAILABLE);
+        node["eq_readable"] = json!(true);
+        node["live_eq"] = json!(false);
+        assert!(describe(&node)["eq_note"].is_null());
+    }
+
     #[test]
     fn game_advice_follows_the_film_buffer_even_while_air_is_held() {
         let mut n = fixture();

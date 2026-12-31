@@ -49,9 +49,11 @@ function displayEq(s) {
     input.value=db[i];
     output.textContent=(db[i]>0?"+":"")+Number(db[i]).toFixed(2)+" dB";
   });
+  $("tuning").hidden=!s.playback.eq_note||s.foreground||s.eq_readable===false;
+  $("tuning").textContent=$("tuning").hidden?"":s.playback.eq_note;
   $("eqStatus").textContent=draft?"Draft · press Apply":s.eq_detail+(s.eq_on?"":" · EQ off");
   $("apply").textContent=s.eq_on?"Apply EQ":"Enable EQ";
-  chart(db,s.sink?.filter_rate_hz>=32000 ? s.sink.filter_rate_hz : 48000, !s.playback.eq || !!draft || s.legacy);
+  chart(db,s.sink?.filter_rate_hz>=32000 ? s.sink.filter_rate_hz : 48000, !s.playback.eq || s.eq_readable===false || !!draft || s.legacy);
 }
 $("reset").onclick=()=>request("eq-on/default");
 $("apply").onclick=()=>request(!draft?"eq-on":"eq-on/"+draft.join(","));
@@ -183,7 +185,7 @@ async function request(action="status") {
     const s = await res.json();
     if (seq!==sequence) return;
     if (!res.ok) throw Error(s.error);
-    if (state && (s.foreground!==state.foreground || state.output_ref!==s.output_ref || state.saved_eq!==s.saved_eq || (writing && action.includes("/") && !action.startsWith("volume/")))) {
+    if (state && (s.foreground!==state.foreground || state.output_ref!==s.output_ref || state.saved_eq!==s.saved_eq || (writing && action.includes("/") && !action.startsWith("volume/") && !action.startsWith("mute/")))) {
       draft=null;
     }
     state = s; draw(s);
@@ -214,7 +216,7 @@ async function request(action="status") {
       $("mute").textContent="Mute";
       $("legacy").hidden=true;
       $("delay").title="";
-      for (const id of ["others","guard","latencyNote"]) {
+      for (const id of ["others","guard","latencyNote","tuning"]) {
         $(id).textContent="";
         $(id).hidden=true;
       }

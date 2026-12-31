@@ -8,7 +8,7 @@ Read the [routing and DSP design](docs/design.md) and [Air 2 validation](docs/ad
 
 ```sh
 cargo fmt --all --check
-rustfmt --check --edition 2024 tests/windows/xaudio.rs
+rustfmt --check --edition 2024 tests/windows/xaudio.rs tests/linux/alsa32.rs
 cargo clippy --workspace --locked --all-targets -- -D warnings
 cargo clippy --workspace --locked --all-targets --all-features -- -D warnings
 cargo test --workspace --locked
@@ -20,6 +20,8 @@ noctalia plugins lint noctalia
 cargo run --release --locked --features neural --example session -- --browser --matrix
 target/release/examples/session --adaptive --browser --matrix
 target/release/examples/session --adaptive --controls
+target/release/examples/session --film --retune
+target/release/examples/session --adaptive --retune --high-rate
 target/release/examples/session --adaptive --policy-restart
 target/release/examples/session --adaptive --media
 target/release/examples/session --adaptive --demo

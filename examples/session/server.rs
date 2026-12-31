@@ -222,10 +222,15 @@ impl Rig {
     pub fn run_with_eq(&self, profile: &str, high: bool, curve: Option<&str>) -> Result<Task> {
         let mut cmd = self.cmd(&self.bin);
         let adaptive = self.adaptive && matches!(profile, "air-only" | "eq-air");
-        let auto = adaptive && !self.film && high && profile == "eq-air";
+        let live = env::args().any(|s| s == "--retune");
+        let auto = adaptive && !self.film && high && profile == "eq-air" && !live;
         cmd.args(["run", if auto { "auto" } else { profile }]);
         if adaptive && !auto {
             cmd.arg(if self.film { "--film" } else { "--adaptive" });
+        }
+        if live {
+            use hifi_curve::live_eq::{ARG, Session};
+            cmd.arg(format!("{ARG}{}", Session::fresh().name()));
         }
         if let Some(eq) = curve {
             cmd.arg(format!("--eq={eq}"));

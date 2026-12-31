@@ -59,6 +59,8 @@ render = function()
   end
   if data then
     local sink, route = data.sink, data.playback
+    -- Keep the output tied to this rendering, even during a later poll.
+    local output = data.output_ref
     local detail = route.detail
     if route.live and route.source_rates and route.source_rates ~= "" then detail ..= " · In " .. route.source_rates end
     if data.codec then detail ..= " · " .. data.codec end
@@ -110,7 +112,8 @@ render = function()
         }),
       }))
     end
-    effect("eq", data.eq_on, (sink and sink.autoeq) or noctalia.tr("eq_help"), true)
+    local tuning = (not data.foreground and data.eq_readable ~= false) and route.eq_note or nil
+    effect("eq", data.eq_on, tuning or (sink and sink.autoeq) or noctalia.tr("eq_help"), true)
     local model = data.film and "Air 2 Film" or data.preferred_adaptive and "Air 2" or "Classic"
     effect("air", data.air_on, model .. " · 48 kHz CPU", true)
     if not data.legacy then
@@ -157,9 +160,9 @@ render = function()
       ui.button({ text = busy and noctalia.tr("applying") or "Turn off", controlSize = "sm", enabled = editable and data.profile ~= "off",
         onClick = function() request("off") end }),
       ui.label({ text = "Session", fontSize = 12, color = "on_surface_variant", flexGrow = 1 }),
-      ui.button({ text = (data.muted and noctalia.tr("unmute") or noctalia.tr("mute")) .. " · " .. tostring(data.volume or "—") .. "%",
-        variant = "ghost", controlSize = "sm", enabled = not busy and data.volume ~= nil and data.output_ref ~= nil,
-        onClick = function() request("mute/" .. data.output_ref) end }),
+      ui.button({ key = "mute-" .. (output or "none"), text = (data.muted and noctalia.tr("unmute") or noctalia.tr("mute")) .. " · " .. tostring(data.volume or "—") .. "%",
+        variant = "ghost", controlSize = "sm", enabled = not busy and data.volume ~= nil and output ~= nil,
+        onClick = function() if output then request("mute/" .. output) end end }),
     }))
   elseif not failure then
     table.insert(rows, ui.label({ text = noctalia.tr("loading") }))

@@ -10,6 +10,8 @@ pub mod eq;
 mod film;
 pub mod live;
 #[cfg(target_os = "linux")]
+pub mod live_eq;
+#[cfg(target_os = "linux")]
 pub mod meter;
 #[cfg(feature = "neural")]
 pub mod neural;
@@ -18,6 +20,8 @@ mod peak;
 mod plugin;
 #[cfg(all(feature = "neural", any(test, target_arch = "wasm32")))]
 mod preview;
+#[cfg(target_os = "linux")]
+mod runtime;
 pub mod tone;
 use peak::Peak;
 pub use peak::factor;
@@ -190,6 +194,20 @@ impl Engine {
         self.tone.set_fixed(gains);
         self.custom_eq = true;
         self
+    }
+
+    /// Crossfade between fixed session curves over one 20 ms control
+    /// period without touching any filters, delay lines or the Air meter.
+    /// Rejected changes leave the previous curve or transition intact.
+    #[cfg(target_os = "linux")]
+    pub fn retune(&mut self, gains: [f64; 5]) -> bool {
+        if !matches!(self.profile, Profile::Eq | Profile::EqAir)
+            || !gains.iter().all(|g| (-4.0..=4.0).contains(g))
+        {
+            return false;
+        }
+        self.tone.retune(gains);
+        true
     }
 
     /// Select the adaptive renderer during construction. Old Air sessions

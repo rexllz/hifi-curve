@@ -43,6 +43,21 @@ probe=target/release/examples/session
 - **Stream boundaries** uses `--tails` to send 24,000, 27,381 and 3,690 frames through three consecutive players. The final sound is shorter than Film's buffering. The virtual output must contain all three runs in order, with no extra audio. Repeat directly, with regular Air 2 and with Film.
 - **Matrix** measures timing and channel integrity across rates and quantum sizes. The browser and SDL exercise both PulseAudio compatibility and native PipeWire. The ordinary run includes negative tests for competing sessions, missing devices, forced controller termination and a killed worker. The Adaptive run checks mixed inputs, wireless limits, live changes in PCM rates and the separate 48 kHz model path. The high-rate pass checks a native 39 kHz test tone at 192 kHz.
 
+## Changing EQ during playback
+
+With the build and `probe` variable above, run the following in Bash.
+
+```sh
+for mode in --eq-only '' --adaptive --film; do
+    "$probe" --retune $mode
+    "$probe" --retune $mode --high-rate
+done
+```
+
+The probe runs the real controller and workers on private virtual outputs. A fixture supplies the session manager's read-only description of the running preview. It feeds a 2,300 Hz quadrature stereo tone and applies six changes to the middle band, including a jump between +4 and −4 dB. Check both the controller and status badge, then compare sample phase, stereo gain and slope across the recording. The probe also exercises per-device automatic EQ and the loss of the shared curve.
+
+All eight runs passed. Each measured six 20 ms transitions, totaling 5,760 moving frames at 48 kHz or 23,040 at 192 kHz, without a detected skip, repetition or stereo mismatch. The measured loopback offsets stayed at 256 / 1,024 frames for EQ, 496 / 2,304 for EQ with Classic or regular Air 2, and 4,592 / 18,688 for EQ with Film, respectively. Subtract the EQ path to isolate the DSP buffering. A real device and a browser have separate queues. Changing the renderer or bypassing the whole filter still reconnects.
+
 ## Sustained playback
 
 ```sh

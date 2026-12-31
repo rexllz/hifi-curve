@@ -209,6 +209,8 @@ The [ODAQ analysis](../training/studies/odaq.md) compares the metrics with exist
 
 ## Real-time budget
 
+For a [live EQ stress test](results/adaptive/live-eq-cpu.csv), run `target/release/examples/bench --adaptive --retune` and `target/release/examples/bench --film --retune` three times each. The benchmark changes the target on every block, interrupting the previous blend. It times the worker including curve reads and updates, excluding the controller. Across six clocks and 777,078 blocks, the largest mean time for any run and clock was 2.16% of the block budget. The slowest single block used 18.80% or less. No block missed its budget here. See the [separate loopback checks](integration.md#changing-eq-during-playback) for audible-path continuity.
+
 Three warm release runs on Linux x86-64 exercised active synthesis and EQ. The [first run](results/adaptive/cpu.csv) covers 129,513 blocks across six supported clocks. The table uses this first run. No block in the [combined 388,539 measurements](results/adaptive/cpu-repeat.csv) exceeded its duration. The slowest block across the three runs took 259.21 µs. Wall-clock compute time here excludes the audio server, drivers and device queues.
 
 | Graph clock | Block frames | Mean compute | p99 | Fraction of one core's time | Added DSP delay |

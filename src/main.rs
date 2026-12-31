@@ -3,7 +3,7 @@ mod format;
 mod graph;
 mod host;
 mod service;
-use hifi_curve::Profile;
+use hifi_curve::{Profile, live_eq};
 use std::{env, process::ExitCode};
 
 type Result<T> = std::result::Result<T, Box<dyn std::error::Error>>;
@@ -236,15 +236,25 @@ fn run() -> Result<()> {
         }
         Some("--version") => {
             println!(
-                "Hi-Fi Curve {} (neural: {1}, multirate: {1}, adaptive: {1}, film: {1})",
+                "Hi-Fi Curve {} (neural: {1}, multirate: {1}, adaptive: {1}, film: {1}, {2})",
                 env!("CARGO_PKG_VERSION"),
-                cfg!(feature = "neural")
+                cfg!(feature = "neural"),
+                live_eq::CAPABILITY
             );
             Ok(())
         }
         Some("status") if tail.is_empty() || tail == ["--json"] => status(!tail.is_empty()),
         Some("run") => {
             let mut arguments = tail.to_vec();
+            // Only the session controller supplies the optional launch ID.
+            let session = arguments
+                .iter()
+                .position(|s| s.starts_with(live_eq::ARG))
+                .map(|i| {
+                    live_eq::Session::parse(&arguments.remove(i)[live_eq::ARG.len()..])
+                        .ok_or("Invalid live EQ session")
+                })
+                .transpose()?;
             let mut eq = None;
             if let Some(i) = arguments
                 .iter()
@@ -260,7 +270,11 @@ fn run() -> Result<()> {
                 return Err("This selection does not accept EQ".into());
             }
             let mut host = host::Host::acquire(mode, high, adaptive, film)?;
-            host.eq = eq;
+            if let Some(id) = session {
+                host.enable_live_eq(id, eq.as_deref())?;
+            } else {
+                host.eq = eq;
+            }
             graph::observe(Some(host))?;
             Ok(())
         }

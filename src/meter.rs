@@ -1,19 +1,13 @@
 //! Two anonymous words in a private, per-worker runtime file. The first is
 //! written by the graph observer and the second by the audio callback. No
 //! samples, application names, device IDs or history are stored here.
-use crate::live::{Report, Route};
-use std::{
-    env,
-    fs::{File, OpenOptions},
-    io,
-    os::unix::{
-        fs::{FileExt, MetadataExt, OpenOptionsExt},
-        io::AsRawFd,
-    },
-    path::{Path, PathBuf},
-    ptr::NonNull,
-    sync::atomic::{AtomicU64, Ordering},
+pub use crate::runtime::runtime;
+use crate::{
+    live::{Report, Route},
+    live_eq::Session,
+    runtime::{Words, open_private},
 };
+use std::{fs::File, io, os::unix::fs::FileExt, path::Path, sync::atomic::Ordering};
 use tempfile::NamedTempFile;
 
 pub const ENV: &str = "HIFI_CURVE_AIR_METER";
@@ -37,12 +31,9 @@ pub struct Reading {
 const RANDOM: usize = 14;
 const REV: u32 = 54;
 const DATA: u64 = (1 << REV) - 1;
-#[repr(C)]
-struct Words {
-    route: AtomicU64,
-    report: AtomicU64,
-}
-const SIZE: usize = size_of::<Words>();
+const ROUTE: usize = 0;
+const REPORT: usize = 1;
+const SIZE: usize = Words::<2>::SIZE;
 
 /// The callback must tag its result with the graph it actually processed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -54,18 +45,25 @@ impl Ticket {
     }
 }
 
-pub fn runtime() -> io::Result<PathBuf> {
-    env::var_os("PIPEWIRE_RUNTIME_DIR")
-        .or_else(|| env::var_os("XDG_RUNTIME_DIR"))
-        .map(PathBuf::from)
-        .filter(|p| p.is_absolute() && p.is_dir())
-        .map(|p| p.join("hifi-curve"))
-        .ok_or_else(|| {
-            io::Error::other("a PipeWire session with an absolute runtime directory is required")
-        })
+// Old plugins reject the new prefix. A preview must never accept a
+// curve change that a worker cannot follow.
+fn tagged(name: &str) -> Option<(Session, &str)> {
+    let (id, tail) = name.strip_prefix("live-")?.split_once('-')?;
+    Some((Session::parse(id)?, tail))
+}
+pub fn session(name: &str) -> Option<Session> {
+    let (id, tail) = tagged(name)?;
+    [EQ_PREFIX, CLASSIC_PREFIX, PREFIX, FILM_PREFIX]
+        .iter()
+        .any(|p| valid_suffix(tail, p))
+        .then_some(id)
 }
 
 fn valid(name: &str, prefix: &str) -> bool {
+    valid_suffix(tagged(name).map_or(name, |(_, s)| s), prefix)
+}
+
+fn valid_suffix(name: &str, prefix: &str) -> bool {
     name.strip_prefix(prefix)
         .is_some_and(|s| s.len() == RANDOM && s.bytes().all(|b| b.is_ascii_alphanumeric()))
 }
@@ -86,53 +84,14 @@ fn open(dir: &Path, name: &str, write: bool) -> io::Result<File> {
     if !valid(name, PREFIX) && !is_film(name) && !is_classic(name) && !is_eq(name) {
         return Err(io::Error::other("invalid meter name"));
     }
-    let file = OpenOptions::new()
-        .read(true)
-        .write(write)
-        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
-        .open(dir.join(name))?;
-    let meta = file.metadata()?;
-    // SAFETY: geteuid takes no arguments and returns the effective user ID.
-    let user = unsafe { libc::geteuid() };
-    if !meta.is_file()
-        || meta.len() != SIZE as u64
-        || meta.uid() != user
-        || meta.mode() & 0o077 != 0
-        || meta.nlink() != 1
-    {
-        return Err(io::Error::other("invalid private meter file"));
-    }
-    Ok(file)
+    open_private(&dir.join(name), SIZE, write)
 }
 
-pub struct Meter(NonNull<Words>);
-// SAFETY: the mapping is independent of the calling thread. The host and
-// worker access shared fields only through aligned, lock-free atomics.
-unsafe impl Send for Meter {}
+pub struct Meter(Words<2>);
 
 impl Meter {
     fn map(file: &File) -> io::Result<Self> {
-        // SAFETY: both paths open a private file of exactly SIZE bytes.
-        // mmap owns the view until munmap. Dropping a file only unlinks it.
-        let addr = unsafe {
-            libc::mmap(
-                std::ptr::null_mut(),
-                SIZE,
-                libc::PROT_READ | libc::PROT_WRITE,
-                libc::MAP_SHARED,
-                file.as_raw_fd(),
-                0,
-            )
-        };
-        if addr == libc::MAP_FAILED {
-            return Err(io::Error::last_os_error());
-        }
-        Ok(Self(NonNull::new(addr.cast()).expect("null meter address")))
-    }
-    fn words(&self) -> &Words {
-        // SAFETY: mmap returns page-aligned memory. Every integer bit pattern
-        // is valid and the file is never truncated during the mapping.
-        unsafe { self.0.as_ref() }
+        Words::map(file).map(Self)
     }
     pub fn create(dir: &Path, route: Route) -> io::Result<(NamedTempFile, Self)> {
         Self::create_for(dir, route, false)
@@ -145,6 +104,25 @@ impl Meter {
     }
     pub fn create_eq(dir: &Path, route: Route) -> io::Result<(NamedTempFile, Self)> {
         Self::create_named(dir, route, EQ_PREFIX)
+    }
+    pub fn create_live(
+        dir: &Path,
+        route: Route,
+        id: Session,
+        air: bool,
+        adaptive: bool,
+        film: bool,
+    ) -> io::Result<(NamedTempFile, Self)> {
+        let prefix = if !air {
+            EQ_PREFIX
+        } else if film {
+            FILM_PREFIX
+        } else if adaptive {
+            PREFIX
+        } else {
+            CLASSIC_PREFIX
+        };
+        Self::create_named(dir, route, &format!("live-{}-{prefix}", id.name()))
     }
     fn create_named(dir: &Path, route: Route, prefix: &str) -> io::Result<(NamedTempFile, Self)> {
         let file = tempfile::Builder::new()
@@ -164,14 +142,14 @@ impl Meter {
         Ok(meter)
     }
     pub fn ticket(&self) -> Ticket {
-        Ticket(self.words().route.load(Ordering::Acquire))
+        Ticket(self.0.get()[ROUTE].load(Ordering::Acquire))
     }
     pub fn set_route(&self, route: Route, new_stream: bool) {
         let old = self.ticket().0;
         let data = route.encode();
         if new_stream || old & DATA != data {
             let rev = old.wrapping_add(1 << REV) & !DATA;
-            self.words().route.store(rev | data, Ordering::Release);
+            self.0.get()[ROUTE].store(rev | data, Ordering::Release);
         }
     }
     pub fn publish(&self, ticket: Ticket, report: Option<Report>) {
@@ -189,9 +167,7 @@ impl Meter {
             Some(true) => GUARD_AVAILABLE | GUARD_RECENT,
         };
         let data = u64::from(report.map_or(u32::MAX, Report::encode)) | flag;
-        self.words()
-            .report
-            .store(ticket.0 & !DATA | data, Ordering::Release);
+        self.0.get()[REPORT].store(ticket.0 & !DATA | data, Ordering::Release);
     }
     pub fn snapshot(dir: &Path, name: &str) -> io::Result<(Route, Option<Report>)> {
         let reading = Self::reading(dir, name)?;
@@ -219,18 +195,38 @@ impl Meter {
     }
 }
 
-impl Drop for Meter {
-    fn drop(&mut self) {
-        // SAFETY: this object uniquely owns its mapping and never exposes it.
-        unsafe {
-            libc::munmap(self.0.as_ptr().cast(), SIZE);
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn live_tags_preserve_the_renderer_and_reject_arbitrary_paths() {
+        let tmp = tempfile::tempdir().unwrap();
+        let dir = tmp.path();
+        let id = Session::fresh();
+        for (air, adaptive, film) in [
+            (false, false, false),
+            (true, false, false),
+            (true, true, false),
+            (true, true, true),
+        ] {
+            let (file, _meter) =
+                Meter::create_live(dir, Route::default(), id, air, adaptive, film).unwrap();
+            let name = file.path().file_name().unwrap().to_str().unwrap();
+            assert_eq!(session(name), Some(id));
+            assert_eq!(is_eq(name), !air);
+            assert_eq!(is_classic(name), air && !adaptive);
+            assert_eq!(is_film(name), film);
+            assert!(Meter::reading(dir, name).is_ok());
+            for bad in [
+                format!("live-{}-{name}", id.name()),
+                format!("{name}/.."),
+                name.replace(&id.name(), "../"),
+            ] {
+                assert!(session(&bad).is_none());
+                assert!(Meter::reading(dir, &bad).is_err());
+            }
+        }
+    }
     #[test]
     fn guard_flag_is_separate_from_air_and_expires_across_streams() {
         let tmp = tempfile::tempdir().unwrap();

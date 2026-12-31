@@ -1,5 +1,5 @@
 //! LADSPA host adapter. No system calls, logging, locks or heap allocation in run().
-use crate::{Engine, Profile, START_PROFILE};
+use crate::{Engine, Profile, START_PROFILE, live_eq};
 use std::{ffi::c_ulong, ptr, sync::OnceLock};
 use tympan_ladspa::{
     InstantiateError, Plugin,
@@ -15,6 +15,23 @@ struct Curve {
     meter: Option<crate::meter::Meter>,
     ticket: Option<crate::meter::Ticket>,
     guard: GuardNotice,
+    tuning: Option<Tuning>,
+}
+
+struct Tuning {
+    control: live_eq::Control,
+    last: live_eq::Curve,
+    automatic: [f64; 5],
+}
+impl Tuning {
+    fn refresh(&mut self, engine: &mut Engine) {
+        if let Some(new) = self.control.current()
+            && new != self.last
+            && engine.retune(new.manual().unwrap_or(self.automatic))
+        {
+            self.last = new;
+        }
+    }
 }
 
 // Keep the most recent event visible across a normal two-second UI
@@ -80,10 +97,29 @@ impl Plugin for Curve {
     }
     fn instantiate(rate: u32) -> Result<Self, InstantiateError> {
         let engine = Engine::for_graph(rate, Profile::Balanced, multirate());
+        let mut tuning = None;
+        let mut weights = std::env::var(crate::EQ_ENV)
+            .ok()
+            .and_then(|s| crate::eq::parse(&s).ok());
         let (engine, meter) = match std::env::var(crate::meter::ENV) {
             Ok(name) => {
                 let meter = crate::meter::Meter::connect(&name)
                     .map_err(|_| InstantiateError::Other("playback route unavailable"))?;
+                if let Some(id) = crate::meter::session(&name) {
+                    let control = crate::meter::runtime()
+                        .and_then(|dir| id.connect(&dir))
+                        .map_err(|_| InstantiateError::Other("EQ session unavailable"))?;
+                    let last = control
+                        .current()
+                        .ok_or(InstantiateError::Other("Invalid session curve"))?;
+                    let automatic = weights.unwrap_or(crate::eq::BASE_DB);
+                    weights = Some(last.manual().unwrap_or(automatic));
+                    tuning = Some(Tuning {
+                        control,
+                        last,
+                        automatic,
+                    });
+                }
                 let engine = if crate::meter::is_eq(&name) {
                     engine
                 } else {
@@ -103,10 +139,8 @@ impl Plugin for Curve {
             Err(_) => (engine, None),
         };
         Ok(Self {
-            engine: match std::env::var(crate::EQ_ENV)
-                .ok()
-                .and_then(|s| crate::eq::parse(&s).ok())
-            {
+            tuning,
+            engine: match weights {
                 Some(weights) => engine.with_eq(weights),
                 None => engine,
             },
@@ -116,6 +150,14 @@ impl Plugin for Curve {
         })
     }
     fn activate(&mut self) {
+        if let Some(tuning) = &mut self.tuning
+            && let Some(new) = tuning.control.current()
+        {
+            tuning.last = new;
+            self.engine
+                .tone
+                .set_fixed(new.manual().unwrap_or(tuning.automatic));
+        }
         self.engine.reset();
         self.ticket = None;
         self.guard = GuardNotice::default();
@@ -141,6 +183,9 @@ impl Plugin for Curve {
                 self.guard = GuardNotice::default();
                 self.ticket = Some(ticket);
             }
+        }
+        if let Some(tuning) = &mut self.tuning {
+            tuning.refresh(&mut self.engine);
         }
         for i in 0..frames {
             let x = [ports.audio_input(0)[i], ports.audio_input(1)[i]];

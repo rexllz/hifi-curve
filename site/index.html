@@ -197,7 +197,7 @@ cd hifi-curve
         </div>
       </div>
       <figure class="preview">
-        <button type="button" id="enlarge" aria-label="Enlarge the Linux dashboard" data-label-zh="放大 Linux 控制面板"><img id="screen" src="../docs/control.png" width="1170" height="1490" alt="Desktop dashboard with a verified stereo path, independent effects, demo controls and five EQ bands" data-alt-zh="控制面板示例，包含已验证的双声道路径、独立开关、试听按钮和五段均衡器"></button>
+        <button type="button" id="enlarge" aria-label="Enlarge the Linux dashboard" data-label-zh="放大 Linux 控制面板"><img id="screen" src="../docs/control.png" width="1170" height="1554" alt="Desktop dashboard with a verified stereo path, independent effects, demo controls and five EQ bands" data-alt-zh="控制面板示例，包含已验证的双声道路径、独立开关、试听按钮和五段均衡器"></button>
         <figcaption data-zh="点击放大。图中是虚拟测试设备上的 Web UI，应用送来 48 kHz，输出协商到 192 kHz。你看到的数字取决于当前设备和音频系统。">Click to enlarge. The dashboard shows a virtual output with 48 kHz input and 192 kHz output. Your readings depend on the selected device and audio system.</figcaption>
         <details>
           <summary data-zh="我用 Noctalia 或 Niri">I use Noctalia or Niri</summary>
@@ -263,6 +263,10 @@ cd hifi-curve
         <p data-zh="高频误差只看一部分声音。我们对照了 ODAQ 公开听音实验的打分，单看高频误差，很难排出人们喜欢的顺序。那批听众没有评价过 Air 2。">Treble error tells only part of the story. It was a weak guide to listener rankings on the public ODAQ test set. Those listeners never rated Air 2.</p>
         <p data-zh="试着选一段熟悉的歌，不看答案，听同一句人声末尾的齿音，或鼓镲消失前的余音。能稳定听出差别后，再判断哪版更舒服。觉得一样好就选平手。">Try a familiar song without seeing the labels. Listen to the end of a word or the decay of a cymbal. Once you can hear a difference, consider which version you prefer. A tie is a valid choice.</p>
         <a href="https://github.com/rexllz/hifi-curve/blob/main/training/studies/odaq.md" data-zh="查看听音数据的对照 ↗">Read the listening score comparison ↗</a>
+      </details>
+      <details><summary data-zh="游戏或电影播到一半，可以直接换音色吗？">Can I change the sound in the middle of a game or movie?</summary>
+        <p data-zh="可以。先打开 EQ，保持 Air 的选择不变。在新版桌面面板点左右箭头，或在 Web UI 选预设再点 Apply EQ。先听 Flat，再试 Warm，留意人物对白和低音。点 Use auto 可恢复每个耳机自己的匹配结果。">Yes. Leave EQ enabled and keep the same Air setting. Use the desktop panel arrows or choose a preset in the Web UI and press Apply EQ. Compare Flat with Warm and listen to voices and bass. Use auto restores the match for each output.</p>
+        <p data-zh="看到 Presets blend without reconnecting 时，切换会用 20 毫秒平滑过渡，画面和声音无需多等这 20 毫秒。关掉 EQ、换 Air 模型或改采样率偏好时，系统可能短暂重连。本页的试听按钮每次都会从头播放，方便比较同一小段。">When you see “Presets blend without reconnecting”, changes blend over 20 ms without delaying playback. Switching EQ off, changing the Air model or changing the rate preference may briefly reconnect. The listening buttons on this page always start at the beginning so you can compare the same passage.</p>
       </details>
       <details><summary data-zh="开着 Air，为什么顶栏只写 EQ 或 Dry？">Why does the badge say EQ or Dry with Air on?</summary>
         <p data-zh="开关表示你想开启的功能，顶栏表示当前这一路声音实际经过的效果。看到 A1、A2 或 Film，代表经典版、Air 2 或电影版刚刚在补高频。等待时只留 EQ，没开 EQ 则显示 Dry。Dry 保留了对齐延时。Direct 表示从这条滤镜外播放。Idle 表示默认输出当前没有播放。">The switches represent your choices. The badge shows the current default output. A1, A2 or Film means Classic, Air 2 or Film recently added treble. While Air waits, the path shows EQ or Dry. Dry keeps the alignment delay. Direct means playback bypasses the filter. Idle means the default output has no active stream.</p>

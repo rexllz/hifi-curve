@@ -77,9 +77,36 @@ fn exercise(rate: u32, block: usize, mode: Profile) {
     let count = rate as usize * 60 / block;
     let deadline = 1e9 * block as f64 / rate as f64;
     let mut times = Vec::with_capacity(count);
+    // Stress the heaviest EQ control path on every callback. Write from
+    // the controller side outside the clock. Time the worker's atomic read,
+    // five gain conversions and interrupted ramp along with normal DSP.
+    let retune = multi && std::env::args().any(|s| s == "--retune");
+    let tuning = retune.then(|| {
+        use hifi_curve::live_eq::{Curve, Session};
+        let directory = tempfile::tempdir().unwrap();
+        let id = Session::fresh();
+        let a = Curve::parse(None).unwrap();
+        let b = Curve::parse(Some("1.5,-2,2.75,0.25,-1")).unwrap();
+        let file = id.create(directory.path(), a).unwrap();
+        let writer = id.connect(directory.path()).unwrap();
+        let reader = id.connect(directory.path()).unwrap();
+        (file, directory, writer, reader, a, b)
+    });
     let mut source = 0;
-    for _ in 0..count {
+    for j in 0..count {
+        if let Some((_, _, writer, _, a, b)) = &tuning {
+            let (before, next) = if j % 2 == 0 { (*a, *b) } else { (*b, *a) };
+            writer.update(before, next).unwrap();
+        }
         let start = Instant::now();
+        if let Some((_, _, _, reader, _, _)) = &tuning {
+            let gains = reader
+                .current()
+                .unwrap()
+                .manual()
+                .unwrap_or(hifi_curve::eq::BASE_DB);
+            assert!(fx.retune(gains));
+        }
         for _ in 0..block {
             let x = black_box(signal[source]);
             black_box(fx.process(x));
@@ -97,7 +124,13 @@ fn exercise(rate: u32, block: usize, mode: Profile) {
     let missed = times.iter().filter(|t| **t as f64 >= deadline).count();
     println!(
         "{},{rate},{block},{count},{:.3},{:.3},{:.3},{:.3},{:.3},{:.4},{missed},{dbtp:.3}",
-        if film {
+        if film && retune {
+            "film-retune"
+        } else if adaptive && retune {
+            "adaptive-retune"
+        } else if retune {
+            "classic-retune"
+        } else if film {
             "film-eq-air"
         } else if adaptive {
             "adaptive-eq-air"

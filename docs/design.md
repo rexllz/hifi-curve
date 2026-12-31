@@ -6,6 +6,12 @@ The live controls select direct routing, `eq`, `air-only` or `eq-air`. Turning b
 
 The older named profiles remain available to existing service files and the offline comparison player. The linked peak detector and variable tone correction below apply only to those legacy profiles. [Adaptive Air](adaptive.md) varies the synthesized contribution independently of EQ.
 
+### Live changes to a running EQ
+
+In a [dashboard session](controls.md#audition-a-preset) with EQ already on, the host publishes one [curve word](../src/live_eq.rs) shared by its workers. It encodes a mode and five 12-bit slots at 0.0025 dB resolution. Automatic mode selects each worker's own matched curve or Default. A new worker reads the latest selection, including after hotplug. The controller checks the service arguments and compares the previous word before writing. A failed preference save attempts a compare-and-swap back to that word. An incompatible session or a more precise custom curve still needs a new preview.
+
+Once per block the adapter checks for a changed word. The bandpass filters always run while EQ is engaged, including at zero boost. Interpolating their five linear multipliers together over 20 ms crossfades the two responses at the same sample positions. An interrupted fade starts from the current multipliers. This preserves filter states, Air history and alignment. The displayed curve is the target throughout the fade. See the [signal probe](integration.md#changing-eq-during-playback).
+
 ## Routing
 
 Hi-Fi Curve binds only playback nodes. On a sink event, the controller reads media class, device association, channel count and position, virtual status and the current graph's object number. It never uses a hardware serial number, program name, window title or a list of devices. A monitor or microphone source is never opened by the installed software.
@@ -40,6 +46,8 @@ The controller recognizes [PipeWire playback roles](https://docs.pipewire.org/gr
 | `air_status` | Recent detector and route snapshot for active Air playback. Null when no report is available. |
 | `algorithmic_delay_frames` | Expected buffering from the selected DSP and the estimated graph rate |
 | `reported_delay_frames` | Frame component of the filter's SPA process latency. Excludes queueing, device and acoustic delay. |
+| `live_eq` | This worker has a shared dashboard curve. A change of renderer, profile or rate preference still requires a new session. |
+| `eq_readable` | False means that the current curve could not be verified. Do not infer Default or a match from an absent manual setting in that case. |
 | `manual_eq`, `autoeq_weights` | Five normalized gains if an explicit curve or a matched device curve was applied. Both can be empty for the built-in default. |
 | `high_preference` | The worker’s requested high-rate option, independent of the negotiated clock. |
 | `best_high_rate_hz` | Highest candidate advertised by a qualifying wired node. The server's allowed rates can further restrict this. |

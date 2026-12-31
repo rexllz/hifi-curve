@@ -39,6 +39,7 @@ fn sample() -> Value {
         "rate_hz":48000,"channels":2,"sample_format":"F32P",
         "adaptive":true,"film":true,"algorithmic_delay_frames":4336,
         "reported_delay_frames":4336,"air_model_rate_hz":48000,
+        "manual_eq":null,"eq_readable":true,"live_eq":true,
         "air_hold":"communication","peak_guard_recent":true
     });
     json!({

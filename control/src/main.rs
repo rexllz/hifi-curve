@@ -2,8 +2,12 @@
 mod demo;
 #[path = "../../src/eq.rs"]
 mod eq;
+#[path = "../../src/live_eq.rs"]
+pub mod live_eq;
 mod playback;
 mod presets;
+#[path = "../../src/runtime.rs"]
+mod runtime;
 mod web;
 use playback::{Renderer, effects};
 use serde_json::{Value, json};
@@ -72,7 +76,16 @@ impl Renderer {
     }
 }
 
-fn session_args() -> (Option<String>, bool, Option<String>, Renderer) {
+#[derive(Default)]
+struct SessionArgs {
+    profile: Option<String>,
+    high: bool,
+    curve: Option<String>,
+    renderer: Renderer,
+    live: Option<live_eq::Session>,
+    unreadable: bool,
+}
+fn session_args() -> SessionArgs {
     // The transient unit carries the actual arguments. The installed unit
     // expands its options from an environment file, so read only its argv.
     for unit in [PREVIEW, SERVICE] {
@@ -99,24 +112,47 @@ fn session_args() -> (Option<String>, bool, Option<String>, Renderer) {
                         | "auto"
                 )
             });
-            let curve = args
+            let mut curve = args
                 .clone()
                 .find_map(|arg| arg.strip_prefix(eq::ARG))
                 .map(str::to_owned);
             let auto = profile == Some("auto");
-            return (
-                if auto {
+            let live = (unit == PREVIEW
+                && args.clone().nth(1) == Some("run")
+                && matches!(profile, Some("eq" | "eq-air"))
+                && binary().is_ok_and(|p| p.to_str() == args.clone().next()))
+            .then(|| {
+                args.clone().find_map(|s| {
+                    s.strip_prefix(live_eq::ARG)
+                        .and_then(live_eq::Session::parse)
+                })
+            })
+            .flatten();
+            let mut unreadable = false;
+            if let Some(id) = live {
+                match runtime::runtime().and_then(|dir| id.read(&dir)) {
+                    Ok(selection) => curve = selection.text(),
+                    Err(_) => {
+                        unreadable = true;
+                        curve = saved_curve();
+                    }
+                }
+            }
+            return SessionArgs {
+                profile: if auto {
                     Some("eq-air".to_owned())
                 } else {
                     profile.map(str::to_owned)
                 },
-                auto || args.clone().any(|a| a == "--high-rate"),
+                high: auto || args.clone().any(|a| a == "--high-rate"),
                 curve,
-                Renderer::from_flags(args),
-            );
+                renderer: Renderer::from_flags(args),
+                live,
+                unreadable,
+            };
         }
     }
-    (None, false, None, Renderer::Classic)
+    SessionArgs::default()
 }
 
 fn route() -> Result<Value> {
@@ -210,8 +246,15 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
         .lines()
         .find_map(|s| s.split_once("api.bluez5.codec = "))
         .map(|(_, s)| s.trim_matches('"').to_ascii_uppercase());
-    let (configured, mut high, mut curve, mut configured_renderer) = if bar {
-        (None, false, None, Renderer::Classic)
+    let SessionArgs {
+        profile: configured,
+        mut high,
+        mut curve,
+        renderer: mut configured_renderer,
+        unreadable,
+        ..
+    } = if bar {
+        SessionArgs::default()
     } else {
         session_args()
     };
@@ -251,12 +294,18 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
     let legacy = matches!(profile, "reference" | "game" | "balanced" | "air");
     let (eq_on, air_on) = effects(profile);
     let saved = if eq_on { curve.clone() } else { saved_curve() };
-    let (preset, eq_detail) = presets::describe(sink["autoeq"].as_str(), saved.as_deref());
+    let unreadable = unreadable || sink["eq_readable"] == false;
+    let (preset, eq_detail) = if unreadable {
+        ("Unknown", playback::EQ_UNAVAILABLE.to_owned())
+    } else {
+        presets::describe(sink["autoeq"].as_str(), saved.as_deref())
+    };
     Ok(
         json!({"codec":codec,"output_ref":output.map(|n|n.reference()),
         "eq_model":{"centers_hz":eq::CENTERS,"q":eq::Q,"default_db":eq::BASE_DB},
         "eq_detail":eq_detail,"foreground":foreground,
-        "can_retry":configured.is_some() && sink["eligible"]==true && sink["profile"].is_null(),
+        "can_retry":configured.is_some() && (unreadable || (sink["eligible"]==true && sink["profile"].is_null())),
+        "eq_readable":!unreadable,
         "demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
         "sink":sink,"profile":profile,"high":high,"adaptive":adaptive,"film":renderer==Renderer::Film,"eq":curve,
         "preferred_adaptive": if air_on {adaptive} else {prefer_adaptive()},
@@ -398,9 +447,18 @@ fn preview_ready(
     default: Option<Output>,
     profile: &str,
     renderer: Renderer,
+    live: Option<(live_eq::Curve, bool)>,
 ) -> bool {
     let matches = |o: &Value| {
-        o["eligible"] == true && o["profile"] == profile && Renderer::from_status(o) == renderer
+        o["eligible"] == true
+            && o["profile"] == profile
+            && Renderer::from_status(o) == renderer
+            && live.is_none_or(|(curve, high)| {
+                o["live_eq"] == true
+                    && o["eq_readable"] == true
+                    && o["high_preference"] == high
+                    && live_eq::Curve::parse(o["manual_eq"].as_str()) == Some(curve)
+            })
     };
     if let Some(device) = default
         && let Some(current) = outputs.iter().find(|o| o["id"] == device.id)
@@ -441,6 +499,25 @@ fn preview(profile: &str, high: bool, curve: Option<&str>, renderer: Renderer) -
     if let Some(s) = &arg {
         args.push(s);
     }
+    // Older engines and unusually fine manual gains retain the original
+    // startup path. The ID is private to this transient service launch.
+    let proposed = live_eq::Curve::parse(curve);
+    let live_arg = if matches!(profile, "eq" | "eq-air")
+        && proposed.is_some()
+        && run(file.to_str().ok_or("Invalid path")?, &["--version"])?.contains(live_eq::CAPABILITY)
+    {
+        Some(format!(
+            "{}{}",
+            live_eq::ARG,
+            live_eq::Session::fresh().name()
+        ))
+    } else {
+        None
+    };
+    if let Some(arg) = &live_arg {
+        args.push(arg);
+    }
+    let expected = live_arg.as_ref().and(proposed).map(|c| (c, high));
     run("systemd-run", &args)?;
     for _ in 0..12 {
         sleep(Duration::from_millis(120));
@@ -453,12 +530,46 @@ fn preview(profile: &str, high: bool, curve: Option<&str>, renderer: Renderer) -
             .and_then(|s| Output::parse(&s));
         if state["outputs"]
             .as_array()
-            .is_some_and(|a| preview_ready(a, default, profile, renderer))
+            .is_some_and(|a| preview_ready(a, default, profile, renderer, expected))
         {
             return Ok(());
         }
     }
     Err("Filter did not attach. Check hifi-curve status.".into())
+}
+
+// Use only a launch ID from our active transient unit. A name in a
+// PipeWire node or a web request can never select a file for writing.
+fn retune(
+    profile: &str,
+    high: bool,
+    renderer: Renderer,
+    old: Option<&str>,
+    next: Option<&str>,
+) -> Result<bool> {
+    let Some(next) = live_eq::Curve::parse(next) else {
+        return Ok(false);
+    };
+    let current = session_args();
+    let Some(id) = current.live else {
+        return Ok(false);
+    };
+    if current.unreadable
+        || current.profile.as_deref() != Some(profile)
+        || current.high != high
+        || current.renderer != renderer
+        || current.curve.as_deref() != old
+    {
+        return Err("Playback changed. Check the current session.".into());
+    }
+    let before = live_eq::Curve::parse(old).ok_or("Invalid previous EQ")?;
+    let control = id.connect(&runtime::runtime()?)?;
+    control.update(before, next)?;
+    if let Err(error) = save(CURVE, next.text().as_deref().unwrap_or_default()) {
+        control.update(next, before)?;
+        return Err(error);
+    }
+    Ok(true)
 }
 
 fn switch(command: &str) -> Result<()> {
@@ -570,9 +681,20 @@ fn switch(command: &str) -> Result<()> {
         && high == old_high
         && renderer == old_renderer
         && (profile != "off" || old.is_none())
-        && !(profile != "off"
-            && before["sink"]["eligible"] == true
-            && before["sink"]["profile"].is_null())
+        && before["can_retry"] != true
+    {
+        return Ok(());
+    }
+    if !reload
+        && !retry
+        && before["can_retry"] != true
+        && old == Some(PREVIEW)
+        && matches!(profile, "eq" | "eq-air")
+        && profile == prior
+        && high == old_high
+        && renderer == old_renderer
+        && curve != previous_eq
+        && retune(profile, high, renderer, previous_eq, curve)?
     {
         return Ok(());
     }
@@ -714,7 +836,7 @@ mod tests {
             serial: 8811,
         };
         let ready =
-            |nodes: &[Value], device| preview_ready(nodes, device, "eq-air", Renderer::Film);
+            |nodes: &[Value], device| preview_ready(nodes, device, "eq-air", Renderer::Film, None);
         assert!(!ready(&outputs, Some(selected)));
         outputs[0]["profile"] = json!("eq-air");
         outputs[0]["adaptive"] = json!(true);
@@ -732,6 +854,24 @@ mod tests {
         assert!(!ready(&outputs, None));
     }
 
+    #[test]
+    fn live_session_acknowledges_the_curve_and_rate_request() {
+        let curve = live_eq::Curve::parse(Some("1.25,-1.75,0,0,0")).unwrap();
+        let ready = |node: Value| {
+            preview_ready(&[node], None, "eq", Renderer::Classic, Some((curve, true)))
+        };
+        let mut node = json!({"eligible":true,"profile":"eq","live_eq":true,"eq_readable":true,"high_preference":true,"manual_eq":curve.text()});
+        assert!(ready(node.clone()));
+        for name in ["live_eq", "eq_readable", "high_preference"] {
+            node[name] = json!(false);
+            assert!(!ready(node.clone()));
+            node[name] = json!(true);
+        }
+        node["manual_eq"] = json!("1.25,-1.5,0,0,0");
+        assert!(!ready(node.clone()));
+        node["manual_eq"] = Value::Null;
+        assert!(!ready(node));
+    }
     #[test]
     fn a_peak_on_a_secondary_eq_output_is_not_attributed_to_the_default() {
         let mut sink = json!({

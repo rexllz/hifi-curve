@@ -47,7 +47,7 @@ cd hifi-curve
 ~/.local/bin/hifi-control web
 ```
 
-1. A fresh install leaves processing off. Start a song or video and check **Current path**. Select **EQ** to use a matching headphone curve or a gentle general preset. [Flat](docs/controls.md#session-equalizer) sets all five weights to zero.
+1. A fresh install leaves processing off. Start a song or video and check **Current path**. Select **EQ** to use a matching headphone curve or a gentle general preset. [Flat](docs/controls.md#session-equalizer) sets all five weights to zero. Leave EQ on and switch between Flat and a preset. The dashboard blends changes over 20 ms without adding delay to playback.
 2. With Air off, **Auto setup** selects EQ, Air 2 and a high-rate preference for wired devices. Use the individual switches to keep the current sample rate preference. A first Air switch selects Air 2. If a previous session has Classic selected, choose **Air 2** explicitly.
 3. The switches show the request. The [status bar and panel](docs/controls.md#read-the-top-bar-at-a-glance) show the active path. **EQ+A1** (Classic), **EQ+A2** or **EQ+Film** indicates recent synthesis. **EQ** can mean Air is waiting. Mixing two streams or an uncertain input keeps the original, aligned signal and any selected EQ.
 4. To stop the dashboard session, turn both switches off or run `~/.local/bin/hifi-control off`. Closing the tab leaves the effects running. An [upgrade](docs/controls.md#source-and-upgrades) can reuse a running preview's settings with `~/.local/bin/hifi-control reload`.

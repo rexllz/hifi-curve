@@ -23,13 +23,14 @@
     expected(!get("guard").hidden && !get("latencyNote").hidden, "live warnings missing");
     expected(get("delay").textContent === "90.33 ms", "incorrect Film latency");
     expected(!get("pcm").hidden && get("pcmText").textContent.includes("S16LE"), "missing PCM");
+    expected(!get("tuning").hidden && get("tuning").textContent.includes("without reconnecting"),"live tuning missing");
     get("pcm").open=true;
     get("presets").firstChild.click();
     expected(get("eqStatus").textContent.includes("Draft"), "EQ draft missing");
 
     offline = true;
     await request();
-    for (const id of ["guard", "latencyNote", "pcm", "activity", "others"]) {
+    for (const id of ["guard", "latencyNote", "pcm", "activity", "others","tuning"]) {
       expected(get(id).hidden, "stale reading in "+id);
     }
     expected(!get("pcmText").textContent && !get("pcm").open, "stale format");
@@ -41,6 +42,19 @@
     expected(!get("guard").hidden && get("notice").hidden, "failed reconnect");
     expected(get("volume").value === "68" && !get("volume").disabled, "volume not restored");
     expected(!get("eqStatus").textContent.includes("Draft"), "old EQ draft returned");
+
+    // A device volume change should not throw away work on the same EQ.
+    get("presets").firstChild.click();
+    get("mute").click();
+    await applied();
+    expected(changes.pop() === "/api/mute/42.107", "incorrect output");
+    expected(get("eqStatus").textContent.includes("Draft"), "mute lost the EQ draft");
+    reply={...mockSample,eq_readable:false,eq_detail:"EQ reading unavailable",can_retry:true,saved_eq:"1,0,0,0,0"};
+    await request();
+    expected(get("tuning").hidden,"unreadable control still claims live changes");
+    expected(get("caption").textContent.includes("preview")&&!get("retry").hidden,"unverified curve claimed");
+    reply=mockSample;
+    await request();
 
     // Reuse the same small node ID with a new serial mid-gesture.
     get("mute").dispatchEvent(new PointerEvent("pointerdown"));
