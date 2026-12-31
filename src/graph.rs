@@ -5,7 +5,7 @@ use crate::{
     format::Format,
     host::{Host, Worker},
 };
-use hifi_curve::Profile;
+use hifi_curve::{Profile, live::Route, meter};
 use pipewire::{
     self as pw,
     link::{Link, LinkState},
@@ -22,9 +22,6 @@ use std::{
     rc::Rc,
     time::Duration,
 };
-
-// These are candidate music rates, in order of preference, never a forced clock.
-const RATES: [u32; 4] = [192000, 176400, 96000, 88200];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Layout {
@@ -43,6 +40,7 @@ enum Kind {
     Input {
         target: u64,
         mode: Profile,
+        multirate: bool,
     },
     Send {
         target: u64,
@@ -87,7 +85,11 @@ fn classify(p: &DictRef) -> Kind {
             .into_iter()
             .find(|v| Some(v.name()) == p.get("hifi-curve.profile"))
         {
-            return Kind::Input { target, mode };
+            return Kind::Input {
+                target,
+                mode,
+                multirate: p.get("hifi-curve.air-bridge") == Some("true"),
+            };
         }
         return Kind::Ignore;
     }
@@ -132,6 +134,7 @@ fn classify(p: &DictRef) -> Kind {
 }
 
 struct Endpoint {
+    meter: Option<String>,
     auto: Option<crate::autoeq::Match>,
     call: bool,
     kind: Kind,
@@ -156,7 +159,7 @@ impl Endpoint {
         }
     }
     fn best(&self) -> Option<u32> {
-        RATES
+        hifi_curve::HIGH_RATES
             .into_iter()
             .find(|rate| self.formats.iter().any(|f| f.supports(*rate)))
     }
@@ -170,6 +173,33 @@ struct Graph {
 }
 
 impl Graph {
+    // Each channel has a separate PipeWire link. Count unique active
+    // sources at this filter, excluding direct or paused playback.
+    fn route(&self, id: u32, target: u64, wireless: bool) -> Route {
+        let input = self.nodes.iter().find_map(|(id, n)| {
+            matches!(n.kind,Kind::Input{target:t,..} if t==target).then_some(*id)
+        });
+        let sources: BTreeSet<_> = self
+            .links
+            .values()
+            .filter_map(|&(from, to, active)| (active && Some(to) == input).then_some(from))
+            .collect();
+        let source_hz = if sources.len() == 1 {
+            sources
+                .first()
+                .and_then(|n| self.nodes.get(n))
+                .and_then(|n| n.current_rate)
+        } else {
+            None
+        };
+        Route {
+            device_hz: self.nodes.get(&id).and_then(|n| n.current_rate),
+            source_hz,
+            streams: u8::try_from(sources.len()).unwrap_or(u8::MAX),
+            wireless,
+        }
+    }
+
     fn reconcile(&mut self, host: &Host) -> Result<()> {
         let mut desired = BTreeMap::new();
         for (id, output) in &self.nodes {
@@ -195,8 +225,19 @@ impl Graph {
         self.workers
             .retain(|id, w| desired.get(id) == Some(&(w.target, w.hint, w.auto)));
         for (id, (target, hint, auto)) in desired {
-            if let std::collections::btree_map::Entry::Vacant(entry) = self.workers.entry(id) {
-                entry.insert(host.launch(target, hint, auto)?);
+            let route = if host.adaptive {
+                let wireless = matches!(self.nodes[&id].kind, Kind::Output { wireless: true, .. });
+                self.route(id, target, wireless)
+            } else {
+                Route::default()
+            };
+            match self.workers.entry(id) {
+                std::collections::btree_map::Entry::Vacant(entry) => {
+                    entry.insert(host.launch(target, hint, auto, route)?);
+                }
+                std::collections::btree_map::Entry::Occupied(entry) => {
+                    entry.get().set_route(route);
+                }
             }
         }
         Ok(())
@@ -216,7 +257,11 @@ impl Graph {
                 .nodes
                 .iter()
                 .find_map(|(n, endpoint)| match endpoint.kind {
-                    Kind::Input { target: t, mode } if t == target => Some((*n, mode)),
+                    Kind::Input {
+                        target: t,
+                        mode,
+                        multirate,
+                    } if t == target => Some((*n, mode, multirate)),
                     _ => None,
                 });
             let send = self
@@ -245,7 +290,7 @@ impl Graph {
                 .collect();
             // A device can resample between its own PCM format and the graph.
             // Prefer the return stream's negotiated rate for DSP reporting.
-            let inlet = input.and_then(|(n, _)| self.nodes.get(&n));
+            let inlet = input.and_then(|(n, ..)| self.nodes.get(&n));
             let outlet = send.and_then(|n| self.nodes.get(&n));
             let stream_rate = outlet
                 .and_then(|n| n.current_rate)
@@ -260,11 +305,27 @@ impl Graph {
                 .and_then(|n| n.process_frames)
                 .or_else(|| outlet.and_then(|n| n.process_frames));
             let rate = filter_rate.or(output.current_rate);
-            let effective = input
+            let plan = input
                 .zip(rate)
-                .map(|((_, mode), rate)| mode.effective(rate));
-            let applied = input.and_then(|(id, _)| self.nodes.get(&id)?.auto);
+                .map(|((_, mode, multi), rate)| mode.plan(rate, multi));
+            let applied = input.and_then(|(id, ..)| self.nodes.get(&id)?.auto);
+            let name = inlet.and_then(|n| n.meter.as_deref());
+            let live = name
+                .filter(|_| output.running && channels > 0 && !feeding.is_empty())
+                .and_then(|name| meter::Meter::snapshot(&meter::runtime().ok()?, name).ok())
+                .and_then(|(route, report)| {
+                    let r = report?;
+                    Some(json!({
+                        "state":r.state.name(),"edge_hz":r.edge_hz,
+                        "ceiling_hz":r.ceiling_hz,"activity_percent":r.activity_percent,
+                        "mixed":route.streams>1,"tracked_streams":route.streams,
+                        "source_hz":route.source_hz,"device_hz":route.device_hz,
+                        "wireless":route.wireless
+                    }))
+                });
             outputs.push(json!({
+                "adaptive":name.is_some(),
+                "air_status":live,
                 "autoeq":applied.map(|m|m.name),
                 "autoeq_weights":applied.map(|m|m.weights),
                 "id": id,
@@ -276,11 +337,11 @@ impl Graph {
                 "filter_rate_hz": filter_rate,
                 "filter_rate_source": stream_rate.map(|_| "format").or_else(|| driver_rate.map(|_| "driver")),
                 "reported_delay_frames": frames,
-                "algorithmic_delay_frames": effective.filter(|p| p.available()).zip(rate)
-                    .map(|(p, r)| p.delay_frames(r)),
+                "algorithmic_delay_frames": plan.filter(|(p, _)| p.available()).map(|(_, frames)| frames),
                 "best_high_rate_hz": if wireless || !eligible { None } else { output.best() },
-                "profile": input.map(|(_,mode)| mode.name()),
-                "effective_profile":effective.map(Profile::name),
+                "profile": input.map(|(_,mode,_)| mode.name()),
+                "effective_profile":plan.map(|(p, _)| p.name()),
+                "air_model_rate_hz":plan.filter(|(p, _)| p.uses_air() && p.available()).map(|_| 48000),
                 "stream_rates_hz":stream_rates,
                 "streams_into_filter": feeding.len(),
                 "direct_streams": direct.len(),
@@ -323,6 +384,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
     let core = context.connect_rc(None)?;
     let registry = core.get_registry_rc()?;
     let inspect = host.is_none();
+    let follow = host.as_ref().is_some_and(|h| h.adaptive);
     let pending = Rc::new(Cell::new(core.sync(0)?));
     let _timeout = {
         let loop_ = main.clone();
@@ -376,6 +438,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
             }
         });
         let add = proxies.clone();
+        let removal_query = query.clone();
         let remove = proxies.clone();
         let graph_add = graph.clone();
         let graph_remove = graph.clone();
@@ -387,21 +450,23 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 };
                 let id = obj.id;
                 let graph = graph_add.clone();
-                if inspect && obj.type_ == ObjectType::Link {
+                if (inspect || follow) && obj.type_ == ObjectType::Link {
                     let Ok(link) = reg.bind::<Link, _>(obj) else {
                         return;
                     };
+                    let link_query = query.clone();
                     let listener = link
                         .add_listener_local()
                         .info(move |info| {
-                            graph.borrow_mut().links.insert(
-                                id,
-                                (
-                                    info.output_node_id(),
-                                    info.input_node_id(),
-                                    matches!(info.state(), LinkState::Active),
-                                ),
+                            let endpoints = (
+                                info.output_node_id(),
+                                info.input_node_id(),
+                                matches!(info.state(), LinkState::Active),
                             );
+                            let old = graph.borrow_mut().links.insert(id, endpoints);
+                            if follow && old != Some(endpoints) {
+                                link_query();
+                            }
                         })
                         .register();
                     add.borrow_mut()
@@ -413,7 +478,8 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                     return;
                 }
                 let media = obj.props.and_then(|p| p.get("media.class"));
-                if media != Some("Audio/Sink") && !(inspect && media == Some("Stream/Output/Audio"))
+                if media != Some("Audio/Sink")
+                    && !((inspect || follow) && media == Some("Stream/Output/Audio"))
                 {
                     return;
                 }
@@ -428,6 +494,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                     .info(move |info| {
                         let mut state = graph.borrow_mut();
                         let entry = state.nodes.entry(id).or_insert_with(|| Endpoint {
+                            meter: None,
                             auto: None,
                             call: false,
                             kind: Kind::Ignore,
@@ -445,6 +512,11 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                         {
                             entry.driver = p.get("node.driver-id").and_then(|v| v.parse().ok());
                             let kind = classify(p);
+                            entry.meter = if inspect && matches!(kind, Kind::Input { .. }) {
+                                p.get("hifi-curve.meter").map(str::to_owned)
+                            } else {
+                                None
+                            };
                             entry.call = call_route(p);
                             let auto = match kind {
                                 Kind::Output { .. } if !inspect => {
@@ -470,18 +542,23 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                         match kind {
                             ParamType::EnumFormat => {
                                 let was_eligible = node.eligible();
+                                let best = node.best();
                                 if index == 0 {
                                     node.formats.clear();
                                 }
                                 if let Some(f) = pod.and_then(Format::parse) {
                                     node.formats.push(f);
                                 }
-                                if node.eligible() != was_eligible {
+                                if node.eligible() != was_eligible || best != node.best() {
                                     param_query();
                                 }
                             }
                             ParamType::Format => {
-                                node.current_rate = pod.and_then(Format::negotiated)
+                                let rate = pod.and_then(Format::negotiated);
+                                if follow && node.current_rate != rate {
+                                    param_query();
+                                }
+                                node.current_rate = rate;
                             }
                             ParamType::ProcessLatency => {
                                 node.process_frames = pod.and_then(crate::format::process_frames)
@@ -490,7 +567,11 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                         }
                     })
                     .register();
-                if media == Some("Audio/Sink") {
+                if follow && media == Some("Audio/Sink") {
+                    node.subscribe_params(&[ParamType::Format, ParamType::EnumFormat]);
+                } else if follow {
+                    node.subscribe_params(&[ParamType::Format]);
+                } else if media == Some("Audio/Sink") {
                     node.enum_params(0, Some(ParamType::EnumFormat), 0, u32::MAX);
                 }
                 if inspect {
@@ -510,9 +591,12 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
             .global_remove(move |id| {
                 remove.borrow_mut().remove(&id);
                 let mut state = graph_remove.borrow_mut();
-                state.nodes.remove(&id);
-                state.links.remove(&id);
+                let removed_node = state.nodes.remove(&id).is_some();
+                let removed_link = state.links.remove(&id).is_some();
                 state.workers.remove(&id);
+                if follow && (removed_node || removed_link) {
+                    removal_query();
+                }
             })
             .register()
     };
@@ -551,6 +635,7 @@ mod tests {
         let input = Kind::Input {
             target: 200,
             mode: Profile::Air,
+            multirate: false,
         };
         for (id, kind, rate) in [
             (1, output, 48000),
@@ -562,6 +647,7 @@ mod tests {
             graph.nodes.insert(
                 id,
                 Endpoint {
+                    meter: None,
                     auto: None,
                     call: false,
                     kind,
@@ -586,11 +672,27 @@ mod tests {
         assert_eq!(out["filter_rate_hz"], 96000);
         assert_eq!(out["rate_hz"], 48000);
         assert_eq!(out["effective_profile"], "balanced");
+        assert_eq!(out["air_model_rate_hz"], Value::Null);
         assert_eq!(out["algorithmic_delay_frames"], 80);
         assert_eq!(out["streams_into_filter"], 1);
         assert_eq!(out["direct_streams"], 1);
         assert_eq!(out["active_filter_channels"], 2);
         assert_eq!(out["stream_rates_hz"], json!([44100, 48000]));
+        let solo = graph.route(1, 200, false);
+        assert_eq!(solo.streams, 1);
+        assert_eq!(solo.source_hz, Some(44100));
+        assert_eq!(solo.device_hz, Some(48000));
+        graph.links.insert(15, (5, 2, true));
+        assert_eq!(
+            graph.route(1, 200, true),
+            Route {
+                wireless: true,
+                device_hz: Some(48000),
+                source_hz: None,
+                streams: 2
+            }
+        );
+        graph.links.remove(&15);
         for n in [2, 3] {
             let ep = graph.nodes.get_mut(&n).unwrap();
             ep.current_rate = None;
@@ -603,6 +705,33 @@ mod tests {
         assert_eq!(out["filter_rate_source"], "driver");
         assert_eq!(out["reported_delay_frames"], 296);
         assert_eq!(out["effective_profile"], "air");
+        if cfg!(feature = "neural") {
+            assert_eq!(out["air_model_rate_hz"], 48000);
+        } else {
+            assert_eq!(out["air_model_rate_hz"], Value::Null);
+        }
+
+        // One 48 kHz sink, an independent 192 kHz graph, and a 48 kHz
+        // analysis branch. A build without the model must report EQ only.
+        graph.nodes.get_mut(&2).unwrap().kind = Kind::Input {
+            target: 200,
+            mode: Profile::EqAir,
+            multirate: true,
+        };
+        graph.nodes.get_mut(&3).unwrap().current_rate = Some(192000);
+        let status = graph.snapshot();
+        let out = &status["outputs"][0];
+        assert_eq!(out["filter_rate_hz"], 192000);
+        assert_eq!(out["rate_hz"], 48000);
+        if cfg!(feature = "neural") {
+            assert_eq!(out["effective_profile"], "eq-air");
+            assert_eq!(out["air_model_rate_hz"], 48000);
+            assert_eq!(out["algorithmic_delay_frames"], 1280);
+        } else {
+            assert_eq!(out["effective_profile"], "eq");
+            assert_eq!(out["air_model_rate_hz"], Value::Null);
+            assert_eq!(out["algorithmic_delay_frames"], 0);
+        }
     }
 
     #[test]
@@ -611,6 +740,7 @@ mod tests {
         graph.nodes.insert(
             64,
             Endpoint {
+                meter: None,
                 auto: None,
                 call: false,
                 kind: Kind::Output {

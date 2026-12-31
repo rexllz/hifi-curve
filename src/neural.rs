@@ -290,6 +290,7 @@ static WEIGHTS: std::sync::OnceLock<Model> = std::sync::OnceLock::new();
 
 pub struct Stream {
     fx: Processor<'static>,
+    adaptive: Option<crate::adaptive::Processor>,
     frame: [Stereo; N],
     render: [Stereo; N],
     out: [Stereo; HOP],
@@ -301,6 +302,7 @@ impl Default for Stream {
     fn default() -> Self {
         Self {
             fx: Processor::new(WEIGHTS.get_or_init(Model::load)),
+            adaptive: None,
             frame: [[0.; 2]; N],
             render: [[0.; 2]; N],
             out: [[0.; 2]; HOP],
@@ -310,6 +312,24 @@ impl Default for Stream {
     }
 }
 impl Stream {
+    /// Select the learned, content-aware renderer before the first sample.
+    pub fn adaptive(network: Arc<crate::adaptive::Network>) -> Self {
+        Self {
+            adaptive: Some(crate::adaptive::Processor::new(network)),
+            ..Self::default()
+        }
+    }
+    pub fn set_route(&mut self, route: crate::live::Route) {
+        if let Some(p) = &mut self.adaptive {
+            p.route = route;
+        }
+    }
+    pub fn report(&self) -> Option<crate::live::Report> {
+        self.adaptive
+            .as_ref()
+            .filter(|_| self.ready)
+            .map(|p| p.report)
+    }
     /// Identical synthesis with the source-level gate disabled, for ablation.
     pub fn ungated() -> Self {
         let mut state = Self::default();
@@ -323,23 +343,55 @@ impl Stream {
         self.fx.smoothed.fill(0.);
         self.fx.bins.fill(0.);
         self.fx.envelope = 0.;
+        if let Some(p) = &mut self.adaptive {
+            p.reset();
+        }
     }
     #[inline]
     pub fn push(&mut self, input: Stereo) -> Stereo {
+        self.advance(input, false)
+    }
+    #[inline]
+    pub(crate) fn push_residual(&mut self, input: Stereo) -> Stereo {
+        self.advance(input, true)
+    }
+    #[inline]
+    fn advance(&mut self, input: Stereo, residual_only: bool) -> Stereo {
         let y = if self.ready {
             self.out[self.index - HOP]
         } else {
             [0.; 2]
         };
         self.frame[self.index] = input;
-        self.render[self.index] = input;
+        self.render[self.index] = if self.adaptive.is_some() {
+            [0.; 2]
+        } else {
+            input
+        };
         self.index += 1;
         if self.index == N {
-            self.fx.process(&self.frame, &mut self.render);
+            if let Some(p) = &mut self.adaptive {
+                let spectrum = self.fx.stft.analyze(&self.frame);
+                let mut r = [[C::default(); BINS]; 2];
+                if p.residual(&spectrum, &mut r) {
+                    self.fx.stft.add_frame(&mut r, &mut self.render);
+                }
+            } else {
+                self.fx.process(&self.frame, &mut self.render);
+            }
             for i in 0..HOP {
+                if self.adaptive.is_some() {
+                    self.out[i] = if residual_only {
+                        self.render[i]
+                    } else {
+                        crate::adaptive::mix(self.frame[i], self.render[i])
+                    };
+                    continue;
+                }
                 self.out[i] = from_fn(|c| {
                     let x = self.frame[i][c];
-                    x + MIX * (self.render[i][c] - x)
+                    let delta = MIX * (self.render[i][c] - x);
+                    if residual_only { delta } else { x + delta }
                 });
             }
             self.frame.copy_within(HOP.., 0);

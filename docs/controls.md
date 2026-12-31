@@ -41,7 +41,13 @@ Combine `--control-only` with a panel option to keep an existing engine. Source 
 
 ## Web UI
 
-Run `~/.local/bin/hifi-control web`. Switch EQ and Air independently. Both off removes the session filter. Air adds 240 frames at 48 kHz. At any other graph rate Air alone passes through unchanged, and EQ + Air keeps only EQ. The switches show the request. Active effects and delay show the running route. The dashboard refreshes every three seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
+Run `~/.local/bin/hifi-control web`. Switch EQ and Air independently. Both off removes the session filter. Air adds 240 frames at 48 kHz. With the high-rate preference off, Classic runs only at 48 kHz and Adaptive follows all six supported clocks. Unsupported Air clocks keep EQ if selected. The switches show the request. Active effects and delay show the running route. The dashboard refreshes every three seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
+
+Enable **High rates** while EQ or Air is active to suggest a higher graph rate for capable wired devices. This also allows [CPU Air processing](design.md#multirate-air) at 44.1, 88.2, 96, 176.4 and 192 kHz. A Bluetooth link retains its negotiated transport. The preference follows effect toggles and preset edits until both effects are off. Selecting an exact CLI mode replaces the preference. The legacy `air` mode keeps its original behavior. Upgrade both the engine and controls before using multirate Air.
+
+With Air off, **Auto setup** enables EQ, [Adaptive Air](adaptive.md) and high rates. It keeps the session's EQ choice. Use **Use auto** under Equalizer to clear a manual curve. With Air on, select **Classic** or **Adaptive**. Adjusting EQ or the rate preference keeps the chosen renderer. Turning Air off ends that selection. Enabling Air on its own starts Classic.
+
+Adaptive shows a recent activity bar, an estimated spectral edge when available, and a synthesis ceiling. The ceiling describes the highest band the processor can add on this route. The percentage shows how often synthesis ran over roughly 200 ms. Neither value measures hearing, quality or volume. The model updates inside the filter every 2.5 ms while the panel samples its status periodically.
 
 ![Session dashboard showing a stereo test signal](control.png)
 
@@ -49,17 +55,19 @@ The controls run a transient user service. A profile change stops any active ins
 
 ## Audition a preset
 
-Press **Play demo** in either panel. Both control one local music stream through PipeWire's `pw-play`. The [CC0 stereo excerpt](../control/assets/README.md) plays four times (about 37 seconds total). **Stop demo** ends just that stream. Closing the panel or disabling EQ leaves it playing until it finishes. Use Bluetooth stereo for comparisons. Headset call routes can play the sample without any effects.
+Press **Play original** or **Play 10 kHz cut** in either panel. Both control one local music stream through PipeWire's `pw-play`. Each press starts from zero, including repeated presses of the same button. The [CC0 stereo excerpt](../control/assets/README.md) plays four times (about 37 seconds total). **Stop** ends just that stream. Closing the panel or disabling EQ leaves it playing until it finishes. Use Bluetooth stereo for comparisons. Headset call routes can play the sample without any effects.
+
+Both variants use the same 48 kHz stereo format and duration. A symmetric 97-tap filter reduces content above 10 kHz in the second one. Both play through your current effects. To isolate synthesis, disable EQ, keep the output volume fixed and replay the cut version after each change. The original can serve as a reference with both effects off.
 
 In Noctalia the arrows immediately apply the previous or next preset, enable EQ and keep Air unchanged. The Web UI lets you preview a curve before applying. Changes can cause a brief gap while the filter reconnects. A clean recording may not trigger audible Air synthesis.
 
-To check the demo on a private virtual output, build the whole workspace with `cargo build --locked --release --workspace --lib --bins --example session --features neural` and run `target/release/examples/session --demo`.
+To check the demo on a private virtual output, build the whole workspace with `cargo build --locked --release --workspace --lib --bins --example session --features neural` and run `target/release/examples/session --demo`. Add `--adaptive` to verify that the filter detects the controlled cut while both PCM rates remain 48 kHz.
 
 ## Session equalizer
 
 Select one of eight presets or drag the sliders and press **Apply EQ** (or **Enable EQ**). Applying enables EQ and keeps Air as selected. **Use auto** enables EQ and clears the manual override. Each eligible output uses its own [offline AutoEq match](../data/README.md) or Default. The panel shows AutoEQ only for a matched filter. Bluetooth call mode bypasses both effects. The last applied weights are remembered in `$XDG_RUNTIME_DIR/hifi-control.eq` for this login, even across direct playback. The chart shows only the fixed EQ.
 
-EQ and Air have no adaptive gain, fixed trim, lookahead or release. A stereo sample pair above full scale is scaled together for that frame only. This can distort loud peaks and leaves intersample overs possible. Reduce boosts if needed. The presets are listening preferences without device-specific calibration.
+Neither switch applies a full-band volume envelope, fixed trim or lookahead limiter. Adaptive Air controls the level of its own synthetic addition. A stereo sample pair above full scale is scaled together for that frame only. This can distort loud peaks and leaves intersample overs possible. Reduce boosts if needed. The presets are listening preferences without device-specific calibration.
 
 The five weights are in dB at 130, 350, 2300, 5000 and 10000 Hz. Each accepts −4 to +4. The bands overlap, so actual response can exceed an individual weight. Examples for one session follow.
 
@@ -97,11 +105,14 @@ binds {
 | --- | --- |
 | `status` | JSON with selected profile, default device, volume, mute state and route |
 | `web` | Open a local dashboard |
-| `demo-play`, `demo-stop` | Start or stop the local listening demo |
+| `auto` | Select EQ, Adaptive Air and high rates for this session |
+| `adaptive-on`, `adaptive-off` | Choose Adaptive or Classic while Air is on |
+| `demo-play`, `demo-limited`, `demo-stop` | Restart original, restart the 10 kHz cut, or stop the demo |
 | `preset-prev`, `preset-next` | Apply the adjacent preset and enable EQ |
 | `eq-on`, `eq-off`, `air-on`, `air-off` | Change one effect and keep the other |
 | `eq`, `air-only`, `eq-air` | Select an exact combination |
-| `eq-high` | Request up to 192 kHz |
+| `high-on`, `high-off` | Change the rate preference while keeping the selected EQ and Air switches |
+| `eq-high`, `air-only-high`, `eq-air-high` | Select effects and request up to 192 kHz on wired outputs |
 | `off` | Stop the preview or active user service for this session |
 | `mute`, `volume/35` | Toggle mute or set the default output to 35%. Range 0–100 |
 | `--version`, `--help` | Check installation and usage |

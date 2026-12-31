@@ -25,6 +25,11 @@ fn run(program: &str, args: &[&str]) -> Result<String> {
 }
 
 fn binary() -> Result<PathBuf> {
+    // Run the controller and engine from the same build when available.
+    let sibling = env::current_exe()?.with_file_name("hifi-curve");
+    if sibling.is_file() {
+        return Ok(sibling);
+    }
     let file = PathBuf::from(env::var_os("HOME").ok_or("Missing home directory")?)
         .join(".local/bin/hifi-curve");
     if !file.is_file() {
@@ -37,7 +42,7 @@ fn active(unit: &str) -> bool {
     run("systemctl", &["--user", "is-active", unit]).is_ok()
 }
 
-fn session_args() -> (Option<String>, bool, Option<String>) {
+fn session_args() -> (Option<String>, bool, Option<String>, bool) {
     // The transient unit carries the actual arguments. The installed unit
     // expands its options from an environment file, so read only its argv.
     for unit in [PREVIEW, SERVICE] {
@@ -54,21 +59,34 @@ fn session_args() -> (Option<String>, bool, Option<String>) {
             let profile = args.clone().find(|s| {
                 matches!(
                     *s,
-                    "air" | "eq" | "eq-air" | "air-only" | "game" | "reference" | "balanced"
+                    "air"
+                        | "eq"
+                        | "eq-air"
+                        | "air-only"
+                        | "game"
+                        | "reference"
+                        | "balanced"
+                        | "auto"
                 )
             });
             let curve = args
                 .clone()
                 .find_map(|arg| arg.strip_prefix(eq::ARG))
                 .map(str::to_owned);
+            let auto = profile == Some("auto");
             return (
-                profile.map(str::to_owned),
-                args.any(|a| a == "--high-rate"),
+                if auto {
+                    Some("eq-air".to_owned())
+                } else {
+                    profile.map(str::to_owned)
+                },
+                auto || args.clone().any(|a| a == "--high-rate"),
                 curve,
+                auto || args.any(|a| a == "--adaptive"),
             );
         }
     }
-    (None, false, None)
+    (None, false, None, false)
 }
 
 fn route() -> Result<Value> {
@@ -103,7 +121,8 @@ fn status() -> Result<Value> {
     let sink = outputs
         .iter()
         .find(|o| id.is_some() && o["id"].as_u64() == id);
-    let (configured, high, curve) = session_args();
+    let (configured, high, curve, configured_adaptive) = session_args();
+    let adaptive = configured_adaptive || outputs.iter().any(|o| o["adaptive"] == true);
     let profile = outputs
         .iter()
         .find_map(|o| o["profile"].as_str())
@@ -119,7 +138,7 @@ fn status() -> Result<Value> {
     };
     Ok(
         json!({"codec":codec,"demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
-        "sink":sink,"profile":profile,"high":high,"eq":curve}),
+        "sink":sink,"profile":profile,"high":high,"adaptive":adaptive,"eq":curve}),
     )
 }
 
@@ -163,13 +182,68 @@ fn parse_mode(mode: &str) -> Result<(&str, bool)> {
             Ok((mode, false))
         }
         "eq-high" => Ok(("eq", true)),
+        "air-only-high" => Ok(("air-only", true)),
+        "eq-air-high" => Ok(("eq-air", true)),
         "balanced-high" => Ok(("balanced", true)),
         "reference-high" => Ok(("reference", true)),
         _ => Err("Unknown profile or incompatible rate request".into()),
     }
 }
 
-fn preview(profile: &str, high: bool, curve: Option<&str>) -> Result<()> {
+// Toggle one control at a time. Preset changes and custom curves should not
+// discard the negotiated-rate preference. An explicit mode still replaces it.
+fn selection<'a>(
+    prior: &'a str,
+    old_high: bool,
+    mode: &'a str,
+    curve: bool,
+) -> Result<(&'a str, bool)> {
+    if matches!(mode, "high-on" | "high-off") {
+        if curve || !matches!(prior, "eq" | "eq-air" | "air-only") {
+            return Err("Enable EQ or Air before changing the rate preference.".into());
+        }
+        return Ok((prior, mode == "high-on"));
+    }
+    if let Some(next) = toggle(prior, mode) {
+        return Ok((next, old_high && next != "off"));
+    }
+    let (profile, high) = parse_mode(mode)?;
+    Ok((
+        profile,
+        high || (old_high && curve && matches!(profile, "eq" | "eq-air")),
+    ))
+}
+
+// Changing the curve or rate preference keeps the chosen Air renderer.
+fn effects_selection<'a>(
+    prior: &'a str,
+    high: bool,
+    adaptive: bool,
+    mode: &'a str,
+    curve: bool,
+) -> Result<(&'a str, bool, bool)> {
+    match mode {
+        "auto" => Ok(("eq-air", true, true)),
+        "adaptive-on" | "adaptive-off" => {
+            if curve || !matches!(prior, "air-only" | "eq-air") {
+                return Err("Enable Air before choosing a renderer.".into());
+            }
+            Ok((prior, high, mode == "adaptive-on"))
+        }
+        _ => {
+            let (profile, high) = selection(prior, high, mode, curve)?;
+            let keep =
+                curve || toggle(prior, mode).is_some() || matches!(mode, "high-on" | "high-off");
+            Ok((
+                profile,
+                high,
+                adaptive && keep && matches!(profile, "eq-air" | "air-only"),
+            ))
+        }
+    }
+}
+
+fn preview(profile: &str, high: bool, curve: Option<&str>, adaptive: bool) -> Result<()> {
     let file = binary()?;
     let unit = format!("--unit={PREVIEW}");
     let mut args = vec![
@@ -185,6 +259,9 @@ fn preview(profile: &str, high: bool, curve: Option<&str>) -> Result<()> {
     if high {
         args.push("--high-rate");
     }
+    if adaptive {
+        args.push("--adaptive");
+    }
     let arg = curve.map(|v| format!("{}{v}", eq::ARG));
     if let Some(s) = &arg {
         args.push(s);
@@ -199,7 +276,7 @@ fn preview(profile: &str, high: bool, curve: Option<&str>) -> Result<()> {
         if state["outputs"].as_array().is_some_and(|a| {
             a.iter()
                 .filter(|o| o["eligible"] == true)
-                .all(|o| o["profile"] == profile)
+                .all(|o| o["profile"] == profile && (o["adaptive"] == true) == adaptive)
         }) {
             return Ok(());
         }
@@ -220,6 +297,7 @@ fn switch(command: &str) -> Result<()> {
     let before = status()?;
     let prior = before["profile"].as_str().unwrap_or("off");
     let old_high = before["high"] == true;
+    let old_adaptive = before["adaptive"] == true;
     let previous_eq = before["eq"].as_str();
     let (mode, requested) = match mode {
         "preset-next" | "preset-prev" if requested.is_none() => {
@@ -228,7 +306,8 @@ fn switch(command: &str) -> Result<()> {
         }
         _ => (mode, requested),
     };
-    let (profile, high) = parse_mode(toggle(prior, mode).unwrap_or(mode))?;
+    let (profile, high, adaptive) =
+        effects_selection(prior, old_high, old_adaptive, mode, requested.is_some())?;
     if let Some(values) = requested {
         if matches!(profile, "air-only" | "reference" | "off") {
             return Err("This profile has no EQ".into());
@@ -237,10 +316,17 @@ fn switch(command: &str) -> Result<()> {
             eq::parse(values)?;
         }
     }
-    if effects(profile).1
-        && !run(binary()?.to_str().ok_or("Invalid path")?, &["--version"])?.contains("neural: true")
-    {
-        return Err("Air requires the neural build.".into());
+    if effects(profile).1 {
+        let version = run(binary()?.to_str().ok_or("Invalid path")?, &["--version"])?;
+        if !version.contains("neural: true") {
+            return Err("Air requires the neural build.".into());
+        }
+        if high && !version.contains("multirate: true") {
+            return Err("Update the engine to use Air with high rates.".into());
+        }
+        if adaptive && !version.contains("adaptive: true") {
+            return Err("Update the neural engine to use Adaptive Air.".into());
+        }
     }
     let curve = match requested {
         Some("default") => None,
@@ -255,6 +341,7 @@ fn switch(command: &str) -> Result<()> {
     if curve == previous_eq
         && profile == prior
         && high == old_high
+        && adaptive == old_adaptive
         && (profile != "off" || old.is_none())
     {
         return Ok(());
@@ -263,7 +350,7 @@ fn switch(command: &str) -> Result<()> {
         run("systemctl", &["--user", "stop", unit])?;
     }
     if profile != "off"
-        && let Err(error) = preview(profile, high, curve)
+        && let Err(error) = preview(profile, high, curve, adaptive)
     {
         if active(PREVIEW) {
             run("systemctl", &["--user", "stop", PREVIEW])?;
@@ -272,7 +359,7 @@ fn switch(command: &str) -> Result<()> {
             Some(SERVICE) => {
                 run("systemctl", &["--user", "start", SERVICE])?;
             }
-            Some(PREVIEW) if prior != "off" => preview(prior, old_high, previous_eq)?,
+            Some(PREVIEW) if prior != "off" => preview(prior, old_high, previous_eq, old_adaptive)?,
             _ => (),
         }
         return Err(error);
@@ -298,8 +385,9 @@ fn level(value: &str) -> Result<u8> {
 fn action(cmd: &str) -> Result<Value> {
     match cmd {
         "status" => (),
-        "demo-play" => demo::set(true)?,
-        "demo-stop" => demo::set(false)?,
+        "demo-play" => demo::set(demo::Action::Original)?,
+        "demo-limited" => demo::set(demo::Action::Limited)?,
+        "demo-stop" => demo::set(demo::Action::Stop)?,
         "mute" => {
             run("wpctl", &["set-mute", SINK, "toggle"])?;
         }
@@ -333,9 +421,10 @@ fn main() -> Result<()> {
             )?;
         }
         "serve" => web::serve()?,
-        "demo-worker" => demo::worker()?,
+        "demo-worker" => demo::worker(false)?,
+        "demo-limited-worker" => demo::worker(true)?,
         "help" | "--help" | "-h" => println!(
-            "hifi-control web | status | demo-play | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | off | mute | volume/0..100\nSelect eq, air-only or eq-air directly. Append /dB,dB,dB,dB,dB or /default to eq or eq-air."
+            "hifi-control web | status | auto | demo-play | demo-limited | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | adaptive-on | adaptive-off | high-on | high-off | off | mute | volume/0..100\nUse auto for EQ, Adaptive Air and wired high rates. Select eq, air-only or eq-air directly for classic processing. Append -high for high rates. Append /dB,dB,dB,dB,dB or /default to an EQ mode."
         ),
         cmd => println!("{}", action(cmd)?),
     }
@@ -345,6 +434,23 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn adaptive_follows_air_and_survives_eq_and_rate_changes() {
+        let change =
+            |command, curve| effects_selection("eq-air", true, true, command, curve).unwrap();
+        assert_eq!(change("high-off", false), ("eq-air", false, true));
+        assert_eq!(change("eq-off", false), ("air-only", true, true));
+        assert_eq!(change("air-off", false), ("eq", true, false));
+        assert_eq!(change("eq-air", true), ("eq-air", true, true));
+        assert_eq!(change("eq-air", false), ("eq-air", false, false));
+        assert_eq!(change("adaptive-off", false), ("eq-air", true, false));
+        assert_eq!(
+            effects_selection("off", false, false, "auto", false).unwrap(),
+            ("eq-air", true, true)
+        );
+        assert!(effects_selection("eq", false, false, "adaptive-on", false).is_err());
+    }
     #[test]
     fn toggles_keep_the_other_effect() {
         for p in ["off", "eq", "air-only", "eq-air"] {
@@ -358,6 +464,44 @@ mod tests {
                 assert_eq!(effects(toggle(p, cmd).unwrap()), expected);
             }
         }
+    }
+
+    #[test]
+    fn high_rate_is_an_independent_preference() {
+        for mode in ["eq", "air-only", "eq-air"] {
+            assert_eq!(
+                selection(mode, false, "high-on", false).unwrap(),
+                (mode, true)
+            );
+            assert_eq!(
+                selection(mode, true, "high-off", false).unwrap(),
+                (mode, false)
+            );
+            assert_eq!(parse_mode(&format!("{mode}-high")).unwrap(), (mode, true));
+        }
+        for mode in ["off", "game", "balanced", "reference", "air"] {
+            assert!(selection(mode, false, "high-on", false).is_err());
+        }
+        assert_eq!(
+            selection("eq", true, "air-on", false).unwrap(),
+            ("eq-air", true)
+        );
+        assert_eq!(
+            selection("eq-air", true, "eq-off", false).unwrap(),
+            ("air-only", true)
+        );
+        assert_eq!(
+            selection("eq-air", true, "eq-air", true).unwrap(),
+            ("eq-air", true)
+        );
+        assert_eq!(
+            selection("eq", true, "eq-off", false).unwrap(),
+            ("off", false)
+        );
+        assert_eq!(
+            selection("eq-air", true, "eq", false).unwrap(),
+            ("eq", false)
+        );
     }
 
     #[test]

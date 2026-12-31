@@ -63,7 +63,7 @@ render = function()
     elseif sink.running then
       if sink.active_filter_channels == 2 and sink.streams_into_filter > 0 then
         detail = noctalia.tr(sink.effective_profile or mode) .. "  ·  " .. rate(sink.filter_rate_hz) .. "  →  " .. rate(sink.rate_hz)
-        if data.air_on and sink.filter_rate_hz and sink.filter_rate_hz ~= 48000 then
+        if data.air_on and sink.effective_profile and sink.effective_profile ~= mode then
           detail ..= noctalia.tr("fallback")
         elseif sink.algorithmic_delay_frames and sink.filter_rate_hz then
           detail ..= string.format("  ·  %.2f ms", sink.algorithmic_delay_frames * 1000 / sink.filter_rate_hz)
@@ -98,14 +98,36 @@ render = function()
     end
     effect("eq", data.eq_on, "eq_help")
     effect("air", data.air_on, "air_help")
+    if data.air_on and not data.legacy then
+      local report = sink and sink.air_status
+      local summary = data.adaptive and "Adaptive · Waiting" or "Classic Air"
+      if data.adaptive and report then
+        local edge = report.edge_hz and ("≈ " .. rate(report.edge_hz) .. " · ") or ""
+        summary = edge .. tostring(report.activity_percent) .. "% active · up to " .. rate(report.ceiling_hz)
+      end
+      table.insert(rows, ui.row({ align = "center", gap = 6 }, {
+        ui.label({ text = summary, fontSize = 12, maxLines = 2, flexGrow = 1 }),
+        ui.button({ text = data.adaptive and "Use classic" or "Use adaptive", controlSize = "sm", enabled = not busy,
+          onClick = function() request(data.adaptive and "adaptive-off" or "adaptive-on") end }),
+      }))
+    else
+      table.insert(rows, ui.button({ text = "Auto · EQ + Adaptive Air + high rates", controlSize = "sm", enabled = not busy,
+        onClick = function() request("auto") end }))
+    end
     table.insert(rows, ui.row({ align = "center", gap = 6 }, {
       ui.button({ text = "‹", controlSize = "sm", enabled = not busy,
         onClick = function() request("preset-prev") end }),
       ui.label({ text = data.preset, fontWeight = "semibold", flexGrow = 1, maxLines = 1 }),
       ui.button({ text = "›", controlSize = "sm", enabled = not busy,
         onClick = function() request("preset-next") end }),
-      ui.button({ text = data.demo and "Stop demo" or "Play demo", controlSize = "sm", enabled = not busy,
-        onClick = function() request(data.demo and "demo-stop" or "demo-play") end }),
+    }))
+    table.insert(rows, ui.row({ align = "center", gap = 6 }, {
+      ui.button({ text = "Play original", controlSize = "sm", enabled = not busy,
+        onClick = function() request("demo-play") end }),
+      ui.button({ text = "Play 10 kHz cut", controlSize = "sm", enabled = not busy,
+        onClick = function() request("demo-limited") end }),
+      ui.button({ text = "Stop", controlSize = "sm", enabled = not busy and data.demo,
+        onClick = function() request("demo-stop") end }),
     }))
     table.insert(rows, ui.row({ align = "center", gap = 8 }, {
       ui.label({ text = busy and noctalia.tr("applying") or noctalia.tr("temporary"), color = "on_surface_variant", flexGrow = 1 }),

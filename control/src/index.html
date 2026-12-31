@@ -31,7 +31,7 @@ h2{font-size:17px;font-weight:560;margin:0 0 14px}
 .metrics,.profiles{display:grid;grid-template-columns:repeat(4,1fr);gap:12px}
 .metrics{margin-top:12px;padding-top:16px;border-top:1px solid var(--edge)}
 .metrics b{font-size:19px;font-weight:500;font-variant-numeric:tabular-nums}
-.profiles{grid-template-columns:repeat(2,minmax(0,1fr))}
+.profiles{grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr))}
 .profiles label{cursor:pointer;padding:14px 18px;border:1px solid var(--edge);border-radius:14px}
 .profiles label:has(:checked){background:#203d34;border-color:var(--mint)}
 .profiles b{font-size:18px}
@@ -46,9 +46,15 @@ input[type=range]{width:100%;min-width:40px;flex:1}
 output{min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
 footer{justify-content:space-between}
 #mute{min-width:99px}
-#demo[aria-pressed=true]{background:var(--mint);color:#102b22}
-.audition{margin:14px 0 0;flex-wrap:wrap}
-.audition button{min-width:125px}
+#airMode,.audition{margin:16px 0 0;flex-wrap:wrap;gap:9px}
+#airMode{background:#10201b;padding:13px;border-radius:14px}
+#airReadout{flex:1;min-width:185px;line-height:1.6}
+#activity{margin-top:6px;width:100%;height:5px;background:#2c433c;border-radius:6px;overflow:hidden}
+#activity span{display:block;height:100%;width:0;background:var(--mint)}
+#airMode button,.audition button{padding:8px 12px;font-size:14px}
+#airMode button[aria-pressed=true]{background:var(--mint);color:#102b22}
+.audition small{flex:1;min-width:160px}
+[hidden]{display:none!important}
 @media(max-width:700px){main{padding:18px 0}.metrics,.profiles{grid-template-columns:repeat(2,1fr)}section{padding:17px}.row,header{gap:9px}#chart text{font-size:20px}footer{display:block}.profiles{grid-template-columns:1fr}.profiles label{padding:10px}header small{font-size:12px}}
 #presets{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:20px}
 #presets button{font-size:14px;padding:6px 12px;border-radius:30px}
@@ -78,9 +84,21 @@ footer{justify-content:space-between}
 <section>
 <div class="profiles">
 <label class="row"><span><b>EQ</b><small>Five bands · presets or custom</small></span><input type="checkbox" role="switch" id="eq" disabled></label>
-<label class="row"><span><b>Air</b><small>Neural high frequencies · 48 kHz</small></span><input type="checkbox" role="switch" id="air" disabled></label>
+<label class="row"><span><b>Air</b><small id="airHelp">48 kHz model · CPU</small></span><input type="checkbox" role="switch" id="air" disabled></label>
+<label class="row"><span><b>High rates</b><small id="rateHelp">Wired · up to 192 kHz</small></span><input type="checkbox" role="switch" id="high" disabled></label>
 </div>
-<div class="row audition"><button id="demo" disabled>Play demo</button><small>Minifunk · ADnova · 48 kHz stereo<br>4 passes · stops after 37 s</small></div>
+<div id="airMode" class="row">
+<button id="auto" disabled>Auto setup</button>
+<button id="classic" aria-pressed="false" hidden disabled>Classic</button>
+<button id="adaptive" aria-pressed="false" hidden disabled>Adaptive</button>
+<div id="airReadout"><small id="analysis">EQ + Adaptive Air + wired high rates</small>
+<div id="activity" hidden aria-hidden="true"><span></span></div></div>
+</div>
+<div class="row audition">
+<small>Minifunk · ADnova · 48 kHz stereo<br>Each click starts at 0:00 · 4 passes</small>
+<button id="demo" disabled>Play original</button>
+<button id="limited" disabled>Play 10 kHz cut</button>
+<button id="stop" disabled>Stop</button></div>
 <button hidden id="legacy" disabled>Stop legacy processing</button>
 <p id="hint" aria-live="polite"></p>
 </section>

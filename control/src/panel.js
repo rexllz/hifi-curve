@@ -81,7 +81,28 @@ function chart(db,rate,preview) {
   }
   $("path").setAttribute("d",line);
   $("area").setAttribute("d",line+"L848 128H52Z");
-  $("caption").textContent = (preview?"EQ preview at ":"Fixed EQ at ")+khz(rate)+" · Air excluded";
+  $("caption").textContent = (preview?"EQ preview at ":"EQ response only at ")+khz(rate);
+}
+function drawAir(s, routed) {
+  const choose = s.air_on && !s.legacy, adaptive = !!s.adaptive;
+  const report = routed && adaptive && s.sink?.air_status;
+  $("classic").hidden = $("adaptive").hidden = !choose;
+  $("auto").hidden = choose;
+  $("classic").setAttribute("aria-pressed", !adaptive);
+  $("adaptive").setAttribute("aria-pressed", adaptive);
+  $("airHelp").textContent = (adaptive ? "Adaptive" : "Classic")+" · 48 kHz CPU";
+  $("activity").hidden = !report;
+  $("activity").firstChild.style.width = (report?.activity_percent || 0)+"%";
+  const message = {
+    quiet:"Quiet", "no-gap":"No clear gap", uncertain:"Low confidence",
+    "device-limit":"Outside output range", extending:"Adding high frequencies"
+  };
+  $("analysis").textContent = !choose ? "EQ + Adaptive Air + wired high rates" :
+    !adaptive ? "Original Air model · looks for a steep cutoff above 12 kHz" :
+    !report ? "Waiting for audio on a supported route" :
+    [message[report.state], report.edge_hz && "Edge ≈ "+khz(report.edge_hz),
+      "Up to "+khz(report.ceiling_hz), report.mixed && "Gentler mix",
+      report.activity_percent+"% recent activity"].filter(Boolean).join(" · ");
 }
 function draw(s) {
   const out = s.sink, live = out?.running, p = s.profile;
@@ -89,8 +110,7 @@ function draw(s) {
   const actual = out?.effective_profile || out?.profile;
   const hz = out?.filter_rate_hz;
   if (!chips.length) initPresets(s.presets);
-  $("demo").textContent=s.demo?"Stop demo":"Play demo";
-  $("demo").setAttribute("aria-pressed",s.demo);
+  drawAir(s, routed);
   $("name").textContent = s.name;
   $("live").textContent = live ? (routed ? "Processing" : "Direct playback") : "Idle";
   $("live").classList.toggle("active",live);
@@ -102,13 +122,16 @@ function draw(s) {
   $("legacy").hidden=!s.legacy;
   $("eq").checked=s.eq_on;
   $("air").checked=s.air_on;
+  $("high").checked=s.high;
+  $("rateHelp").textContent=s.legacy || p==="off" ? "Enable EQ or Air first" :
+    out?.wireless ? "Bluetooth follows its codec" : "Wired · up to 192 kHz";
   $("hint").textContent = out?.call ? [s.codec,"Call mode · EQ and Air inactive. Switch to Bluetooth stereo for music."].filter(Boolean).join(" · ") :
     out?.wireless && !out.eligible ? "EQ and Air inactive on this Bluetooth output. Switch from calls to stereo for music." :
     !out?.eligible ? "Default route unavailable or excluded. Check the system audio panel." :
     p==="off" ? "Direct playback. Turn on EQ, Air or both." :
     !live ? title(p)+" selected. Start playback to check the actual rate." :
     !routed ? "No complete filter route on this output." :
-    s.air_on && hz && hz!==48000 ? "Air inactive at "+khz(hz)+". "+title(actual||"unknown")+" is active." :
+    s.air_on && hz && actual!==p ? "Air inactive at "+khz(hz)+". "+title(actual||"unknown")+" is active." :
     actual!==p ? "Effective processing: "+title(actual||"unknown") :
     out.streams_into_filter+" filtered · "+out.direct_streams+" direct · "+out.active_filter_channels+" return channels";
   if (!dragging) {
@@ -122,6 +145,8 @@ function controls() {
   for (const el of document.querySelectorAll("button,input")) el.disabled = writing || !state;
   if (!state) return;
   $("apply").disabled ||= !draft && state.eq_on;
+  $("high").disabled ||= state.legacy || state.profile==="off";
+  $("stop").disabled ||= !state.demo;
   $("volume").disabled ||= state.volume==null;
   $("mute").disabled ||= state.volume==null;
 }
@@ -149,6 +174,8 @@ async function request(action="status") {
       $("notice").dataset.network = "true";
       for (const id of ["input","output","effective","delay"]) $(id).textContent="—";
       $("hint").textContent="Playback state unavailable.";
+      $("analysis").textContent="No live reading";
+      $("activity").hidden=true;
       $("live").classList.remove("active");
     }
     if (state) draw(state);
@@ -159,10 +186,15 @@ async function request(action="status") {
     if (seq===sequence) { writing=false; controls(); }
   }
 }
-for(const id of ["eq","air"]) {
+for(const id of ["eq","air","high"]) {
   $(id).onchange=()=>request(id+($(id).checked?"-on":"-off"));
 }
-$("demo").onclick=()=>request(state.demo?"demo-stop":"demo-play");
+$("demo").onclick=()=>request("demo-play");
+$("limited").onclick=()=>request("demo-limited");
+$("stop").onclick=()=>request("demo-stop");
+$("auto").onclick=()=>request("auto");
+$("adaptive").onclick=()=>request("adaptive-on");
+$("classic").onclick=()=>request("adaptive-off");
 $("legacy").onclick=()=>request("off");
 $("mute").onclick=()=>request("mute");
 $("volume").oninput=e=>{ dragging=true; $("level").textContent=e.target.value+"%"; };

@@ -38,6 +38,7 @@ impl Drop for Task {
 }
 
 pub struct Rig {
+    pub adaptive: bool,
     children: Vec<Task>,
     pub home: tempfile::TempDir,
     pub bin: PathBuf,
@@ -56,6 +57,7 @@ impl Rig {
             return Err("build the application and library before the session test".into());
         }
         let mut rig = Self {
+            adaptive: env::args().any(|s| s == "--adaptive"),
             home,
             bin,
             children: vec![],
@@ -184,11 +186,16 @@ impl Rig {
 
     pub fn run_with_eq(&self, profile: &str, high: bool, curve: Option<&str>) -> Result<Task> {
         let mut cmd = self.cmd(&self.bin);
-        cmd.args(["run", profile]);
+        let adaptive = self.adaptive && matches!(profile, "air-only" | "eq-air");
+        let auto = adaptive && high && profile == "eq-air";
+        cmd.args(["run", if auto { "auto" } else { profile }]);
+        if adaptive && !auto {
+            cmd.arg("--adaptive");
+        }
         if let Some(eq) = curve {
             cmd.arg(format!("--eq={eq}"));
         }
-        if high {
+        if high && !auto {
             cmd.arg("--high-rate");
         }
         let mut task = Task(cmd.spawn()?);
@@ -196,7 +203,10 @@ impl Rig {
             if let Some(code) = task.0.try_wait()? {
                 return Err(format!("controller exited: {code}").into());
             }
-            Ok(self.status()?.iter().any(|v| v["profile"] == profile))
+            Ok(self
+                .status()?
+                .iter()
+                .any(|v| v["profile"] == profile && v["adaptive"] == adaptive))
         })?;
         Ok(task)
     }

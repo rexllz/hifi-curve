@@ -14,20 +14,24 @@ const HELP: &str = "Hi-Fi Curve — stereo playback on PipeWire + WirePlumber
 
   hifi-curve --autoeq-license             Show the embedded AutoEq notice
   hifi-curve status [--json]              Inspect actual routing and PCM rates
-  hifi-curve run [PROFILE] [--high-rate] [--eq=dB,dB,dB,dB,dB]  Run until Ctrl+C, with no saved changes
-  hifi-curve on [PROFILE] [--high-rate]   Enable the installed user service
+  hifi-curve run [PROFILE] [--adaptive] [--high-rate] [--eq=dB,dB,dB,dB,dB]
+                                         Run until Ctrl+C, with no saved changes
+  hifi-curve on [PROFILE] [--adaptive] [--high-rate]   Enable the installed user service
   hifi-curve off                          Stop it and disable autostart
 
 Effects
+  auto        Shortcut for eq-air --adaptive --high-rate
   eq          Automatic device match or mild five-band EQ (default)
-  air-only    Neural high-band synthesis at 48 kHz, bypass at other rates
-  eq-air      Air followed by EQ, EQ alone at other rates
+  air-only    CPU high-band synthesis at 48 kHz by default
+  eq-air      Air followed by EQ, EQ alone at unsupported Air rates
 
 The optional run EQ sets 130, 350, 2300, 5000 and 10000 Hz (-4 to +4 dB).
-Legacy profiles remain available for old service files.
+Use --adaptive with air-only or eq-air to follow the actual spectrum and
+playback route without requesting a clock change. Legacy modes still work.
 
 High-rate mode suggests up to 192 kHz on capable wired devices. The graph
-makes the final choice. Normal mode follows the graph's negotiated rate.";
+makes the final choice. It also enables Air at 44.1, 88.2, 96, 176.4 and
+192 kHz with air-only or eq-air. Normal mode follows the graph rate.";
 
 fn settings(args: &[String]) -> Result<(Profile, bool)> {
     let mut mode = None;
@@ -49,10 +53,28 @@ fn settings(args: &[String]) -> Result<(Profile, bool)> {
         }
     }
     let profile = mode.unwrap_or(Profile::Eq);
-    if high && (profile.uses_air() || profile == Profile::Game) {
-        return Err("--high-rate can be combined with eq".into());
+    if high && matches!(profile, Profile::Air | Profile::Game) {
+        return Err("Use eq, air-only or eq-air for high-rate playback".into());
     }
     Ok((profile, high))
+}
+
+fn options(args: &[String]) -> Result<(Profile, bool, bool)> {
+    let mut args = args.to_vec();
+    let adaptive = if args == ["auto"] {
+        args = vec!["eq-air".into(), "--high-rate".into()];
+        true
+    } else if let Some(i) = args.iter().position(|s| s == "--adaptive") {
+        args.remove(i);
+        true
+    } else {
+        false
+    };
+    let (profile, high) = settings(&args)?;
+    if adaptive && !matches!(profile, Profile::AirOnly | Profile::EqAir) {
+        return Err("Use --adaptive with air-only or eq-air".into());
+    }
+    Ok((profile, high, adaptive))
 }
 
 fn status(json: bool) -> Result<()> {
@@ -122,6 +144,9 @@ fn status(json: bool) -> Result<()> {
             (None, Some(b)) => format!("  server reports {b} frames"),
             _ => String::new(),
         };
+        let model = node["air_model_rate_hz"]
+            .as_u64()
+            .map_or_else(String::new, |hz| format!("  Air model {hz} Hz"));
         let preference = if node["eligible"] != true {
             "unsupported playback layout or call profile".to_string()
         } else if node["wireless"] == true {
@@ -132,12 +157,27 @@ fn status(json: bool) -> Result<()> {
             "no high-rate stereo format advertised".to_string()
         };
         println!(
-            "Output {}  {state}  {rate}  {mode}{fallback}{source}{filter}{delay}  |  {preference}\n  {} stream(s) into filter, {} active return channel(s), {} direct stream(s)",
+            "Output {}  {state}  {rate}  {mode}{fallback}{source}{filter}{model}{delay}  |  {preference}\n  {} stream(s) into filter, {} active return channel(s), {} direct stream(s)",
             node["id"],
             node["streams_into_filter"],
             node["active_filter_channels"],
             node["direct_streams"]
         );
+        if node["adaptive"] == true {
+            let meter = &node["air_status"];
+            if let Some(state) = meter["state"].as_str() {
+                let edge = meter["edge_hz"]
+                    .as_u64()
+                    .map(|v| format!("  estimated edge {v} Hz"))
+                    .unwrap_or_default();
+                println!(
+                    "  Adaptive Air  {state}{edge}  ceiling {} Hz  recent activity {}%",
+                    meter["ceiling_hz"], meter["activity_percent"]
+                );
+            } else {
+                println!("  Adaptive Air  waiting for a supported, active playback path");
+            }
+        }
     }
     Ok(())
 }
@@ -155,7 +195,7 @@ fn systemctl(args: &[&str]) -> Result<()> {
 }
 
 fn service(start: bool, args: &[String]) -> Result<()> {
-    let (profile, high) = settings(args)?;
+    let (profile, high, adaptive) = options(args)?;
     if start && !args.is_empty() {
         let dir = env::var_os("XDG_CONFIG_HOME")
             .map(std::path::PathBuf::from)
@@ -167,9 +207,10 @@ fn service(start: bool, args: &[String]) -> Result<()> {
         std::fs::write(
             temp.path(),
             format!(
-                "HIFI_CURVE_OPTIONS={}{}\n",
+                "HIFI_CURVE_OPTIONS={}{}{}\n",
                 profile.name(),
-                if high { " --high-rate" } else { "" }
+                if high { " --high-rate" } else { "" },
+                if adaptive { " --adaptive" } else { "" }
             ),
         )?;
         temp.persist(dir.join("service.conf"))?;
@@ -196,7 +237,7 @@ fn run() -> Result<()> {
         }
         Some("--version") => {
             println!(
-                "Hi-Fi Curve {} (neural: {})",
+                "Hi-Fi Curve {} (neural: {1}, multirate: {1}, adaptive: {1})",
                 env!("CARGO_PKG_VERSION"),
                 cfg!(feature = "neural")
             );
@@ -204,22 +245,22 @@ fn run() -> Result<()> {
         }
         Some("status") if tail.is_empty() || tail == ["--json"] => status(!tail.is_empty()),
         Some("run") => {
-            let mut options = tail.to_vec();
+            let mut arguments = tail.to_vec();
             let mut eq = None;
-            if let Some(i) = options
+            if let Some(i) = arguments
                 .iter()
                 .position(|a| a.starts_with(hifi_curve::eq::ARG))
             {
-                let arg = options.remove(i);
+                let arg = arguments.remove(i);
                 let values = &arg[hifi_curve::eq::ARG.len()..];
                 hifi_curve::eq::parse(values)?;
                 eq = Some(values.to_owned());
             }
-            let (mode, high) = settings(&options)?;
+            let (mode, high, adaptive) = options(&arguments)?;
             if matches!(mode, Profile::Reference | Profile::AirOnly) && eq.is_some() {
                 return Err("This selection does not accept EQ".into());
             }
-            let mut host = host::Host::acquire(mode, high)?;
+            let mut host = host::Host::acquire(mode, high, adaptive)?;
             host.eq = eq;
             graph::observe(Some(host))?;
             Ok(())
@@ -244,6 +285,35 @@ mod tests {
     use super::*;
 
     #[test]
+    fn adaptive_is_explicit_and_independent_of_clock_requests() {
+        let parse =
+            |args: &[&str]| options(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        assert_eq!(parse(&[]).unwrap(), (Profile::Eq, false, false));
+        for bad in [
+            &["eq", "--adaptive"][..],
+            &["--adaptive"],
+            &["air", "--adaptive"],
+            &["auto", "eq"],
+            &["air-only", "--adaptive", "--adaptive"],
+        ] {
+            assert!(parse(bad).is_err());
+        }
+        if cfg!(feature = "neural") {
+            assert_eq!(parse(&["auto"]).unwrap(), (Profile::EqAir, true, true));
+            assert_eq!(
+                parse(&["air-only", "--adaptive"]).unwrap(),
+                (Profile::AirOnly, false, true)
+            );
+            assert_eq!(
+                parse(&["--adaptive", "--high-rate", "eq-air"]).unwrap(),
+                (Profile::EqAir, true, true)
+            );
+        } else {
+            assert!(parse(&["auto"]).is_err());
+        }
+    }
+
+    #[test]
     fn defaults_are_local_and_synthesis_is_explicit() {
         let parse =
             |args: &[&str]| settings(&args.iter().map(|s| s.to_string()).collect::<Vec<_>>());
@@ -253,6 +323,12 @@ mod tests {
             (Profile::Reference, true)
         );
         assert_eq!(parse(&["air"]).is_ok(), cfg!(feature = "neural"));
+        for mode in ["air-only", "eq-air"] {
+            assert_eq!(
+                parse(&[mode, "--high-rate"]).is_ok(),
+                cfg!(feature = "neural")
+            );
+        }
         for args in [
             &["game", "--high-rate"][..],
             &["air", "--high-rate"],

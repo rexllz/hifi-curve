@@ -1,6 +1,12 @@
-# Air model card
+# Air models
+
+The neural build offers two CPU renderers. [Adaptive Air](adaptive/README.md) uses 295,384 parameters, the live playback route and an 8–20 kHz target. Its [training workspace](../training/README.md) and [evaluation](../docs/adaptive.md) are separate from the older experiments below.
+
+## Classic Air
 
 Air is an optional stereo-linked high-band envelope estimator. The model and weights are original project work licensed under the root [MIT license](../LICENSE). No downloaded model is used.
+
+CPU playback uses the same weights at every supported graph rate. The [multirate path](../docs/design.md#multirate-air) converts only the analysis copy and the predicted correction. A 192 kHz output still uses the 48 kHz model.
 
 | Property | Value |
 | --- | --- |

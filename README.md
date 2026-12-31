@@ -26,7 +26,7 @@ Native PipeWire / PulseAudio compatibility / routed ALSA
 
 The development build includes a [five-band EQ](docs/controls.md#session-equalizer) and removes fixed attenuation from every profile. Use the current source checkout and `./install.sh` for these features. The **0.3.0** binary download still has the old Game curve and fixed −5 dB trim. Lower your listening level before comparing versions.
 
-The [Web UI and Noctalia panel](docs/controls.md) provide independent EQ and Air switches and volume controls. Press **Play demo** to compare settings with a [local 37-second music demo](docs/controls.md#audition-a-preset) through `pw-play`. The dashboard shows the negotiated rate and DSP delay while audio is playing. Noctalia and Niri are optional.
+The [Web UI and Noctalia panel](docs/controls.md) provide independent EQ and Air switches and volume controls. **Auto setup** combines Adaptive Air, EQ and a wired high-rate preference. Compare the [same local music excerpt](docs/controls.md#audition-a-preset) with and without a 10 kHz low-pass. Each press restarts playback at zero. The dashboard shows PCM rates, DSP delay and recent synthesis activity. Noctalia and Niri are optional.
 
 [Download the Linux x86-64 bundle](https://github.com/rexllz/hifi-curve/releases/download/v0.3.0/hifi-curve-0.3.0-linux-x86_64.tar.gz) for glibc 2.43+ and follow the [checksum and install instructions](docs/controls.md#prebuilt-bundle). To build from source with the prerequisites below, use the following commands.
 
@@ -69,11 +69,18 @@ The following commands are individual trials. Stop one before starting another.
 | `hifi-curve run eq` | Fixed five-band EQ | 0 ms |
 | `hifi-curve run air-only` | Neural synthesis alone | 5 ms |
 | `hifi-curve run eq-air` | Air followed by fixed EQ | 5 ms |
+| `hifi-curve run air-only --adaptive` | Follow the live spectrum and output, leave EQ off | 5 ms |
+| `hifi-curve run auto` | Adaptive Air, EQ and wired high-rate preference | 5 ms |
 | `hifi-curve run eq --high-rate` | Suggest up to 192 kHz on a capable wired device | 0 ms |
+| `hifi-curve run eq-air --high-rate` | Keep Air and EQ at supported graph rates, prefer high rates on wired outputs | 5 ms |
 
 The two switches cover normal stereo playback across applications. Neither adds fixed attenuation, adaptive EQ or a lookahead limiter. If a stereo frame exceeds full scale, only that frame is scaled to fit. Large boosts can still cause distortion and intersample overs. The old `balanced`, `reference`, `game` and `air` commands keep their previous behavior for compatibility, including the older limiter where applicable.
 
-To include Air in a source build, use `cargo build --release --locked --features neural`. The default cargo build omits the FFT dependency and the model. The per-user installer includes both for easy comparison and leaves Air switched off. Outside 48 kHz, Air is inactive and EQ follows its own switch. For exact unprocessed routing, exit the foreground program or stop the service.
+To include both Air models in a source build, use `cargo build --release --locked --features neural --workspace --lib --bins`. The default cargo build omits the FFT dependency and the models. The per-user installer includes both and leaves Air switched off. **Playback runs on the CPU**. No GPU, vendor runtime or model download is required. For unprocessed routing, exit the foreground program or stop the service.
+
+[Adaptive Air](docs/adaptive.md) looks for missing upper bands in the decoded samples, even when the application reports 48 kHz. It accounts for a narrow output, wireless playback and simultaneous streams. The original Air model remains the default for `air-only` and `eq-air`. A 192 kHz graph creates more samples per second. Synthesizing plausible high frequencies cannot undo lossy encoding or reproduce the original master. The [separate Rust trainer](training/README.md) can compare CPU and Vulkan speed locally.
+
+Classic Air runs only at 48 kHz by default. Enable **High rates** or add `--high-rate` to `air-only` or `eq-air` for [multirate playback](docs/design.md#multirate-air). Adaptive follows supported clocks even with the high-rate preference off. Air adds about 8.34 ms at 44.1 kHz and 6.67 ms at 88.2, 96, 176.4 or 192 kHz. These figures exclude system and hardware buffering. The model analyzes a 48 kHz copy. Only the estimated correction is converted back and added to the original signal. Unsupported rates keep the existing fallback.
 
 ## Install for one user
 
@@ -119,12 +126,14 @@ To remove the [optional controls](docs/controls.md#remove-the-integration), stop
 | No effect in a game or browser | Run `hifi-curve status` during playback. Confirm a stereo device, incoming streams and both return links. Check for a direct or exclusive route. |
 | The DAC stays at 48 kHz | Check the negotiated sink rate separately from the client format. Stop other playback before trying `eq --high-rate`. A 192 kHz transport cannot recover lost frequencies. |
 | The sound becomes dull during calls | Check the Bluetooth profile and channel count. The filter skips headset call mode. |
-| Air sounds harsh or changes little | Toggle Air at matched loudness. Air only synthesizes at 48 kHz with sufficient evidence of a cutoff. |
+| Air sounds harsh or changes little | Check the effective mode and compare at matched loudness. Air can leave an entire lossy recording unchanged when it does not detect a supported cutoff. |
 | Silence or unexpected volume | Lower the volume and stop the foreground process or run `hifi-curve off`. Confirm normal direct playback before restarting. |
 
 ## Evidence
 
-In the [0.2 evaluation](docs/validation.md), Air reduced the mean 12–20 kHz envelope error on AAC 96 kb/s from 11.699 to 10.751 dB across 32 new recordings. Opus 96 showed no measurable benefit. On the older regression panel, cases worsening by more than 1 dB fell from 20 to 5 out of 320, with smaller improvements on AAC. These measurements say nothing about listener preference.
+In the [Adaptive Air evaluation](docs/adaptive.md#held-out-recordings), 146 of 270 degraded variants reduced 12–20 kHz magnitude error by at least one percentage point. Two worsened by that much. These variants share 18 recordings with enough reference treble. The report includes all 26 test recordings, unencoded controls and an independent linear baseline. Listener preference remains untested.
+
+The [0.2 evaluation](docs/validation.md) uses a different metric and recording set. Classic Air reduced mean 12–20 kHz envelope error on AAC 96 kb/s from 11.699 to 10.751 dB across 32 recordings. Opus 96 showed no measurable benefit.
 
 The isolated playback matrix tests Firefox alongside SDL clients on a virtual sink. The earlier report also covers routed ALSA and a Windows XAudio2 probe through Wine. Commercial games and physical playback latency remain unverified.
 
@@ -134,4 +143,4 @@ Read the [earlier results and reproduction commands](docs/results.md), [evaluati
 
 ## License
 
-MIT for the project code and original learned weights. [Third-party notices](THIRD_PARTY.txt) cover locked Rust dependencies. PipeWire, WirePlumber, SDL, Firefox and the offline acquisition or encoding tools are separate system programs or libraries with their own licenses. The source distribution contains no music or third-party model checkpoints. See [contributing](CONTRIBUTING.md) for release checks.
+MIT for the project code and original learned weights. [Third-party notices](THIRD_PARTY.txt) cover the playback workspace. The optional trainer has its own dependency lockfile. PipeWire, WirePlumber, SDL, Firefox and the offline acquisition or encoding tools are separate system programs or libraries with their own licenses. The controller includes a [CC0 demo excerpt](control/assets/README.md). The adaptive model directory includes no recordings or third-party checkpoints. See [contributing](CONTRIBUTING.md) for release checks.

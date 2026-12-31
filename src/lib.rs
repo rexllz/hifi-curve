@@ -1,5 +1,12 @@
 //! Stereo playback DSP. Allocation and filter design are confined to construction.
+#[cfg(feature = "neural")]
+pub mod adaptive;
+#[cfg(feature = "neural")]
+mod air_rate;
 pub mod eq;
+pub mod live;
+#[cfg(target_os = "linux")]
+pub mod meter;
 #[cfg(feature = "neural")]
 pub mod neural;
 mod peak;
@@ -13,10 +20,19 @@ pub use peak::factor;
 use tone::Tone;
 
 pub type Stereo = [f32; 2];
+/// Optional graph requests in order of preference. Never force a device clock.
+pub const HIGH_RATES: [u32; 4] = [192000, 176400, 96000, 88200];
+
+#[cfg(feature = "neural")]
+fn air_bridge(rate: u32) -> bool {
+    rate == 44100 || HIGH_RATES.contains(&rate)
+}
 // The private PipeWire loader reads latency on activation, before any audio.
 // Pass the initial mode separately so no uninitialized control has to be read.
 #[cfg(target_os = "linux")]
 pub const START_PROFILE: &str = "HIFI_CURVE_INITIAL_PROFILE";
+#[cfg(target_os = "linux")]
+pub const AIR_BRIDGE_ENV: &str = "HIFI_CURVE_AIR_BRIDGE";
 pub const EQ_ENV: &str = "HIFI_CURVE_EQ"; // Private controller-to-DSP startup weights.
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -97,31 +113,54 @@ impl Profile {
         }
         frames
     }
+
+    /// Effective processing and graph-frame delay. The alternate Air path
+    /// is explicit so existing sessions retain their previous timing.
+    pub fn plan(self, rate: u32, multirate: bool) -> (Self, usize) {
+        if multirate && matches!(self, Self::EqAir | Self::AirOnly) {
+            #[cfg(feature = "neural")]
+            if air_bridge(rate) {
+                return (self, air_rate::delay(rate));
+            }
+        }
+        (self.effective(rate), self.delay_frames(rate))
+    }
 }
 
 pub struct Engine {
     profile: Profile,
     rate: u32,
+    multirate: bool,
     tone: Tone,
     custom_eq: bool,
     peak: Peak,
     #[cfg(feature = "neural")]
     air: Option<neural::Stream>,
+    #[cfg(feature = "neural")]
+    bridge: Option<air_rate::Bridge>,
 }
 
 impl Engine {
     pub fn new(rate: u32, profile: Profile) -> Self {
-        let profile = profile.effective(rate);
+        Self::for_graph(rate, profile, false)
+    }
+
+    /// An opt-in multirate instance preserves the full-rate dry path.
+    pub fn for_graph(rate: u32, profile: Profile, multirate: bool) -> Self {
+        let profile = profile.plan(rate, multirate).0;
         let requested_rate = rate;
         let rate = rate.clamp(32000, 768000);
         Self {
             profile,
             rate: requested_rate,
+            multirate,
             tone: Tone::new(rate, profile.adaptive()),
             custom_eq: false,
             peak: Peak::new(rate),
             #[cfg(feature = "neural")]
-            air: (rate == 48000).then(neural::Stream::default),
+            air: (rate == 48000 || (multirate && air_bridge(rate))).then(neural::Stream::default),
+            #[cfg(feature = "neural")]
+            bridge: (multirate && air_bridge(rate)).then(|| air_rate::Bridge::new(rate)),
         }
     }
 
@@ -133,8 +172,37 @@ impl Engine {
         self
     }
 
+    /// Select the adaptive renderer during construction. Old Air sessions
+    /// retain their original gate and weights. Both paths have the same delay.
+    #[cfg(feature = "neural")]
+    pub fn with_adaptive(mut self, network: std::sync::Arc<adaptive::Network>) -> Self {
+        if self.air.is_some() {
+            self.air = Some(neural::Stream::adaptive(network));
+        }
+        if let Some(bridge) = &mut self.bridge {
+            bridge.adaptive = true;
+        }
+        self
+    }
+
+    #[cfg(feature = "neural")]
+    pub fn set_route(&mut self, route: live::Route) {
+        if let Some(air) = &mut self.air {
+            air.set_route(route);
+        }
+    }
+
+    #[cfg(feature = "neural")]
+    pub fn report(&self) -> Option<live::Report> {
+        if self.profile.uses_air() {
+            self.air.as_ref()?.report()
+        } else {
+            None
+        }
+    }
+
     pub fn latency(&self) -> usize {
-        self.profile.delay_frames(self.rate)
+        self.profile.plan(self.rate, self.multirate).1
     }
 
     pub fn adjustment(&self) -> [f64; 5] {
@@ -148,11 +216,15 @@ impl Engine {
         if let Some(air) = &mut self.air {
             air.reset();
         }
+        #[cfg(feature = "neural")]
+        if let Some(bridge) = &mut self.bridge {
+            bridge.reset();
+        }
     }
 
     #[cfg(target_os = "linux")]
     pub(crate) fn set_profile(&mut self, profile: Profile) {
-        let profile = profile.effective(self.rate);
+        let profile = profile.plan(self.rate, self.multirate).0;
         if self.profile != profile {
             self.reset();
             self.tone.set_adaptive(profile.adaptive());
@@ -175,7 +247,11 @@ impl Engine {
         });
         #[cfg(feature = "neural")]
         let x = if self.profile.uses_air() {
-            self.air.as_mut().map_or(x, |air| air.push(x))
+            match (&mut self.air, &mut self.bridge) {
+                (Some(air), Some(bridge)) => bridge.push(x, |v| air.push_residual(v)),
+                (Some(air), None) => air.push(x),
+                _ => x,
+            }
         } else {
             x
         };

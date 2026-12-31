@@ -18,9 +18,13 @@ cargo build --release --locked --features neural
 bash -n install.sh
 noctalia plugins lint noctalia
 cargo run --release --locked --features neural --example session -- --browser --matrix
+target/release/examples/session --adaptive --browser --matrix
+target/release/examples/session --adaptive --demo
 ```
 
 Run the integration test as a regular user with the dependencies in the report. It creates a private sound server, session bus and optional browser profile. The desktop filter can remain off. For compatibility changes, also run the relevant ALSA or Wine probe. For a model change, freeze a fresh holdout set and describe the data rights, separation, runtime, clean-signal effects, failures and listening protocol. Do not select parameters on published test results.
+
+For changes to Adaptive Air, also follow the CPU and optional Vulkan checks in the [training guide](training/README.md). Never replace a checkpoint based on the published test panel.
 
 ## AutoEq data
 

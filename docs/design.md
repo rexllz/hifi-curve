@@ -2,9 +2,9 @@
 
 ## Independent effects
 
-The live controls select direct routing, `eq`, `air-only` or `eq-air`. Both switches off removes the filter. Synthesis runs first at 48 kHz and adds 240 frames. Fixed EQ adds no buffering. With Air alone the tone stage is skipped. With both on the EQ runs even when the graph clock prevents synthesis. Only a stereo frame exceeding full scale is divided by its largest absolute sample. There is no gain envelope, fixed trim or oversampled peak detector on these paths. Peaks between samples remain possible.
+The live controls select direct routing, `eq`, `air-only` or `eq-air`. Turning both effects off removes the filter. Synthesis runs first at 48 kHz and adds 240 model frames plus any [rate conversion delay](#multirate-air). Fixed EQ adds no buffering. With Air alone the tone stage is skipped. With both on the EQ runs even when the graph clock prevents synthesis. Only a stereo frame exceeding full scale is divided by its largest absolute sample. There is no gain envelope, fixed trim or oversampled peak detector on these paths. Peaks between samples remain possible.
 
-The older named profiles remain available to existing service files and the offline comparison player. The linked peak detector and adaptive behavior below apply only to those legacy profiles.
+The older named profiles remain available to existing service files and the offline comparison player. The linked peak detector and variable tone correction below apply only to those legacy profiles. [Adaptive Air](adaptive.md) varies the synthesized contribution independently of EQ.
 
 ## Routing
 
@@ -21,6 +21,9 @@ Each [PipeWire filter-chain](https://docs.pipewire.org/page_module_filter_chain.
 | `stream_rates_hz` | Distinct active input formats, including any direct streams |
 | `rate_hz` | Device node's negotiated PCM format |
 | `filter_rate_hz`, `filter_rate_source` | Return or input format where specified. A rate-less adapter uses the scheduling driver's format, marked `driver`. Unknown values stay null. |
+| `air_model_rate_hz` | Air analysis rate when the effective mode includes the model. It can differ from both the graph and device rates. This does not indicate whether synthesis fired. |
+| `adaptive` | The worker has the Adaptive renderer selected. |
+| `air_status` | Recent detector and route snapshot for active Adaptive playback. Null when no report is available. |
 | `algorithmic_delay_frames` | Expected buffering from the selected DSP and the estimated graph rate |
 | `reported_delay_frames` | Frame component of the filter's SPA process latency. Excludes queueing, device and acoustic delay. |
 | `best_high_rate_hz` | Highest candidate advertised by a qualifying wired node. The server's allowed rates can further restrict this. |
@@ -32,7 +35,7 @@ During active listening, look for two return channels, one or more incoming stre
 
 1. The desktop graph converts between client and hardware sample rates. With `--high-rate`, a wired output that advertises an appropriate raw stereo format gets a [node.rate suggestion](https://docs.pipewire.org/page_man_pipewire-props_7.html). PipeWire applies allowed rates when the graph can change safely. The controller never sets `clock.force-rate` on the desktop. Quanta are requests, too. Latency can change if a different graph schedule is selected.
 2. The legacy detector reconstructs fractional samples using a 64-tap Blackman-windowed sinc at quarter and half sample offsets. Symmetry supplies the third phase. A conservative L1 bound skips the computation when it cannot change the gain. At 48 kHz this evaluates a 192 kHz time grid for peak detection only. Audio leaves at the current graph rate. Above 96 kHz it measures sample peaks directly.
-3. Air predicts an upper-band envelope and adds newly synthesized content. It cannot recover the exact missing phases of a lossy source. It has an independent switch and is only active at 48 kHz.
+3. Air predicts an upper-band envelope and adds newly synthesized content. It cannot recover the exact missing phases of a lossy source. Its network always operates at 48 kHz. An optional conversion path works across several graph rates.
 
 Client resamplers are controlled by their own hosts. The two filter endpoints request quality 8 where conversion applies. Clients can use different settings. For administrators who want the same quality across native and PulseAudio playback, a matching playback-only rule in the existing PipeWire client and pipewire-pulse configurations can be used. For example, the following optional fragment belongs under both `client.conf.d` and `pipewire-pulse.conf.d` in a user's PipeWire config directory.
 
@@ -44,6 +47,40 @@ stream.rules = [
 ```
 
 The project installer does not install global client rules. See [PipeWire properties](https://docs.pipewire.org/page_man_pipewire-props_7.html) for the cost of higher quality and the separate server clock policy.
+
+## Multirate Air
+
+With `air-only` or `eq-air`, either `--adaptive` or `--high-rate` enables this path. Only `--high-rate` requests a different clock. The graph rate determines the conversion ratio. Both the neural network and the filters use portable CPU operations. No weights or external runtime need to be installed. At 48 kHz the conversion path is skipped.
+
+```text
+graph PCM ─┬─ original at graph rate, delayed ───────────────────┐
+           └─ band-limited copy at 48 kHz → Air correction → SRC ┴─ sum → optional EQ → guard
+```
+
+Only the side path is band limited for model analysis. At 192 kHz, a native 39 kHz tone stays in the original branch. It must not alias into a 9 kHz donor. Classic estimates corrections in 12–20 kHz bands. Adaptive estimates target levels and deficits in 8–20 kHz bands. Neither synthesizes ultrasound. If the gate stays closed the delayed original reaches the EQ unchanged. EQ, the stereo overload guard and other graph stages can still modify samples. A mixed bus gives no reliable codec identity.
+
+The two polyphase windowed-sinc filters use a Kaiser window with beta 10. They share an integer phase clock reduced by the greatest common divisor of the two rates. At graph frame n the conversion clock advances through floor(n × 48000 / graph rate). This avoids long-term drift. The transition spans 20 kHz to the lower Nyquist frequency. At high rates the conversion kernels each add 40 model-frame equivalents. At 44.1 kHz the narrower transition requires twice that span. The total delay is rounded up once and the fractional offset placed in the analysis filter. The analysis pre-roll runs the clock without starting the first neural window early. Tables and buffers are allocated before playback. The synthesis filter stops doing dot products when its last nonzero correction has expired.
+
+| Graph kHz | 44.1 | 48 | 88.2 | 96 | 176.4 | 192 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Delay in graph frames | 368 | 240 | 588 | 640 | 1,176 | 1,280 |
+| Added milliseconds | 8.34 | 5.00 | 6.67 | 6.67 | 6.67 | 6.67 |
+
+For other rates and for sessions without the option, the normal profile fallback applies. Direct, EQ-only and legacy modes keep their existing timing. The LADSPA latency port advertises graph frames at activation and during processing. These figures exclude queues, conversion outside the filter, Bluetooth and device latency.
+
+### Reproduce
+
+```sh
+cargo test --locked --workspace --all-features
+cargo build --locked --release --workspace --lib --bins --example session --example bench --features neural
+target/release/examples/session --multirate --browser --matrix
+target/release/examples/bench --multirate
+target/release/examples/session --adaptive --browser --matrix
+target/release/examples/session --adaptive --demo
+target/release/examples/bench --adaptive
+```
+
+The session fixture runs on a private virtual device. It checks simultaneous 48 kHz browser and SDL playback through the 192 kHz filter, channel placement, conversion images, simulated Bluetooth exclusions and the measured lag against a dry tap. A separate synthetic probe verifies both the new upper-band energy and the native 39 kHz pilot at the virtual output. The bench verifies Air activity against an EQ-only warm-up and times about 60 seconds of synthetic signal per rate without real-time pacing. The tests also cover phase alignment on fractional clocks, ultrasonic rejection in the analysis branch, reset and callback allocations. These engineering checks do not establish perceptual improvements.
 
 ## Tone and gain
 

@@ -9,7 +9,7 @@
   "web": "Web UI",
   "idle": "Idle · Start playback to check the rate",
   "unavailable": "Default route unavailable or excluded",
-  "fallback": "  ·  Air needs 48 kHz",
+  "fallback": "  ·  Air inactive",
   "direct": "Direct playback  ·  ",
   "applying": "Applying…",
   "temporary": "Current session only",
@@ -22,5 +22,5 @@
   "air-only": "Air",
   "bypass": "Direct",
   "eq_help": "Use ‹ › to apply a preset",
-  "air_help": "Neural high frequencies at 48 kHz"
+  "air_help": "48 kHz model on CPU"
 }

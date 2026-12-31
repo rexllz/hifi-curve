@@ -1,6 +1,10 @@
 use hifi_curve::{Engine, Profile};
 use std::f32::consts::TAU;
 
+#[cfg(feature = "neural")]
+#[path = "fixtures/air.rs"]
+mod probe;
+
 fn noise(state: &mut u32) -> f32 {
     *state ^= *state << 13;
     *state ^= *state >> 17;
@@ -244,5 +248,58 @@ fn air_and_eq_are_independent_and_follow_the_graph_clock() {
         assert!(changed);
         assert_eq!(air.latency(), if rate == 48000 { 240 } else { 0 });
         assert_eq!(both.latency(), air.latency());
+    }
+}
+
+#[cfg(feature = "neural")]
+#[test]
+fn optional_air_bridge_preserves_the_original_rate_and_resets() {
+    for (rate, lag) in [
+        (44100, 368),
+        (48000, 240),
+        (88200, 588),
+        (96000, 640),
+        (176400, 1176),
+        (192000, 1280),
+    ] {
+        let mut air = Engine::for_graph(rate, Profile::AirOnly, true);
+        let mut both = Engine::for_graph(rate, Profile::EqAir, true);
+        let mut eq = Engine::new(rate, Profile::Eq);
+        assert_eq!(air.latency(), lag);
+        assert_eq!(both.latency(), lag);
+        let mut delta = 0f32;
+        let src: Vec<_> = (0..rate)
+            .map(|i| [0.04 * probe::carriers(i as usize, rate as usize), 0.])
+            .collect();
+        for (i, x) in src.iter().enumerate() {
+            let y = air.process(*x);
+            assert_eq!(y[1], 0.);
+            assert_eq!(both.process(*x), eq.process(y));
+            if i >= lag * 2 {
+                delta = delta.max((y[0] - src[i - lag][0]).abs());
+            }
+        }
+        assert!(delta > 1e-5, "no synthesis at {rate}, peak {delta}");
+        air.reset();
+        for i in 0..lag * 3 {
+            let v = if i == 0 { [0.25, -0.125] } else { [0.; 2] };
+            assert_eq!(
+                air.process(v),
+                if i == lag { [0.25, -0.125] } else { [0.; 2] }
+            );
+        }
+    }
+}
+
+#[cfg(feature = "neural")]
+#[test]
+fn multirate_skips_unknown_clocks_and_legacy_air() {
+    for hz in [16000, 32000, 50000, 123457, 384000, u32::MAX] {
+        for p in [Profile::AirOnly, Profile::EqAir] {
+            assert_eq!(p.plan(hz, true), p.plan(hz, false));
+        }
+    }
+    for hz in hifi_curve::HIGH_RATES {
+        assert_eq!(Profile::Air.plan(hz, true), Profile::Air.plan(hz, false));
     }
 }

@@ -241,17 +241,28 @@ fn routes(rig: &Rig, web: bool) -> Result<()> {
     Ok(())
 }
 
-fn high(rig: &Rig, web: bool) -> Result<()> {
-    let _engine = rig.run("balanced", true)?;
+fn high(rig: &Rig, web: bool, multirate: bool) -> Result<()> {
+    let mode = if multirate { "eq-air" } else { "balanced" };
+    let _engine = rig.run(mode, true)?;
     let _game = rig.game("pulseaudio")?;
     let _firefox = if web { Some(rig.web()?) } else { None };
     let clients = if web { 2 } else { 1 };
     wait_for("48 kHz client on 192 kHz output", || {
         Ok(rig.status()?.iter().any(|n| {
             n["rate_hz"] == 192000
+                && (!multirate
+                    || (n["effective_profile"] == mode
+                        && n["air_model_rate_hz"] == 48000
+                        && n["filter_rate_hz"] == 192000
+                        && n["reported_delay_frames"] == 1280))
                 && n["active_filter_channels"] == 2
                 && n["streams_into_filter"] == clients
                 && n["direct_streams"] == 0
+                && (!rig.adaptive
+                    || (n["air_status"]["tracked_streams"] == clients
+                        && n["air_status"]["mixed"] == web
+                        && n["air_status"]["device_hz"] == 192000
+                        && n["air_status"]["ceiling_hz"] == 20000))
                 && n["stream_rates_hz"] == serde_json::json!([48000])
         }))
     })?;
@@ -275,9 +286,7 @@ fn high(rig: &Rig, web: bool) -> Result<()> {
         let nodes = rig.status()?;
         Ok(nodes.len() == 3
             && nodes.iter().any(|n| {
-                n["wireless"] == true
-                    && n["profile"] == "balanced"
-                    && n["best_high_rate_hz"].is_null()
+                n["wireless"] == true && n["profile"] == mode && n["best_high_rate_hz"].is_null()
             })
             && nodes
                 .iter()
@@ -306,6 +315,64 @@ fn high(rig: &Rig, web: bool) -> Result<()> {
         "unexpected wireless rate request",
     )?;
     println!("PASS  simulated Bluetooth stereo without rate request and skipped call profile");
+    if rig.adaptive {
+        let id = rig
+            .status()?
+            .iter()
+            .find(|n| n["wireless"] == true && n["eligible"] == true)
+            .and_then(|n| n["id"].as_u64())
+            .ok_or("missing stereo output")?;
+        rig.output("wpctl", &["set-default", &id.to_string()])?;
+        wait_for("adapt to wireless stereo", || {
+            Ok(rig.status()?.iter().any(|n| {
+                n["id"] == id
+                    && n["air_status"]["wireless"] == true
+                    && n["air_status"]["ceiling_hz"] == 18000
+                    && n["air_status"]["tracked_streams"] == clients
+            }))
+        })?;
+        rig.output("pw-cli", &["destroy", &id.to_string()])?;
+        wait_for("adapt after disconnect", || {
+            Ok(rig.status()?.iter().any(|n| {
+                n["wireless"] == false
+                    && n["air_status"]["ceiling_hz"] == 20000
+                    && n["air_status"]["tracked_streams"] == clients
+            }))
+        })?;
+        if web {
+            drop(_firefox);
+            wait_for("return to a single stream", || {
+                Ok(rig.status()?.iter().any(|n| {
+                    n["air_status"]["tracked_streams"] == 1 && n["air_status"]["mixed"] == false
+                }))
+            })?;
+        }
+        // Introduce a different client without restarting the filter. The
+        // renderer must discard the previous source rate while both play.
+        let _low = Task(
+            rig.cmd("pw-play")
+                .args(["--raw", "--rate=22050", "--channels=2", "--format=s16", "-"])
+                .stdin(fs::File::open("/dev/zero")?)
+                .spawn()?,
+        );
+        wait_for("mixed PCM rates", || {
+            Ok(rig.status()?.iter().any(|n| {
+                n["stream_rates_hz"] == serde_json::json!([22050, 48000])
+                    && n["air_status"]["tracked_streams"] == 2
+                    && n["air_status"]["source_hz"].is_null()
+            }))
+        })?;
+        drop(_game);
+        wait_for("new single PCM rate and quiet detector", || {
+            Ok(rig.status()?.iter().any(|n| {
+                n["air_status"]["tracked_streams"] == 1
+                    && n["air_status"]["source_hz"] == 22050
+                    && n["air_status"]["device_hz"] == 192000
+                    && n["air_status"]["state"] == "quiet"
+            }))
+        })?;
+        println!("PASS  live adaptive route, stream-count and 22.05 kHz source updates");
+    }
     Ok(())
 }
 
@@ -340,7 +407,11 @@ fn autoeq(rig: &Rig) -> Result<()> {
 fn demo(rig: &Rig) -> Result<()> {
     let mut playback = Task(
         rig.cmd(rig.bin.with_file_name("hifi-control"))
-            .arg("demo-worker")
+            .arg(if rig.adaptive {
+                "demo-limited-worker"
+            } else {
+                "demo-worker"
+            })
             .spawn()?,
     );
     let started = Instant::now();
@@ -356,6 +427,25 @@ fn demo(rig: &Rig) -> Result<()> {
                     && o["active_filter_channels"] == 2
             }))
         })?;
+        if rig.adaptive && mode != "eq" {
+            wait_for("band-limited demo detected at 48 kHz", || {
+                for output in rig.status()? {
+                    let report = &output["air_status"];
+                    if output["profile"] == mode
+                        && report["source_hz"] == 48000
+                        && report["device_hz"] == 48000
+                        && report["activity_percent"].as_u64().is_some_and(|p| p > 1)
+                        && report["edge_hz"]
+                            .as_u64()
+                            .is_some_and(|hz| (9000..=12000).contains(&hz))
+                    {
+                        println!("PASS  detected 10 kHz low-pass at 48 kHz {report}");
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            })?;
+        }
         let path = rig.home.path().join("demo.f32");
         let mut capture = Task(
             rig.cmd("pw-cat")
@@ -455,12 +545,20 @@ fn main() -> Result<()> {
         let mode = opts.get(i + 2).ok_or("provide soak profile")?;
         return soak::run(&Rig::new()?, seconds, mode, has("--browser"));
     }
+    let multi = has("--multirate") || has("--adaptive");
+    if multi && !hifi_curve::Profile::AirOnly.available() {
+        return Err(
+            "Build the controller, library and session example with --features neural".into(),
+        );
+    }
     if !has("--timing-only") {
-        routes(&Rig::new()?, has("--browser"))?;
-        high(&Rig::new()?, has("--browser"))?;
+        if !multi {
+            routes(&Rig::new()?, has("--browser"))?;
+        }
+        high(&Rig::new()?, has("--browser"), multi)?;
     }
     if !has("--routes-only") {
-        transfer::tests(&Rig::new()?, has("--matrix"))?;
+        transfer::tests(&Rig::new()?, has("--matrix"), multi)?;
     }
     Ok(())
 }
