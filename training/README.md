@@ -12,7 +12,7 @@ The [continuous movie check](studies/soundtracks.md) evaluates two short films a
 
 The [ODAQ study](studies/odaq.md) asks how well the frequency metrics follow existing listening scores on other audio. The desktop outputs have no human ratings. Recompute the statistics from the [paired table](../docs/results/adaptive/odaq.csv) without downloading any recordings.
 
-The [full-band experiment](studies/fullband.md) tests a different task on audio that still has treble after compression. The [projection comparison](studies/distribution.md) and [transient study](studies/transient.md) test refinements. The offline checkpoints are separate from the three desktop choices.
+The [full-band experiment](studies/fullband.md) tests a different task on audio that still has treble after compression. The [projection comparison](studies/distribution.md), [transient study](studies/transient.md) and [independent detector](studies/detector.md) test refinements. The offline checkpoints are separate from the three desktop choices.
 
 ## Inspect the results without downloading audio
 
