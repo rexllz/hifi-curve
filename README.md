@@ -22,7 +22,7 @@ Native PipeWire / PulseAudio compatibility / routed ALSA
 
 The development build includes a [five-band EQ](docs/controls.md#session-equalizer) and removes fixed attenuation from every profile. Use the current source checkout and `./install.sh` for these features. The **0.3.0** download and tagged commands below still have the old Game curve and fixed −5 dB trim. Lower your listening level before comparing versions.
 
-The [Web UI and Noctalia panel](docs/controls.md) provide independent EQ and Air switches and volume controls. The dashboard shows the negotiated rate and DSP delay while audio is playing. Noctalia and Niri are optional.
+The [Web UI and Noctalia panel](docs/controls.md) provide independent EQ and Air switches and volume controls. Press **Play demo** to compare settings with a [local 37-second music demo](docs/controls.md#audition-a-preset) through `pw-play`. The dashboard shows the negotiated rate and DSP delay while audio is playing. Noctalia and Niri are optional.
 
 [Download the Linux x86-64 bundle](https://github.com/rexllz/hifi-curve/releases/download/v0.3.0/hifi-curve-0.3.0-linux-x86_64.tar.gz) for glibc 2.43+ and follow the [checksum and install instructions](docs/controls.md#prebuilt-bundle). To build from source with the prerequisites below, use the following commands.
 

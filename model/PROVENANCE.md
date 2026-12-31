@@ -11,6 +11,6 @@ Source-page checks on 2026-12-29 gave the following results.
 | [unseen.txt](unseen.txt) | 32 older audit recordings | 31 | 688757 unavailable |
 | [holdout.txt](holdout.txt) | 32 new evaluation recordings | 28 | 30708 CC BY 4.0, 100877, 338828 and 538251 unavailable |
 
-[Little_Black_Rain_Cloud.wav by UncleSigmund](https://freesound.org/s/30708/) is marked [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) on Freesound. For evaluation we decoded an excerpt to stereo 48 kHz, applied codec, mixing and processing variants and retained numerical scores. All exceptions in the table are evaluation-only. The repository distributes no source audio or rendered excerpts. Check the original terms before reuse.
+[Little_Black_Rain_Cloud.wav by UncleSigmund](https://freesound.org/s/30708/) is marked [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) on Freesound. For evaluation we decoded an excerpt to stereo 48 kHz, applied codec, mixing and processing variants and retained numerical scores. All exceptions in the table are evaluation-only. The only bundled excerpt is [minifunk](../control/assets/README.md), a CC0 training track. Check the original terms before reuse.
 
 The checkpoint is trained from scratch. See the [model card](README.md) for training, hashing and the separate tonal preference data. The project MIT license covers the original code and checkpoint.

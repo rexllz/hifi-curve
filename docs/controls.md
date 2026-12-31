@@ -47,6 +47,14 @@ Run `~/.local/bin/hifi-control web`. Switch EQ and Air independently. Both off r
 
 The controls run a transient user service. A profile change stops any active installed Hi-Fi Curve service for this session. Turning both switches off stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
 
+## Audition a preset
+
+Press **Play demo** in either panel. Both control one local music stream through PipeWire's `pw-play`. The [CC0 stereo excerpt](../control/assets/README.md) plays four times (about 37 seconds total). **Stop demo** ends just that stream. Closing the panel or disabling EQ leaves it playing until it finishes. Use Bluetooth stereo for comparisons. Headset call routes can play the sample without any effects.
+
+In Noctalia the arrows immediately apply the previous or next preset, enable EQ and keep Air unchanged. The Web UI lets you preview a curve before applying. Changes can cause a brief gap while the filter reconnects. A clean recording may not trigger audible Air synthesis.
+
+To check the demo on a private virtual output, build the whole workspace with `cargo build --locked --release --workspace --lib --bins --example session --features neural` and run `target/release/examples/session --demo`.
+
 ## Session equalizer
 
 Select one of eight presets or drag the sliders and press **Apply EQ** (or **Enable EQ**). Applying enables EQ and keeps Air as selected. Reset previews the original mild curve. The last applied weights are remembered in `$XDG_RUNTIME_DIR/hifi-control.eq` for this login, even across direct playback. The chart shows only the fixed EQ.
@@ -89,6 +97,8 @@ binds {
 | --- | --- |
 | `status` | JSON with selected profile, default device, volume, mute state and route |
 | `web` | Open a local dashboard |
+| `demo-play`, `demo-stop` | Start or stop the local listening demo |
+| `preset-prev`, `preset-next` | Apply the adjacent preset and enable EQ |
 | `eq-on`, `eq-off`, `air-on`, `air-off` | Change one effect and keep the other |
 | `eq`, `air-only`, `eq-air` | Select an exact combination |
 | `eq-high` | Request up to 192 kHz |

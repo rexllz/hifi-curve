@@ -46,6 +46,9 @@ input[type=range]{width:100%;min-width:40px;flex:1}
 output{min-width:48px;text-align:right;font-variant-numeric:tabular-nums}
 footer{justify-content:space-between}
 #mute{min-width:99px}
+#demo[aria-pressed=true]{background:var(--mint);color:#102b22}
+.audition{margin:14px 0 0;flex-wrap:wrap}
+.audition button{min-width:125px}
 @media(max-width:700px){main{padding:18px 0}.metrics,.profiles{grid-template-columns:repeat(2,1fr)}section{padding:17px}.row,header{gap:9px}#chart text{font-size:20px}footer{display:block}.profiles{grid-template-columns:1fr}.profiles label{padding:10px}header small{font-size:12px}}
 #presets{display:flex;flex-wrap:wrap;gap:7px;margin-bottom:20px}
 #presets button{font-size:14px;padding:6px 12px;border-radius:30px}
@@ -77,6 +80,7 @@ footer{justify-content:space-between}
 <label class="row"><span><b>EQ</b><small>Five bands · presets or custom</small></span><input type="checkbox" role="switch" id="eq" disabled></label>
 <label class="row"><span><b>Air</b><small>Neural high frequencies · 48 kHz</small></span><input type="checkbox" role="switch" id="air" disabled></label>
 </div>
+<div class="row audition"><button id="demo" disabled>Play demo</button><small>Minifunk · ADnova · 48 kHz stereo<br>4 passes · stops after 37 s</small></div>
 <button hidden id="legacy" disabled>Stop legacy processing</button>
 <p id="hint" aria-live="polite"></p>
 </section>

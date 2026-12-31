@@ -309,6 +309,88 @@ fn high(rig: &Rig, web: bool) -> Result<()> {
     Ok(())
 }
 
+fn demo(rig: &Rig) -> Result<()> {
+    let mut playback = Task(
+        rig.cmd(rig.bin.with_file_name("hifi-control"))
+            .arg("demo-worker")
+            .spawn()?,
+    );
+    let started = Instant::now();
+    for mode in ["eq", "eq-air", "air-only"] {
+        if mode != "eq" && !hifi_curve::Profile::AirOnly.available() {
+            continue;
+        }
+        let mut filter = rig.run(mode, false)?;
+        wait_for("demo routed", || {
+            Ok(rig.status()?.iter().any(|o| {
+                o["profile"] == mode
+                    && o["streams_into_filter"] == 1
+                    && o["active_filter_channels"] == 2
+            }))
+        })?;
+        let path = rig.home.path().join("demo.f32");
+        let mut capture = Task(
+            rig.cmd("pw-cat")
+                .args([
+                    "-a",
+                    "-r",
+                    "--target",
+                    "0",
+                    "--rate",
+                    "48000",
+                    "--channels",
+                    "2",
+                    "--format",
+                    "f32",
+                    "-P",
+                    "{node.name=test.demo adapter.auto-port-config={mode=dsp position=preserve}}",
+                    "-n",
+                    "48000",
+                    "-",
+                ])
+                .stdout(fs::File::create(&path)?)
+                .spawn()?,
+        );
+        rig.ports("test.demo:input_FR")?;
+        for ch in ["FL", "FR"] {
+            rig.link(
+                &format!("fixture.main:monitor_{ch}"),
+                &format!("test.demo:input_{ch}"),
+            )?;
+        }
+        wait_for("demo capture", || Ok(capture.0.try_wait()?.is_some()))?;
+        let bytes = fs::read(path)?;
+        ensure(bytes.len() == 48000 * 8, "incomplete demo")?;
+        for ch in 0..2 {
+            ensure(
+                bytes
+                    .as_chunks::<4>()
+                    .0
+                    .iter()
+                    .skip(ch)
+                    .step_by(2)
+                    .any(|s| f32::from_le_bytes(*s).abs() > 0.01),
+                "silent demo",
+            )?;
+        }
+        filter.stop()?;
+        wait_for("demo teardown", || {
+            Ok(rig.status()?.iter().all(|o| o["profile"].is_null()))
+        })?;
+        println!("PASS  demo stereo playback through {mode}");
+    }
+    while playback.0.try_wait()?.is_none() {
+        ensure(started.elapsed().as_secs() < 45, "demo did not stop")?;
+        sleep(Duration::from_millis(100));
+    }
+    ensure(
+        playback.0.wait()?.success() && started.elapsed().as_secs() >= 36,
+        "demo ended early",
+    )?;
+    println!("PASS  demo finished automatically");
+    Ok(())
+}
+
 fn main() -> Result<()> {
     let opts: Vec<String> = env::args().skip(1).collect();
     if let [side, rate, q] = opts.as_slice()
@@ -322,6 +404,9 @@ fn main() -> Result<()> {
         return client::worker(side == "play", rate, q);
     }
     let has = |arg: &str| opts.iter().any(|s| s == arg);
+    if has("--demo") {
+        return demo(&Rig::new()?);
+    }
     if has("--game-worker") {
         return Ok(game::play()?);
     }

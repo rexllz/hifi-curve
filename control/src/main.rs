@@ -1,6 +1,8 @@
 //! Session controls for the installed Hi-Fi Curve. Never change login policy.
+mod demo;
 #[path = "../../src/eq.rs"]
 mod eq;
+mod presets;
 mod web;
 use serde_json::{Value, json};
 use std::{env, fs::File, path::PathBuf, process::Command, thread::sleep, time::Duration};
@@ -106,8 +108,9 @@ fn status() -> Result<Value> {
     let legacy = matches!(profile, "reference" | "game" | "balanced" | "air");
     let (eq_on, air_on) = effects(profile);
     let saved = if eq_on { curve.clone() } else { saved_curve() };
+    let preset = presets::index(saved.as_deref()).map_or("Custom", |i| presets::PRESETS[i].0);
     Ok(
-        json!({"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
+        json!({"demo":demo::playing(),"preset":preset,"presets":&presets::PRESETS[1..],"legacy":legacy,"eq_on":eq_on,"air_on":air_on,"saved_eq":saved,"name":name,"volume":level,"muted":volume.contains("MUTED"),
         "sink":sink,"profile":profile,"high":high,"eq":curve}),
     )
 }
@@ -210,6 +213,13 @@ fn switch(command: &str) -> Result<()> {
     let prior = before["profile"].as_str().unwrap_or("off");
     let old_high = before["high"] == true;
     let previous_eq = before["eq"].as_str();
+    let (mode, requested) = match mode {
+        "preset-next" | "preset-prev" if requested.is_none() => {
+            let current = presets::index(before["saved_eq"].as_str());
+            ("eq-on", Some(presets::step(current, mode == "preset-next")))
+        }
+        _ => (mode, requested),
+    };
     let (profile, high) = parse_mode(toggle(prior, mode).unwrap_or(mode))?;
     if let Some(values) = requested {
         if matches!(profile, "air-only" | "reference" | "off") {
@@ -280,6 +290,8 @@ fn level(value: &str) -> Result<u8> {
 fn action(cmd: &str) -> Result<Value> {
     match cmd {
         "status" => (),
+        "demo-play" => demo::set(true)?,
+        "demo-stop" => demo::set(false)?,
         "mute" => {
             run("wpctl", &["set-mute", SINK, "toggle"])?;
         }
@@ -313,8 +325,9 @@ fn main() -> Result<()> {
             )?;
         }
         "serve" => web::serve()?,
+        "demo-worker" => demo::worker()?,
         "help" | "--help" | "-h" => println!(
-            "hifi-control web | status | eq-on | eq-off | air-on | air-off | off | mute | volume/0..100\nSelect eq, air-only or eq-air directly. Append /dB,dB,dB,dB,dB or /default to eq or eq-air."
+            "hifi-control web | status | demo-play | demo-stop | preset-prev | preset-next | eq-on | eq-off | air-on | air-off | off | mute | volume/0..100\nSelect eq, air-only or eq-air directly. Append /dB,dB,dB,dB,dB or /default to eq or eq-air."
         ),
         cmd => println!("{}", action(cmd)?),
     }

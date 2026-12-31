@@ -56,6 +56,9 @@ render = function()
     local detail = noctalia.tr("idle")
     if not sink or not sink.eligible then
       detail = noctalia.tr("unavailable")
+      if sink and sink.wireless then
+        detail = rate(sink.rate_hz) .. " · " .. noctalia.tr("stereo")
+      end
     elseif sink.running then
       if sink.active_filter_channels == 2 and sink.streams_into_filter > 0 then
         detail = noctalia.tr(sink.effective_profile or mode) .. "  ·  " .. rate(sink.filter_rate_hz) .. "  →  " .. rate(sink.rate_hz)
@@ -92,6 +95,15 @@ render = function()
     end
     effect("eq", data.eq_on, "eq_help")
     effect("air", data.air_on, "air_help")
+    table.insert(rows, ui.row({ align = "center", gap = 6 }, {
+      ui.button({ text = "‹", controlSize = "sm", enabled = not busy,
+        onClick = function() request("preset-prev") end }),
+      ui.label({ text = data.preset, fontWeight = "semibold", flexGrow = 1, maxLines = 1 }),
+      ui.button({ text = "›", controlSize = "sm", enabled = not busy,
+        onClick = function() request("preset-next") end }),
+      ui.button({ text = noctalia.tr(data.demo and "stop" or "play"), controlSize = "sm", enabled = not busy,
+        onClick = function() request(data.demo and "demo-stop" or "demo-play") end }),
+    }))
     table.insert(rows, ui.row({ align = "center", gap = 8 }, {
       ui.label({ text = busy and noctalia.tr("applying") or noctalia.tr("temporary"), color = "on_surface_variant", flexGrow = 1 }),
       ui.button({ text = (data.muted and noctalia.tr("unmute") or noctalia.tr("mute")) .. " · " .. tostring(data.volume or "—") .. "%",
@@ -101,7 +113,7 @@ render = function()
   elseif not failure then
     table.insert(rows, ui.label({ text = noctalia.tr("loading") }))
   end
-  panel.render(ui.column({ padding = 16, gap = 14, radius = 14, fill = "surface_container" }, rows))
+  panel.render(ui.column({ padding = 16, gap = 11, radius = 14, fill = "surface_container" }, rows))
 end
 
 function onOpen()

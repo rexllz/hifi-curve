@@ -1,4 +1,7 @@
 {
+  "play": "Play demo",
+  "stop": "Stop demo",
+  "stereo": "Effects inactive · Switch to Bluetooth stereo",
   "legacy": "Stop legacy processing",
   "title": "Hi-Fi Curve",
   "off": "Off",
@@ -21,6 +24,6 @@
   "eq-air": "EQ + Air",
   "air-only": "Air",
   "bypass": "Direct",
-  "eq_help": "Presets and five bands in Web UI",
+  "eq_help": "Use ‹ › to apply a preset",
   "air_help": "Neural high frequencies at 48 kHz"
 }

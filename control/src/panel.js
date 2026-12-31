@@ -7,13 +7,7 @@ let state, writing = false, dragging = false, sequence = 0;
 const title = s => ({"eq":"EQ","air-only":"Air","eq-air":"EQ + Air",bypass:"Direct",off:"Direct"})[s] || "Legacy · "+s;
 const khz = n => n ? (n/1000)+" kHz" : "—";
 
-// These are listening preferences. No measured headphone correction is implied.
-const presets = {
-  "Flat":[0,0,0,0,0], "Warm":[1.5,0.75,0,-0.5,-0.5],
-  "Bass boost":[2.5,0.5,0,0,0], "Vocal":[-0.5,-0.5,1.5,0.5,0],
-  "Soft treble":[0,0,0,-1.5,-1.25], "V-shape":[2,-0.5,-0.5,0.5,1.5],
-  "Open-ear":[1.5,0.5,0,-0.5,0], "Dialogue":[-1,-0.75,2,0.5,-0.5]
-};
+let chips=[];
 const centers=[130,350,2300,5000,10000], base=[.5,-.75,1,0,.5];
 const weights = s => s.saved_eq ? s.saved_eq.split(",").map(Number) : base;
 let draft = null, reset = false;
@@ -22,14 +16,15 @@ function edit(values,restore=false) {
   displayEq(state);
   controls();
 }
-const chips=Object.entries(presets).map(([name,gains])=>{
-  const button=document.createElement("button");
-  button.textContent=name;
-  button.disabled=true;
-  button.onclick=()=>edit(gains);
-  $("presets").append(button);
-  return [button,gains];
-});
+function initPresets(presets) {
+  chips=presets.map(([name,values])=>{
+    const button=document.createElement("button");
+    button.textContent=name;
+    button.onclick=()=>edit(values.split(",").map(Number));
+    $("presets").append(button);
+    return [button,values.split(",").map(Number)];
+  });
+}
 const bandsUI=centers.map((hz,index)=>{
   const label=document.createElement("label");
   label.className="row";
@@ -50,7 +45,7 @@ function displayEq(s) {
     input.value=db[i];
     output.textContent=(db[i]>0?"+":"")+Number(db[i]).toFixed(2)+" dB";
   });
-  $("eqStatus").textContent=draft?"Preview · not applied":s.eq_on?"Active":"Inactive";
+  $("eqStatus").textContent=draft?"Preview · not applied":s.preset+(s.eq_on?" · Selected":" · EQ off");
   $("eqNote").textContent="Large boosts may distort. Reduce boosts if you hear rough peaks.";
   $("apply").textContent=s.eq_on?"Apply EQ":"Enable EQ";
   chart(db,s.sink?.filter_rate_hz>=44100 ? s.sink.filter_rate_hz : 48000, !s.eq_on || !!draft);
@@ -93,6 +88,9 @@ function draw(s) {
   const routed = live && out.streams_into_filter>0 && out.active_filter_channels===2;
   const actual = out?.effective_profile || out?.profile;
   const hz = out?.filter_rate_hz;
+  if (!chips.length) initPresets(s.presets);
+  $("demo").textContent=s.demo?"Stop demo":"Play demo";
+  $("demo").setAttribute("aria-pressed",s.demo);
   $("name").textContent = s.name;
   $("live").textContent = live ? (routed ? "Processing" : "Direct playback") : "Idle";
   $("live").classList.toggle("active",live);
@@ -104,7 +102,7 @@ function draw(s) {
   $("legacy").hidden=!s.legacy;
   $("eq").checked=s.eq_on;
   $("air").checked=s.air_on;
-  $("hint").textContent = out?.wireless && !out.eligible ? "Bluetooth route excluded. Check for headset call mode and switch to stereo for music." :
+  $("hint").textContent = out?.wireless && !out.eligible ? "EQ and Air inactive on this Bluetooth output. Switch from calls to stereo for music." :
     !out?.eligible ? "Default route unavailable or excluded. Check the system audio panel." :
     p==="off" ? "Direct playback. Turn on EQ, Air or both." :
     !live ? title(p)+" selected. Start playback to check the actual rate." :
@@ -163,6 +161,7 @@ async function request(action="status") {
 for(const id of ["eq","air"]) {
   $(id).onchange=()=>request(id+($(id).checked?"-on":"-off"));
 }
+$("demo").onclick=()=>request(state.demo?"demo-stop":"demo-play");
 $("legacy").onclick=()=>request("off");
 $("mute").onclick=()=>request("mute");
 $("volume").oninput=e=>{ dragging=true; $("level").textContent=e.target.value+"%"; };
