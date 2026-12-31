@@ -64,3 +64,11 @@ A same-machine [automatic rerun](drop-auto-fit.csv) picked Vulkan and reproduced
 4dce073bd925cda962f867a2928fbbbb051dec3bf6a90cbe1aa49cc00d1e85d3  large.f32le
 aa18368086bc095a93d17e2590847b278fc538e35d6884e637b2ba13b72f51e4  linear.f32le
 ```
+
+## Additional recordings for the window study
+
+Two [new panels](../../training/studies/README.md#frozen-comparison) use the same pinned SoundSafari archive and source-page checks. We identified music and instrument recordings with lossless containers in the approximate range 0.95–26 MB. We excluded handles seen in the earlier training material and screened titles for covers, reused media and ambiguous sources. Source pages linked to CC0. Duration, rate, source ID and digest were checked, and no decoded reference excerpt exactly matched a prior adaptive excerpt. The files vary in origin and recording quality. Identical source audio edited by different uploaders could evade these checks.
+
+We sorted the 131 retained tracks by their file SHA-256. Positions 1, 4, 7 and so on form the [44-recording decision panel](supplementary.txt). The remaining positions form the [87-recording final check](independent.txt). Both files use `audit` so the trainer cannot select them for gradient steps. The unit test `audit_panels_are_disjoint_and_recreate_the_hash_split` checks separation across both files and the original manifest. None of these recordings is distributed with the project.
+
+The [65 ms research checkpoint](../../training/studies/README.md) uses the original training split, different features and a larger network. The desktop plugin does not ship or load it.

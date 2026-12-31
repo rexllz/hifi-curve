@@ -84,12 +84,14 @@ pub struct Track {
     pub path: String,
 }
 pub fn tracks(manifest: &Path) -> Vec<Track> {
+    parse_tracks(&fs::read_to_string(manifest).expect("read manifest"))
+}
+fn parse_tracks(contents: &str) -> Vec<Track> {
     let mut ids = BTreeSet::new();
     let mut hashes = BTreeSet::new();
     let mut handles = BTreeSet::new();
     let mut canonical = BTreeSet::new();
-    fs::read_to_string(manifest)
-        .expect("read manifest")
+    contents
         .lines()
         .filter(|s| !s.is_empty() && !s.starts_with('#'))
         .map(|s| {
@@ -196,6 +198,29 @@ pub fn read(root: &Path, id: &str, name: &str) -> Vec<Stereo> {
 #[cfg(test)]
 mod recipe_tests {
     use super::*;
+    #[test]
+    fn audit_panels_are_disjoint_and_recreate_the_hash_split() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../model/adaptive");
+        let read = |name: &str| fs::read_to_string(dir.join(name)).unwrap();
+        let base = read("sources.txt");
+        let first = read("supplementary.txt");
+        let last = read("independent.txt");
+        // One validation pass rejects repeated file hashes, IDs, archive
+        // handles and source page handles across all four old and two new sets.
+        let all = parse_tracks(&[&base[..], &first, &last].join("\n"));
+        assert_eq!(all.len(), 286 + 44 + 87);
+        let mut audit = parse_tracks(&first);
+        assert_eq!(audit.len(), 44);
+        let first_hashes: BTreeSet<_> = audit.iter().map(|t| t.sha.clone()).collect();
+        audit.extend(parse_tracks(&last));
+        assert_eq!(audit.len(), 131);
+        audit.sort_by(|a, b| a.sha.cmp(&b.sha));
+        for (i, track) in audit.iter().enumerate() {
+            assert_eq!(track.split, "audit");
+            assert_eq!(first_hashes.contains(&track.sha), i % 3 == 0);
+        }
+    }
+
     #[test]
     fn extra_training_variants_do_not_affect_the_evaluation_panel() {
         assert!(variants(false).eq(CASES.iter().copied()));
