@@ -35,6 +35,17 @@ probe=target/release/examples/session
 
 The first two stream a 10 kHz low-pass copy of the demo at 48 kHz. The probe waits for verified synthesis, samples route and activity about once per second, and checks the profiler's graph error counts. The third runs two independent clients. Air 2 holds synthesis during a mix. The fixture checks tone placement at both ends of this run. A sampled activity count is not the percentage of audio changed.
 
+### Reference runs
+
+Two simultaneous ten-minute runs used separate virtual servers on the same Linux x86-64 host with PipeWire 1.6.12 and WirePlumber 0.5.21. Each observed 600 active snapshots with `pw-top`. No tracked node reported an error.
+
+| Input | Virtual output | Quantum | Decision |
+| --- | ---: | ---: | --- |
+| One 48 kHz low-pass demo | 192 kHz wired | 1,024 frames | 598 verified route reads, 382 active at the sampled instant |
+| Firefox and SDL | 48 kHz | 256 frames | Mixed playback through EQ, Air 2 held |
+
+Neither run emitted a WirePlumber assertion during playback or orderly removal. In a separate stress test the deliberate controller and worker kills could still produce policy warnings. The [timing CSV](results/adaptive/timing.csv) includes 24 direct, Air 2 and EQ + Air 2 measurements. See the [CPU runs](adaptive.md#real-time-budget) for callback cost.
+
 ## Interpretation
 
 A 48 kHz input or a 192 kHz virtual output describes PCM clocks in the graph. These tests do not identify the original compressed file, verify a DAC display or measure headphones, Bluetooth transport, acoustic delay or quality preference. A game may use a different API, layout or policy. Use the optional [Wine probe](results.md#additional-compatibility-probes) with an isolated, trusted runtime for additional coverage.

@@ -180,14 +180,16 @@ The median of the 270 paired gains is **1.42 pp**. Each of the 18 recordings imp
 
 ## Real-time budget
 
-One warm release run on Linux x86-64 exercised active synthesis and EQ. [Raw CPU data](results/adaptive/cpu.csv) cover 129,513 blocks across six supported clocks. No block in this unpaced test exceeded its duration. Wall-clock compute time here excludes the audio server, drivers and device queues.
+Three warm release runs on Linux x86-64 exercised active synthesis and EQ. The [first run](results/adaptive/cpu.csv) covers 129,513 blocks across six supported clocks. The table uses this first run. No block in the [combined 388,539 measurements](results/adaptive/cpu-repeat.csv) exceeded its duration. The slowest block across the three runs took 259.21 µs. Wall-clock compute time here excludes the audio server, drivers and device queues.
 
 | Graph clock | Block frames | Mean compute | p99 | Fraction of one core's time | Added DSP delay |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| 44.1 kHz | 128 | 34.79 µs | 53.70 µs | 1.20% | 8.34 ms |
-| 48 kHz | 128 | 22.50 µs | 40.66 µs | 0.84% | 5.00 ms |
-| 96 kHz | 256 | 34.95 µs | 52.76 µs | 1.31% | 6.67 ms |
-| 192 kHz | 512 | 49.02 µs | 68.62 µs | 1.84% | 6.67 ms |
+| 44.1 kHz | 128 | 34.19 µs | 51.93 µs | 1.18% | 8.34 ms |
+| 48 kHz | 128 | 22.20 µs | 39.94 µs | 0.83% | 5.00 ms |
+| 88.2 kHz | 256 | 36.77 µs | 54.56 µs | 1.27% | 6.67 ms |
+| 96 kHz | 256 | 34.62 µs | 52.43 µs | 1.30% | 6.67 ms |
+| 176.4 kHz | 512 | 50.06 µs | 67.93 µs | 1.72% | 6.67 ms |
+| 192 kHz | 512 | 48.01 µs | 65.87 µs | 1.80% | 6.67 ms |
 
 The [private graph test](results/adaptive/timing.csv) measured 2.67 ms direct versus 7.67 ms with Adaptive at 48 kHz and 128 frames. At 192 kHz and 1,024 frames it measured 5.33 versus 12.00 ms. The same fixture checks browser and SDL playback, a 39 kHz pilot in the dry path, output changes, simulated Bluetooth and call exclusions. A 10 kHz low-pass demo exercises the detector while source and output both report 48 kHz.
 
