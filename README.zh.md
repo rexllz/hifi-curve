@@ -55,7 +55,7 @@ tar -xzf hifi-curve-0.4.1-linux-x86_64.tar.gz &&
 
 **从旧版升级？** 先关闭已打开的面板。如果在用 Noctalia 面板，请在 `--prebuilt` 后加上 `--noctalia`，一起更新。正在运行的滤镜需要[重新加载](docs/controls.md#source-and-upgrades)。
 
-1. 用舒适的音量播放一段熟悉的声音，在 **Current path** 确认是你的耳机。
+1. 用舒适的音量播放一段熟悉的声音，确认 **Default output** 下面显示的是你的耳机。
 2. 打开 **EQ**，会使用匹配到的耳机曲线或温和的默认曲线。想要更多低音可以试 **Warm**。**Flat** 会把五个频段归零。
 3. 点选 **Air+**，展开 **Demo**，按 **Play 10 kHz cut**，从头对比同一段声音。如果人声发尖，关掉它，保留 EQ。
 

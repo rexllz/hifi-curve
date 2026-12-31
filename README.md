@@ -55,7 +55,7 @@ Unsure about glibc? Run `getconf GNU_LIBC_VERSION`. For other Linux systems, [bu
 
 **Upgrading?** Close earlier dashboards first. If you use the Noctalia panel, add `--noctalia` after `--prebuilt` to update it too. A running filter needs a [reload](docs/controls.md#source-and-upgrades).
 
-1. Play something familiar at a comfortable volume. Check **Current path** for your headphones.
+1. Play something familiar at a comfortable volume. Check that **Default output** shows your headphones.
 2. Turn on **EQ** to use a matching headphone profile or a gentle default. Try **Warm** for more bass. **Flat** sets all five bands to zero.
 3. Select **Air+**, then open **Demo** and press **Play 10 kHz cut** to compare the same passage from the start. If voices sound sharp, turn it off and keep EQ.
 
