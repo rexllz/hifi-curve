@@ -254,3 +254,36 @@ fn unverified_routes_clear_overlap_immediately_without_losing_dry_or_eq() {
         }
     }
 }
+
+#[test]
+fn future_context_delay_tracks_each_dry_sample_and_resets() {
+    use hifi_curve::{adaptive::Context, neural::Stream};
+    let mut fx = Stream::lookahead(Network::bundled());
+    let delay = N + Context::DELAY;
+    assert_eq!(fx.latency(), delay);
+    for offset in [0, 17, 123] {
+        fx.reset();
+        fx.set_route(Route::default());
+        for i in 0..delay * 4 + offset {
+            let actual = fx.push(tone(i + offset));
+            let expected = i.checked_sub(delay).map_or([0.; 2], |j| tone(j + offset));
+            assert_eq!(actual, expected);
+        }
+    }
+    fx.reset();
+    fx.set_route(route(48000));
+    let mut changed = false;
+    for i in 0..delay * 8 + 19 {
+        let y = fx.push(tone(i));
+        if i < delay {
+            assert_eq!(y, [0.; 2]);
+        } else {
+            changed |= y != tone(i - delay);
+        }
+    }
+    assert!(changed);
+    fx.set_route(Route::default());
+    for i in delay * 8 + 19..delay * 11 {
+        assert_eq!(fx.push(tone(i)), tone(i - delay));
+    }
+}

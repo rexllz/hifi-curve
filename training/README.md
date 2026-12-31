@@ -62,6 +62,25 @@ Only train and dev produce feature caches. A row holds 256 features and 24 targe
 
 The selected checkpoint from the original GPU run came from epoch 4. The GPU-enabled automatic replay reproduced the same SHA-256 on the reference host. The [CPU log](../model/adaptive/drop-cpu-fit.csv) and [automatic log](../model/adaptive/drop-auto-fit.csv) include elapsed seconds from shuffling through validation in each epoch. They exclude downloads, data preparation, feature loading, backend calibration and writing the epoch checkpoint.
 
+## Compare more training audio and a longer prediction window
+
+The following switches are offline experiments. The ordinary live path stays causal. Start with a fresh work directory for each preparation recipe. The largest recipe needs about 100 GiB on disk and 10 GiB of free RAM. The extra files are training data only.
+
+```sh
+"$bin/prepare" "$manifest" "$work" --download --extended --varied
+"$bin/extract" "$manifest" "$work" --ahead
+"$bin/fit" "$manifest" "$work" "$work/ahead" --ahead --auto --dropout --balanced
+"$bin/evaluate" "$manifest" "$work" dev "$work/ahead/best.f32le" --ahead > "$work/dev-ahead.csv"
+"$bin/summarize" "$manifest" dev "$work/dev-ahead.csv"
+```
+
+- `--extended` permits up to 60 seconds from each training recording. All other partitions still use the first 20 seconds. FFmpeg can report an incomplete final stereo frame on training file 121768 in the extended run. Only complete frames enter processing.
+- `--varied` adds MP3 and AAC at 80 kb/s, Opus at 32 kb/s, two resampling cutoffs spread across recordings using their checksums, and an AAC pass on the higher cutoff. Evaluation always uses the same 16 conditions.
+- `--balanced` caps each training recording at eight batches of evenly spaced examples. `--guarded` softens the deficit label for target bands between −64 and −46 dB relative to the clean frame. Both leave validation examples untouched.
+- `--ahead` uses eight future hops (20 ms) when estimating the band envelope. Use this flag consistently for extraction, fitting and evaluation. The shared context keeps the same feature width, blending 25% trailing and 75% upcoming log power in the second set of spectral bins. The two checkpoint layouts have the same number of coefficients but different feature semantics. The evaluator compensates for the extra delay and flushes the tail before scoring.
+
+An improved fitting loss alone does not qualify a model for playback. Compare the complete development renders, edits to clean inputs and weak-treble material, large regressions and processing time before freezing a candidate.
+
 ## Replay the frozen test
 
 Only use a held-out split for a frozen estimator and renderer. Keep the reserve for a later independent evaluation. The commands below replay the checked-in weights. They do not replace them.

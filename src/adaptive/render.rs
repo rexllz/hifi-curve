@@ -92,8 +92,13 @@ impl Processor {
         };
         extended
     }
-    pub fn residual(&mut self, z: &Frame, out: &mut Frame) -> bool {
-        let obs = self.history.observe(z);
+    pub fn residual(
+        &mut self,
+        z: &Frame,
+        out: &mut Frame,
+        future: Option<&super::Context>,
+    ) -> bool {
+        let mut obs = self.history.observe(z);
         if obs.level < FLOOR {
             self.quiet = self.quiet.saturating_add(1);
             if self.quiet >= 24 {
@@ -119,6 +124,9 @@ impl Processor {
         if hz >= cap || cap <= 8000 {
             self.gains.fill(0.);
             return self.finish(State::DeviceLimit, Some(hz));
+        }
+        if let Some(future) = future {
+            future.apply(&mut obs.input);
         }
         let prediction = self.network.predict(&obs.input);
         // A low-rate stream can corroborate an edge. Many damaged sources

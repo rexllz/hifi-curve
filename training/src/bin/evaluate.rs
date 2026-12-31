@@ -84,7 +84,7 @@ fn measure(reference: &[Stereo], dry: &[Stereo], wet: &[Stereo]) -> String {
     )
 }
 
-fn evaluate(root: &Path, t: &Track, model: Option<&Arc<Network>>) -> Vec<String> {
+fn evaluate(root: &Path, t: &Track, model: Option<&Arc<Network>>, ahead: bool) -> Vec<String> {
     air_training::pair_key(root, t);
     let clean = read(root, &t.id, "clean");
     let mut rows = Vec::new();
@@ -92,7 +92,14 @@ fn evaluate(root: &Path, t: &Track, model: Option<&Arc<Network>>) -> Vec<String>
         let damaged = read(root, &t.id, case);
         let (lag, corr) = alignment(&clean, &damaged);
         let size = damaged.len().min(clean.len());
-        let mut stream = model.map_or_else(Stream::default, |m| Stream::adaptive(m.clone()));
+        let mut stream = model.map_or_else(Stream::default, |m| {
+            if ahead {
+                Stream::lookahead(m.clone())
+            } else {
+                Stream::adaptive(m.clone())
+            }
+        });
+        let delay = stream.latency();
         stream.set_route(Route {
             source_hz: Some(48000),
             streams: 1,
@@ -106,15 +113,15 @@ fn evaluate(root: &Path, t: &Track, model: Option<&Arc<Network>>) -> Vec<String>
         for (i, x) in damaged[..size]
             .iter()
             .copied()
-            .chain(std::iter::repeat_n([0.; 2], N))
+            .chain(std::iter::repeat_n([0.; 2], delay))
             .enumerate()
         {
             let v = stream.push(x);
-            if i >= N {
+            if i >= delay {
                 wet.push(v);
             }
             if (i + 1).is_multiple_of(HOP)
-                && i < size
+                && (delay - N..size + delay - N).contains(&i)
                 && let Some(report) = stream.report()
             {
                 active += usize::from(report.state == State::Extending);
@@ -142,10 +149,10 @@ fn main() {
     assert!(
         (args.len() == 5
             || (args.len() == 6
-                && args[5] == "--linear"
+                && matches!(args[5].as_str(), "--linear" | "--ahead")
                 && !matches!(args[4].as_str(), "bundled" | "classic")))
             && matches!(args[3].as_str(), "dev" | "test" | "reserve" | "audit"),
-        "evaluate MANIFEST WORKDIR SPLIT bundled|classic|CHECKPOINT [--linear]"
+        "evaluate MANIFEST WORKDIR SPLIT bundled|classic|CHECKPOINT [--linear|--ahead]"
     );
     let manifest = tracks(Path::new(&args[1]));
     let root = Path::new(&args[2]);
@@ -162,12 +169,13 @@ fn main() {
             Some(Arc::new(weights.unwrap()))
         }
     };
+    let ahead = args.get(5).is_some_and(|s| s == "--ahead");
     let items: Vec<_> = manifest.iter().filter(|t| t.split == args[3]).collect();
     assert!(!items.is_empty());
     println!("{}", air_training::CSV_HEADER);
     let rows: Vec<_> = items
         .par_iter()
-        .map(|t| evaluate(root, t, model.as_ref()))
+        .map(|t| evaluate(root, t, model.as_ref(), ahead))
         .collect();
     for row in rows.into_iter().flatten() {
         println!("{row}");

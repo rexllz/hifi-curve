@@ -1,8 +1,8 @@
-//! Cache causal features for train and dev only. No test or reserve audio
+//! Cache current or lookahead features for train and dev only. No test or reserve audio
 //! enters the fitter, the training loss, or checkpoint selection.
-use air_training::{CASES, ROW, Track, alignment, feature_path, read, tracks};
+use air_training::{ROW, Track, alignment, feature_path, pair_key, read, tracks, variants};
 use hifi_curve::{
-    adaptive::{History, Observation, Predictions, START, TARGETS},
+    adaptive::{Context, History, Observation, Predictions, START, TARGETS},
     neural::{FLOOR, HOP, N, Stft},
 };
 use rayon::prelude::*;
@@ -29,9 +29,9 @@ fn label(clean: &Observation, damaged: &Observation) -> Predictions {
     }
     y
 }
-fn process(root: &Path, track: &Track) {
+fn process(root: &Path, track: &Track, ahead: bool) {
     let id = &track.id;
-    let dst = feature_path(root, track);
+    let dst = feature_path(root, track, ahead);
     if fs::metadata(&dst).is_ok_and(|m| m.len() > 0 && m.len().is_multiple_of((4 * ROW) as u64)) {
         return;
     }
@@ -47,7 +47,8 @@ fn process(root: &Path, track: &Track) {
         .collect();
     let mut count = 0;
     let stride = if track.split == "dev" { 16 } else { 10 };
-    for (index, &case) in CASES.iter().enumerate() {
+    let varied = pair_key(root, track).ends_with(" varied");
+    for (index, case) in variants(varied).enumerate() {
         let x = read(root, id, case);
         let (lag, score) = alignment(&clean, &x);
         // A one or two sample phase shift can result from codec filtering.
@@ -57,10 +58,25 @@ fn process(root: &Path, track: &Track) {
             continue;
         }
         let mut h = History::default();
-        for (j, (frame, target)) in x.windows(N).step_by(HOP).zip(&reference).enumerate() {
-            let z = h.observe(&fft.analyze(frame));
+        let mut context = ahead.then(Context::default);
+        let skip = if ahead { Context::HOPS } else { 0 };
+        for (step, frame) in x.windows(N).step_by(HOP).enumerate() {
+            let mut spectrum = fft.analyze(frame);
+            if let Some(ctx) = &mut context {
+                ctx.rotate(&mut spectrum);
+            }
+            let Some(j) = step.checked_sub(skip) else {
+                continue;
+            };
+            let Some(target) = reference.get(j) else {
+                break;
+            };
+            let mut z = h.observe(&spectrum);
             if (j + 3 * index) % stride != 0 || target.level < FLOOR || z.level < FLOOR {
                 continue;
+            }
+            if let Some(ctx) = &context {
+                ctx.apply(&mut z.input);
             }
             let label = label(target, &z);
             let mut bytes = [0u8; 4 * ROW];
@@ -83,11 +99,15 @@ fn process(root: &Path, track: &Track) {
 }
 fn main() {
     let args: Vec<_> = env::args().collect();
-    assert_eq!(args.len(), 3, "extract MANIFEST WORKDIR");
+    let ahead = args.get(3).is_some_and(|s| s == "--ahead");
+    assert!(
+        args.len() == 3 || (ahead && args.len() == 4),
+        "extract MANIFEST WORKDIR [--ahead]"
+    );
     let root = Path::new(&args[2]);
     fs::create_dir_all(root.join("features")).unwrap();
     tracks(Path::new(&args[1]))
         .par_iter()
         .filter(|t| matches!(t.split.as_str(), "train" | "dev"))
-        .for_each(|track| process(root, track));
+        .for_each(|track| process(root, track, ahead));
 }

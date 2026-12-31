@@ -17,6 +17,55 @@ pub const PER_BAND: usize = 5;
 pub type Features = [f32; INPUT];
 pub type Predictions = [f32; OUTPUT];
 
+/// An offline comparison and an optional prediction window use the same
+/// eight future 2.5 ms hops. Storage is allocated once at construction.
+pub struct Context {
+    frames: Vec<Frame>,
+    oldest: usize,
+}
+
+impl Default for Context {
+    fn default() -> Self {
+        Self {
+            frames: vec![[[Default::default(); crate::neural::BINS]; 2]; Self::HOPS],
+            oldest: 0,
+        }
+    }
+}
+impl Context {
+    pub const HOPS: usize = 8;
+    pub const DELAY: usize = Self::HOPS * crate::neural::HOP;
+
+    /// Exchange the next observation for the one now due for synthesis.
+    pub fn rotate(&mut self, frame: &mut Frame) -> usize {
+        let pos = self.oldest;
+        std::mem::swap(&mut self.frames[pos], frame);
+        self.oldest = (pos + 1) % Self::HOPS;
+        pos
+    }
+    pub fn apply(&self, features: &mut Features) {
+        // Retain the instantaneous bins, historical band contrasts and
+        // stereo cues. Blend past and upcoming normalized log power.
+        let mut power = [0.; BINS];
+        for frame in self.frames[self.oldest..]
+            .iter()
+            .chain(&self.frames[..self.oldest])
+        {
+            for (i, bin) in power.iter_mut().enumerate() {
+                *bin += frame[0][i].norm_sqr() + frame[1][i].norm_sqr();
+            }
+        }
+        let total = power.iter().sum::<f32>().max(1e-14);
+        for (old, new) in features[BINS..2 * BINS].iter_mut().zip(power) {
+            *old = 0.25 * *old + 0.75 * bin_feature(new / total);
+        }
+    }
+}
+
+fn bin_feature(p: f32) -> f32 {
+    ((p.max(1e-9).log10() + 5.) / 3.).clamp(-1.5, 1.5)
+}
+
 /// Spend only available sample headroom on the new signal. The shared
 /// scalar leaves the dry stereo frame alone, including a pre-existing peak.
 #[inline]
@@ -66,7 +115,6 @@ impl History {
         // 60 ms of trailing evidence, updated every 120 samples at 48 kHz.
         let alpha = if self.fresh { 1. } else { 0.040_810_544 };
         self.fresh = false;
-        let bin_feature = |p: f32| ((p.max(1e-9).log10() + 5.) / 3.).clamp(-1.5, 1.5);
         for (i, v) in self.bins.iter_mut().enumerate() {
             let now = z[0][i].norm_sqr() + z[1][i].norm_sqr();
             side += (z[0][i] - z[1][i]).norm_sqr();

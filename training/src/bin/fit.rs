@@ -31,20 +31,50 @@ impl Rng {
     }
 }
 
-fn load(root: &Path, manifest: &[Track], split: &str, key: &mut Sha256) -> Vec<[f32; ROW]> {
+#[derive(Default, Clone, Copy)]
+struct Dataset {
+    ahead: bool,
+    balanced: bool,
+    guarded: bool,
+}
+
+fn load(
+    root: &Path,
+    manifest: &[Track],
+    split: &str,
+    recipe: Dataset,
+    key: &mut Sha256,
+) -> Vec<[f32; ROW]> {
     assert!(matches!(split, "train" | "dev"));
     let mut data = Vec::new();
     for track in manifest.iter().filter(|t| t.split == split) {
-        let bytes = fs::read(feature_path(root, track)).expect("run extract first");
+        let bytes = fs::read(feature_path(root, track, recipe.ahead)).expect("run extract first");
         key.update((bytes.len() as u64).to_le_bytes());
         key.update(&bytes);
         assert!(bytes.len().is_multiple_of(ROW * 4) && !bytes.is_empty());
-        for row in bytes.as_chunks::<{ 4 * ROW }>().0 {
+        let rows = bytes.as_chunks::<{ 4 * ROW }>().0;
+        // Keep a long recording from dominating the shuffled batches. Pick
+        // an evenly spaced subset across conditions, never repeat short clips.
+        let count = if split == "train" && recipe.balanced {
+            rows.len().min(BATCH * 8)
+        } else {
+            rows.len()
+        };
+        for index in 0..count {
+            let row = &rows[index * rows.len() / count];
             let mut values = [0.; ROW];
             for (v, b) in values.iter_mut().zip(row.as_chunks::<4>().0) {
                 *v = f32::from_le_bytes(*b);
             }
             assert!(values.iter().all(|v| v.is_finite()));
+            if split == "train" && recipe.guarded {
+                // Penalize guessing a deficit where the clean target itself
+                // is extremely quiet. Leave the dev scoring targets unchanged.
+                for i in 0..TARGETS {
+                    let db = 24. * values[INPUT + i] - 42.;
+                    values[INPUT + TARGETS + i] *= ((db + 64.) / 18.).clamp(0., 1.);
+                }
+            }
             data.push(values);
         }
     }
@@ -378,8 +408,11 @@ fn main() {
                     | "--auto"
                     | "--dropout"
                     | "--augment"
+                    | "--ahead"
+                    | "--balanced"
+                    | "--guarded"
             )),
-        "fit MANIFEST WORKDIR RUN_DIR [--linear] [--pilot] [--resume] [--auto|--cpu|--gpu] [--dropout] [--augment]"
+        "fit MANIFEST WORKDIR RUN_DIR [--linear] [--pilot] [--resume] [--auto|--cpu|--gpu] [--dropout] [--augment] [--ahead] [--balanced] [--guarded]"
     );
     let linear = args.iter().any(|s| s == "--linear");
     let pilot = args.iter().any(|s| s == "--pilot");
@@ -431,8 +464,25 @@ fn main() {
     if augment {
         key.update(b"augment");
     }
-    let train = load(root, &manifest, "train", &mut key);
-    let dev = load(root, &manifest, "dev", &mut key);
+    let ahead = args[4..].iter().any(|s| s == "--ahead");
+    if ahead {
+        key.update(b"ahead");
+    }
+    let balanced = args[4..].iter().any(|s| s == "--balanced");
+    let guarded = args[4..].iter().any(|s| s == "--guarded");
+    if balanced {
+        key.update(b"balanced-v1");
+    }
+    if guarded {
+        key.update(b"guarded-v1");
+    }
+    let data = Dataset {
+        ahead,
+        balanced,
+        guarded,
+    };
+    let train = load(root, &manifest, "train", data, &mut key);
+    let dev = load(root, &manifest, "dev", data, &mut key);
     let key = key.finalize();
     let mut model = Fit::new(linear);
     let mut history = if resume {

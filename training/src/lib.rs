@@ -9,6 +9,7 @@ use std::{
 
 pub const RATE: usize = 48000;
 pub const SECONDS: usize = 20;
+pub const EXTENDED_SECONDS: usize = 60;
 pub const ROW: usize = hifi_curve::adaptive::INPUT + hifi_curve::adaptive::OUTPUT;
 pub const CSV_HEADER: &str = "split,id,case,frames,lag,correlation,edge_hz,active_pct,delta_db,delta_peak,new_overflows,low_delta_db,ref8_db,dry8_error_pct,wet8_error_pct,ref12_db,dry12_error_pct,wet12_error_pct";
 
@@ -64,6 +65,16 @@ pub const CASES: &[&str] = &[
     "lp11",
     "lp16",
 ];
+
+// Additional training conditions deliberately outside the fixed test panel.
+pub const EXTRA: &[&str] = &["mp380", "aac80", "opus32", "lp_lo", "lp_hi", "lp_aac"];
+
+pub fn variants(varied: bool) -> impl Iterator<Item = &'static str> {
+    CASES
+        .iter()
+        .chain(if varied { EXTRA } else { &[] })
+        .copied()
+}
 
 #[derive(Clone)]
 pub struct Track {
@@ -140,17 +151,22 @@ pub fn pair_key(root: &Path, t: &Track) -> String {
         .split_once(' ')
         .expect("run prepare to update PCM cache");
     assert_eq!(source, t.sha, "cached recording changed, rerun prepare");
-    assert_eq!(recipe.len(), 64);
+    let code = recipe.strip_suffix(" varied").unwrap_or(recipe);
+    assert!(code == recipe || t.split == "train");
+    assert_eq!(code.len(), 64);
     stamp
 }
 
-pub fn feature_path(root: &Path, t: &Track) -> PathBuf {
+pub fn feature_path(root: &Path, t: &Track, ahead: bool) -> PathBuf {
     assert!(matches!(t.split.as_str(), "train" | "dev"));
     let mut key = Sha256::new();
     key.update(pair_key(root, t));
     key.update(include_bytes!("bin/extract.rs"));
     // Bump the schema for changes to the shared DSP feature definitions.
     key.update(b"air-features-v1");
+    if ahead {
+        key.update(b"ahead-8-v1");
+    }
     root.join("features")
         .join(format!("{}-{}-{:x}", t.split, t.id, key.finalize()))
 }
@@ -171,8 +187,22 @@ pub fn read(root: &Path, id: &str, name: &str) -> Vec<Stereo> {
         .collect();
     assert!(
         x.len() >= RATE
-            && x.len() <= RATE * (SECONDS + 2)
+            && x.len() <= RATE * (EXTENDED_SECONDS + 2)
             && x.as_flattened().iter().all(|s| s.is_finite())
     );
     x
+}
+
+#[cfg(test)]
+mod recipe_tests {
+    use super::*;
+    #[test]
+    fn extra_training_variants_do_not_affect_the_evaluation_panel() {
+        assert!(variants(false).eq(CASES.iter().copied()));
+        assert_eq!(variants(true).count(), CASES.len() + EXTRA.len());
+        assert_eq!(
+            variants(true).collect::<BTreeSet<_>>().len(),
+            variants(true).count()
+        );
+    }
 }
