@@ -25,6 +25,20 @@ Eight settings passed. All used Coded and Light. The small differences do not es
 
 The three [earlier panels](distribution.md#external-check) are regression tests. Check the fixed detector and shaper together against the decoded input, without EQ, Air 2 or Film. For each of 264 earlier recordings as a group, 37 treble clips as a group and 69 instrument recordings as a group, require positive means at both Opus rates and in both bands. Require zero losses of 1 pp or more in either band on qualifying damaged examples, zero new sample overs, and no edits above −60 dB on original or weak-treble controls. A passing result would require additional recordings, a comparison to the current Film path, a streaming cost and parity check, and listening tests.
 
+## Outcome
+
+**Keep this model offline.** Selection was frozen in `dfe9ace`. The complete development render reproduced all 3,712 rows exactly. Each Opus column lists the mean reduction in error at 12–20 / 8–20 kHz in pp. Counts compare the 12–20 kHz result with decoded input for every eligible damaged variant, using 1 pp in either direction as the reporting threshold.
+
+| Panel | Opus 48 | Opus 96 | Better / small / worse |
+| --- | ---: | ---: | ---: |
+| [Earlier 196/264](../../docs/results/adaptive/detector-recheck.csv) | +0.906 / +0.571 | +0.542 / +0.233 | 123 / 2,817 / 0 |
+| [Treble 32/37](../../docs/results/adaptive/detector-treble.csv) | +0.859 / +0.536 | +0.528 / +0.222 | 19 / 461 / 0 |
+| [Instruments 60/69](../../docs/results/adaptive/detector-instruments.csv) | +1.499 / +1.141 | +1.043 / +0.671 | 67 / 831 / 2 |
+
+The 12–20 kHz means over all 15 variants were +0.099, +0.094 and +0.173 pp. Each median was zero. The test retained 3, 0 and 13 time-alignment warnings, respectively. There were no new sample overs. Weak-reference edits never exceeded −72.41 dB. Of 370 unencoded clips, 359 stayed at the numerical floor. One exceeded the −60 dB ceiling at −59.45 dB.
+
+The prior projection failures on glass and balloon sounds no longer crossed the 1 pp threshold. A Thai gong and a tambourine finger roll lost 1.19 and 1.45 pp at 12–20 kHz with Opus 96. Neither had an estimated timing offset. The change relative to the input was −74.17 dB on the gong and −22.92 dB on the tambourine. Similar spectral scores can describe very different edit strengths. There were no losses of 1 pp or more at 8–20 kHz.
+
 ## Reproduce
 
 Follow the [transient build](transient.md#reproduce) on `116457c`. Apply [detector.patch](detector.patch) after all four earlier patches. Its SHA-256 is `b375804ac09f2e9333715d038eebf000f642137bce2bbd938d9f6062f9ef7584`. Use `gpu,guarded,projection` for Coded, adding `change` for Change and `wide` for the wider fitter only. Use the original short and varied preparation commands, independent work directories and the [same training flags](fullband.md#reproduce). The selected detector uses `--auto --dropout --weighted`. Restoring with `--resume` should preserve the checkpoint. To evaluate the MIT-licensed frozen pair, keep the manifest and directory layout of the [projection audit](distribution.md#reproduce) and replace the rendering step.
