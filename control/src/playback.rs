@@ -444,7 +444,7 @@ pub fn describe(node: &Value) -> Value {
 
 pub fn bar(play: &Value, others: &[Value]) -> Value {
     let mut tips = vec![
-        json!(["Hi-Fi Curve", play["detail"]]),
+        json!(["Otofex", play["detail"]]),
         json!(["Playback", play["reason"]]),
     ];
     if let Some(label) = play["transport"].as_str() {

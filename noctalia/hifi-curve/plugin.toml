@@ -1,6 +1,6 @@
 id = "rexllz/hifi-curve"
-name = "Hi-Fi Curve"
-version = "0.4.0"
+name = "Otofex"
+version = "0.4.1"
 plugin_api = 60
 author = "rexllz"
 license = "MIT"

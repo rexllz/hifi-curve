@@ -28,6 +28,7 @@
     get("demoTitle").click();
     await request();
     expected(!changes.length && get("demo").getClientRects().length, "poll closed demo or started playback");
+    expected(get("version").textContent===mockSample.control_version, "incorrect dashboard version");
     for (const id of ["demo","demo","limited"]) {
       get(id).click();
       await applied();

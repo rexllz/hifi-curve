@@ -50,7 +50,7 @@ fn launch_page(dir: &Path, origin: &str, key: &str) -> Result<NamedTempFile> {
     // Both values are generated here from a loopback socket and hex digits.
     write!(
         page,
-        r#"<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Hi-Fi Curve</title><script>location.replace("{origin}/#{key}")</script>"#
+        r#"<!doctype html><meta charset="utf-8"><meta name="referrer" content="no-referrer"><title>Otofex</title><script>location.replace("{origin}/#{key}")</script>"#
     )?;
     page.flush()?;
     Ok(page)

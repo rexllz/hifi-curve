@@ -14,7 +14,7 @@ Once per block the adapter checks for a changed word. The bandpass filters alway
 
 ## Routing
 
-Hi-Fi Curve binds only playback nodes. On a sink event, the controller reads media class, device association, channel count and position, virtual status and the current graph's object number. It never uses a hardware serial number, program name, window title or a list of devices. A monitor or microphone source is never opened by the installed software.
+Otofex binds only playback nodes. On a sink event, the controller reads media class, device association, channel count and position, virtual status and the current graph's object number. It never uses a hardware serial number, program name, window title or a list of devices. A monitor or microphone source is never opened by the installed software.
 
 A [WirePlumber smart filter](https://pipewire.pages.freedesktop.org/wireplumber/policies/smart_filters.html) is inserted in front of each eligible sink. The capture side of this **playback** filter is a virtual audio sink. Its target is the physical node's ephemeral `object.serial`, so explicit device choices and the default device can both work. The passive return stream is tied to the same object. Devices can disappear and return with different object numbers. A mono or surround device is left alone. No special rule singles out a browser or game.
 

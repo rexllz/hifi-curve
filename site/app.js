@@ -9,7 +9,7 @@
   for (const item of all("[data-zh]")) item.dataset.en = item.textContent;
   for (const item of all("[data-label-zh]")) item.dataset.labelEn = item.getAttribute("aria-label");
   const alt = $("screen").alt;
-  let scene = "video", preset = 0;
+  let scene = "video", preset = 0, mode = "Air+";
   let audio, gain, current, tail, frame = 0, requestNo = 0, selected = 0;
   const cache = [];
   const playButtons = all("[data-clip]");
@@ -22,7 +22,7 @@
     const example = sampleCase();
     $("inputLabel").textContent = example.id === "cut" ? tr("10 kHz cut","截掉高频") : tr("Decoded","压缩后");
     $("fraction").textContent = example.identical ? tr("A = B · unchanged","A = B · 原样通过") :
-      tr("Air 2 active ", "Air 2 参与 ") + example.activity.toFixed(1) + "%";
+      tr("Air+ active ", "Air+ 参与 ") + example.activity.toFixed(1) + "%";
   }
   function drawPlot() {
     audioCaption();
@@ -226,36 +226,36 @@
     idle: ["Paused","暂停播放"]
   };
   const reasons = {
-    film: ["Air 2 Film is active", "Air 2 Film 正在补高频",
+    film: ["Film is active", "Film 正在补高频",
       "A second model uses the next few frames to refine the added treble. It can reduce it, leave it out or add a little more.",
       "第二个模型会多听后面一小段，再决定哪些高频需要少补、不补，或者多补一点。"],
     direct: ["Direct playback", "系统直连",
-      "Both switches are off. The session filters are removed. The operating system can still mix or resample audio.",
-      "两个开关都关闭，移除本次会话的滤镜。操作系统仍可能进行混音或重采样。"],
+      "EQ and treble enhancement are off. The session filters are removed. The operating system can still mix or resample audio.",
+      "EQ 和高频增强已关闭，移除本次会话的滤镜。操作系统仍可能进行混音或重采样。"],
     eq: ["Only EQ is on", "只调音色",
-      "The five-band equalizer is active. Air 2 adds no treble or buffering.",
-      "五段均衡器正在工作。Air 2 已关闭，没有额外的高频合成或缓冲。"],
-    extending: ["Air 2 is active", "Air 2 正在补高频",
-      "This example has one stereo stream with a clear cutoff. Air 2 estimates a small addition from the remaining frequencies.",
-      "示例中只有一路双声道声音，高频有明显截断。Air 2 用还在的频段估计合适的补充量。"],
+      "The equalizer changes the tone without adding a playback buffer.",
+      "五段均衡器正在工作，没有额外的高频合成或缓冲。"],
+    extending: ["{mode} is active", "{mode} 正在补高频",
+      "This example has one stereo stream with a clear cutoff. {mode} estimates a small addition from the remaining frequencies.",
+      "示例中只有一路双声道声音，高频有明显截断。{mode} 用还在的频段估计合适的补充量。"],
     "no-gap": ["No obvious cutoff", "没有发现明显的高频截断",
-      "Air 2 keeps the original signal aligned and adds nothing. An enabled EQ still works. This can also happen on high-quality music.",
-      "Air 2 保持原声对齐，暂时不添加内容。已打开的 EQ 仍会工作。高品质音乐也常遇到这种情况。"],
+      "{mode} keeps the original signal aligned and adds nothing. An enabled EQ still works. This can also happen on high-quality music.",
+      "{mode} 保持原声对齐，暂时不添加内容。已打开的 EQ 仍会工作。高品质音乐也常遇到这种情况。"],
     uncertain: ["Keep a quiet passage intact", "不确定时保留原声",
-      "Some music naturally has little treble. In this example the cutoff is uncertain. Air 2 waits, and the session keeps the existing 44.1 kHz clock.",
-      "有些音乐本来就没有多少高频。此例中截频证据不足，Air 2 保持等待，系统继续使用 44.1 kHz。"],
-    mixed: ["Air 2 waits for a single stream", "等到只剩一路声音",
+      "Some music naturally has little treble. In this example the cutoff is uncertain. {mode} waits, and the session keeps the existing 44.1 kHz clock.",
+      "有些音乐本来就没有多少高频。此例中截频证据不足，{mode} 保持等待，系统继续使用 44.1 kHz。"],
+    mixed: ["{mode} waits for a single stream", "等到只剩一路声音",
       "Music and a game overlap. The model avoids treating the combined spectrum as one recording. It checks again when one stops.",
-      "音乐和游戏同时出声，混合频谱容易误判。Air 2 暂停补高频，等其中一路结束后重新判断。"],
+      "音乐和游戏同时出声，混合频谱容易误判。{mode} 暂停补高频，等其中一路结束后重新判断。"],
     communication: ["Let speech pass", "给通话让路",
-      "Communication or notification tags put Air 2 on hold. EQ can continue on this stereo output. The microphone is untouched.",
-      "音频被标记为通话或提示音，Air 2 暂停。双声道输出上的 EQ 可以继续。麦克风不参与处理。"],
+      "Communication or notification tags put {mode} on hold. EQ can continue on this stereo output. The microphone is untouched.",
+      "音频被标记为通话或提示音，{mode} 暂停。双声道输出上的 EQ 可以继续。麦克风不参与处理。"],
     indirect: ["A mixer may have combined sources", "经过了其他混音器",
-      "One connection can carry several apps or an earlier effect. When a player identifies itself as virtual or linked, Air 2 leaves the signal alone.",
-      "混音器的一路声音可能已经叠加了多个应用或经过其他音效。播放端标记为虚拟设备或关联节点时，Air 2 暂停补高频。"],
+      "One connection can carry several apps or an earlier effect. When a player identifies itself as virtual or linked, {mode} leaves the signal alone.",
+      "混音器的一路声音可能已经叠加了多个应用或经过其他音效。播放端标记为虚拟设备或关联节点时，{mode} 暂停补高频。"],
     "route-unknown": ["Wait for a verified route", "等待确认输入格式",
-      "If the input rate or stereo layout is unclear, Air 2 stays quiet. A valid stereo output can keep its selected EQ.",
-      "输入采样率或声道信息不明确时，Air 2 不补高频。只要输出双声道正常，仍可保留选中的 EQ。"],
+      "If the input rate or stereo layout is unclear, {mode} stays quiet. A valid stereo output can keep its selected EQ.",
+      "输入采样率或声道信息不明确时，{mode} 不补高频。只要输出双声道正常，仍可保留选中的 EQ。"],
     call: ["Headset call mode", "耳机进入蓝牙通话模式",
       "Both effects bypass this output. The Bluetooth call profile limits bandwidth. Check whether you can return to stereo playback after the call.",
       "这种输出直接播放，两个效果都不接入。通话协议本身限制了带宽，通话结束后可检查设备有没有切回双声道。"],
@@ -263,21 +263,22 @@
       "No stereo filter is attached to this multichannel output. A game already mixed to stereo can use the normal route.",
       "多声道输出不会接入这套双声道滤镜。如果游戏本来就混成双声道，可以走常规路径。"],
     unsupported: ["Unsupported processing clock", "当前处理频率不支持 Air",
-      "Air 2 skips synthesis at this clock. With EQ off, the filter passes the samples along. No extra Air buffer is used.",
-      "此时 Air 2 不工作，EQ 仍可独立使用。若 EQ 也关闭，滤镜传递原样本，不增加 Air 的缓冲。"],
+      "{mode} skips synthesis at this clock. With EQ off, the filter passes the samples along. No extra Air buffer is used.",
+      "此时 {mode} 不工作，EQ 仍可独立使用。若 EQ 也关闭，滤镜传递原样本，不增加 Air 的缓冲。"],
     idle: ["Nothing is playing", "正在等待播放",
       "Selected settings stay visible. The app waits for playback before reporting an input, an output rate or any added treble.",
-      "可以看到已经选择的设置。只有播放开始后，才能确认输入、输出采样率以及 Air 2 是否在工作。"]
+      "可以看到已经选择的设置。只有播放开始后，才能确认输入、输出采样率和当前生效的模式。"]
   };
   function drawRoute() {
-    const eq = $("toggleEQ").checked, air = $("toggleAir").checked;
-    const high = $("toggleHigh"), film = $("toggleFilm");
-    if (!air) film.checked = false;
-    film.disabled = !air;
+    const eq = $("toggleEQ").checked, air = mode !== "off";
+    const high = $("toggleHigh");
     if (!eq && !air) high.checked = false;
     high.disabled = !eq && !air;
-    const idx = Number(eq) + 2 * Number(air) + 4 * Number(high.checked) + 8 * Number(film.checked);
-    const path = guide.routes[scene][idx];
+    const idx = Number(eq) + 2 * Number(high.checked);
+    const path = guide.routes[scene][mode][idx];
+    for (const button of all(".routeModes button")) {
+      button.setAttribute("aria-pressed", String(button.dataset.mode === mode));
+    }
     all("#scenes button").forEach(b => b.setAttribute("aria-pressed", String(b.dataset.scene === scene)));
     $("badge").textContent = path.badge;
     $("badge").classList.toggle("warning", path.peak);
@@ -289,9 +290,9 @@
       tr("DSP delay ", "处理延时 ") + Number(path.delay.toFixed(2)) + " ms";
     $("ceiling").textContent = path.ceiling ?
       tr("Treble ceiling ", "合成上限 ") + path.ceiling + " kHz" : "";
-    const [title, titleZh, why, whyZh] = reasons[film.checked && path.state === "extending" ? "film" : path.state];
-    $("decision").querySelector("h3").textContent = tr(title,titleZh);
-    $("decision").querySelector("p").textContent = tr(why,whyZh);
+    const [title, titleZh, why, whyZh] = reasons[mode === "Film" && path.state === "extending" ? "film" : path.state];
+    $("decision").querySelector("h3").textContent = tr(title,titleZh).replaceAll("{mode}", mode);
+    $("decision").querySelector("p").textContent = tr(why,whyZh).replaceAll("{mode}", mode);
     let note = "";
     if (eq || air) {
       if (scene === "dac") note = tr(
@@ -305,14 +306,14 @@
         "此例的输出保持在 48 kHz。切到 USB 耳放示例，可以看到请求高采样率成功时的变化。");
       else if (["mixed","speech","relay","unknown"].includes(scene) && air) note =
         eq ? tr("EQ remains on.", "EQ 继续工作。") :
-          tr("Dry keeps the alignment delay. Switch Air 2 off to remove it.", "Dry 保留对齐延时。关闭 Air 2 可以移除这段缓冲。");
+          tr("Dry keeps the alignment delay. Clear the selected mode to remove it.", "Dry 保留对齐延时。取消已选模式即可移除这段缓冲。");
     }
-    if (film.checked && path.delay > 0) note = tr(
+    if (mode === "Film" && path.delay > 0) note = tr(
       "Film buffers all apps on this path even when treble is unchanged. Switch Film off for less delay.",
       "这条路径上的所有应用都会增加 Film 的缓冲，即使没有补高频。关闭 Film 可降低延时。");
     if (path.latencyNote) note = tr(
-      "The player has identified a game. Film still buffers its sound. Select regular Air 2 for a shorter delay or turn Air off for EQ alone.",
-      "播放器把这路声音标为游戏。Film 即使没有补高频，也会让游戏声音延后。切回普通 Air 2 可降低延时，关掉 Air 则可去掉这段缓冲。");
+      "The player has identified a game. Film still buffers its sound. Choose Air or Air+ for a shorter delay, or clear Film for EQ alone.",
+      "播放器把这路声音标为游戏。Film 即使没有补高频，也会让游戏声音延后。选 Air 或 Air+ 可降低延时，再点一次 Film 可去掉这段缓冲。");
     if (path.peak) note = tr(
       "The ! means the boost pushed a stereo frame past the limit. The guard reduced that frame. Try Flat or a smaller boost. Turn EQ off here to compare the badge.",
       "这里的 ! 表示 EQ 提升过多，触发了保护。程序只缩小超限的那一帧。可试试 Flat 或降低增益。关掉这里的 EQ，看看顶栏怎么变。");
@@ -345,7 +346,13 @@
     });
   }
   function setupExamples() {
-    for (const id of ["toggleEQ", "toggleAir", "toggleFilm", "toggleHigh"]) $(id).onchange = drawRoute;
+    for (const id of ["toggleEQ", "toggleHigh"]) $(id).onchange = drawRoute;
+    for (const button of all(".routeModes button")) {
+      button.onclick = () => {
+        mode = mode === button.dataset.mode ? "off" : button.dataset.mode;
+        drawRoute();
+      };
+    }
     for (const name of Object.keys(scenes)) {
       const b = document.createElement("button");
       b.type = "button";
@@ -374,7 +381,7 @@
   }
   function language() {
     document.documentElement.lang = zh ? "zh-CN" : "en";
-    document.title = tr("Hi-Fi Curve · Listen first","Hi-Fi Curve · Linux 桌面音效试听");
+    document.title = tr("Otofex · Listen first","Otofex · Linux 桌面音效试听");
     $("lang").textContent = tr("中文", "English");
     $("lang").lang = tr("zh-CN","en");
     for (const e of all("[data-zh]")) e.textContent = tr(e.dataset.en,e.dataset.zh);

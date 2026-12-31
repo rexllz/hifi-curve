@@ -1,7 +1,7 @@
 <!doctype html>
 <html lang="en"><head>
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Hi-Fi Curve · Playback</title>
+<title>Otofex · Playback</title>
 <style>
 *{box-sizing:border-box}
 :root{color-scheme:dark;--mint:#acedd2;--dim:#acc1b9;--edge:#304942;--ink:#eff8f4}
@@ -96,8 +96,11 @@ footer{justify-content:space-between}
 </style>
 <script src="/panel.js" defer></script></head>
 <body><main>
-<header><svg width="40" height="32" viewBox="0 0 40 32" aria-hidden="true"><path d="M3 14v5m7-12v18M17 2v28m7-19v10m7-15v20m7-13v6" fill="none" stroke="#acedd2" stroke-width="3.4" stroke-linecap="round"/></svg>
-<strong>Hi-Fi Curve</strong><small class="push" id="live">Connecting</small></header>
+<header><svg width="36" height="36" viewBox="0 0 88 88" fill="none" aria-hidden="true" stroke-linecap="round">
+<circle cx="44" cy="44" r="39" stroke="#8ef0c8" stroke-width="4"/>
+<path d="M21 39v10M32 30v28M44 21v46M56 31v26" stroke="#8ef0c8" stroke-width="5"/>
+<path d="M67 34v20M67 23v1" stroke="#f8ca82" stroke-width="5"/></svg>
+<strong>Otofex</strong><small id="version" title="Dashboard version"></small><small class="push" id="live">Connecting</small></header>
 <section>
 <div class="row"><div id="device"><div class="tag">Default output</div><h1 id="name">Reading device…</h1></div><button id="off" disabled>Turn off</button></div>
 <p id="notice" role="alert" hidden></p>

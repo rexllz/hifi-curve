@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'wasm-unsafe-eval'; style-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'">
-<title>Listening room · Hi-Fi Curve</title>
+<title>Listening room · Otofex</title>
 <style>
 :root{color-scheme:dark;--bg:#0d191b;--paper:#152426;--edge:#33484b;--ink:#f6f6ea;--soft:#b8cac7;--quiet:#93b0ae;--ice:#adf1d1;--gold:#ffd394;--deep:#102821;accent-color:var(--ice);font:16px/1.55 system-ui,sans-serif}
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--ink)}[hidden]{display:none!important}
@@ -47,7 +47,7 @@ footer{font-size:.82rem;padding-bottom:32px;overflow-wrap:anywhere}footer p{colo
 </style>
 </head>
 <body>
-<header><div class="mark"><svg viewBox="0 0 40 32" aria-hidden="true" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"><path d="M3 14v5m7-12v18M17 2v28m7-19v10m7-15v20m7-13v6"/></svg>Hi-Fi Curve</div>
+<header><div class="mark"><svg viewBox="0 0 44 44" fill="none" aria-hidden="true"><circle cx="22" cy="22" r="19" stroke="currentColor" stroke-width="2.4" stroke-opacity=".85"/><path d="M12.5 19.5v5M17 15v14M22 11v22M27 16v12" stroke="currentColor" stroke-width="2.8" stroke-linecap="round"/><path d="M31.5 17v10" stroke="#f8ca82" stroke-width="2.8" stroke-linecap="round"/><circle cx="31.5" cy="12" r="1.8" fill="#f8ca82"/></svg>Otofex</div>
 <div class="row"><span class="badge" data-t="privacy"></span><button id="lang"></button></div></header>
 <main>
 <div class="title"><div><h1 data-t="heading"></h1><p id="subtitle" data-t="sub"></p></div><div class="row"><button id="demo" data-t="sample"></button><label class="file">＋ <span data-t="open"></span><input id="file" type="file" accept="audio/*,.flac,.ogg,.opus,.m4a,.wav,.mp3"></label></div></div>
@@ -92,7 +92,7 @@ footer{font-size:.82rem;padding-bottom:32px;overflow-wrap:anywhere}footer p{colo
 <div class="box"><div><p class="over" data-t="guide"></p><h2 data-t="try"></h2><p id="instructions" data-t="instruction"></p></div><div><h3 data-t="before"></h3><p class="note" data-t="caution"></p><p class="note" data-t="blindnote"></p></div></div>
 <noscript>JavaScript and WebAssembly are required to process the audio on this device.</noscript>
 </main>
-<footer><p><a href="https://github.com/rexllz/hifi-curve" rel="noreferrer">GitHub</a> · <a href="https://rexllz.github.io/hifi-curve/" id="guide" rel="noreferrer" data-t="learn"></a> · <a href="https://github.com/rexllz/hifi-curve/blob/main/control/assets/README.md" rel="noreferrer">ADnova — minifunk (CC0)</a></p>
+<footer><p><a href="https://github.com/rexllz/otofex" rel="noreferrer">GitHub</a> · <a href="https://rexllz.github.io/otofex/" id="guide" rel="noreferrer" data-t="learn"></a> · <a href="https://github.com/rexllz/otofex/blob/main/control/assets/README.md" rel="noreferrer">ADnova — minifunk (CC0)</a></p>
 <p data-t="credit"></p><details><summary data-t="licenses"></summary><pre>@@LICENSES@@</pre></details></footer>
 <script>
 "use strict";
@@ -149,7 +149,7 @@ if(study){
   words.labActive=["65 ms activity","实验版工作占比"];
 }
 const t=key=>words[key][zh?1:0];
-document.documentElement.lang=zh?"zh-Hans":"en";document.title=t("heading")+" · Hi-Fi Curve";
+document.documentElement.lang=zh?"zh-Hans":"en";document.title=t("heading")+" · Otofex";
 document.querySelectorAll("[data-t]").forEach(el=>el.textContent=t(el.dataset.t));
 by("lang").textContent=zh?"English":"简体中文";
 by("lang").onclick=()=>{

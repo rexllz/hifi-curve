@@ -21,6 +21,7 @@ fn sample() -> Value {
         "air_hold":"communication","peak_guard_recent":true
     });
     json!({
+        "control_version":env!("CARGO_PKG_VERSION"),
         "name":"Test output", "output_ref":"42.107","profile":"eq-air",
         "volume":68,"adaptive":true,"film":true,"preferred_adaptive":true,
         "air_choices":playback::Renderer::Film.choices(true), "rate_note":crate::rate_note(&sink,true),

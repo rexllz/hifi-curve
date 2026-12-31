@@ -1,8 +1,8 @@
 # Listening room
 
-[Listen in English](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en) · [简体中文](https://rexllz.github.io/hifi-curve/listening-room.html?lang=zh)
+[Listen in English](https://rexllz.github.io/otofex/listening-room.html?lang=en) · [简体中文](https://rexllz.github.io/otofex/listening-room.html?lang=zh)
 
-The listening room embeds the Rust engine in WebAssembly, the [CC0 stereo loop](../control/assets/README.md), styles, scripts and license notices. For an offline copy, [download the complete HTML file](https://raw.githubusercontent.com/rexllz/hifi-curve/gh-pages/listening-room.html) and open it in a current browser. The separately installed [desktop dashboard](controls.md) controls the real session.
+The listening room embeds the Rust engine in WebAssembly, the [CC0 stereo loop](../control/assets/README.md), styles, scripts and license notices. For an offline copy, [download the complete HTML file](https://raw.githubusercontent.com/rexllz/otofex/gh-pages/listening-room.html) and open it in a current browser. The separately installed [desktop dashboard](controls.md) controls the real session.
 
 The current source uses the same names as the desktop controls. **Air** uses Classic, **Air+** uses Air 2, and **Film** adds a second stage. Earlier downloads may show the model names.
 
@@ -20,7 +20,7 @@ The LUFS and true-peak readings precede matching, volume and the short fades at 
 
 ## Compare Film with Air+
 
-[Listen to the two stages](https://rexllz.github.io/hifi-curve/listening-room.html?lang=en&compare=film) · [用同一段音频对比 Air+ 和 Film](https://rexllz.github.io/hifi-curve/listening-room.html?lang=zh&compare=film)
+[Listen to the two stages](https://rexllz.github.io/otofex/listening-room.html?lang=en&compare=film) · [用同一段音频对比 Air+ 和 Film](https://rexllz.github.io/otofex/listening-room.html?lang=zh&compare=film)
 
 A is the regular 5 ms renderer. B uses that renderer followed by the optional [Film stage](adaptive.md#film) at 90.33 ms total. Listen to the simulated cutoff, then choose **As recorded**. Try a short, familiar clip. Keep the same EQ on both sides with **EQ + Air+ → EQ + Film**. Set **Direct → Film** to hear the total change against the input. Each percentage shows how often that model added a signal. The loudness, peak and processing delay are shown separately for A and B. Both outputs start at the same sample in the browser. There is no video-sync test here.
 

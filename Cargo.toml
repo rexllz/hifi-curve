@@ -1,9 +1,9 @@
 [package]
 name = "hifi-curve"
-version = "0.4.0"
+version = "0.4.1"
 edition = "2024"
 rust-version = "1.89"
-description = "A low-latency, stereo-linked playback filter for PipeWire and WirePlumber"
+description = "Otofex stereo equalizer and treble enhancement for PipeWire and WirePlumber"
 license = "MIT"
 publish = false
 

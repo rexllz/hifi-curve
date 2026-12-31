@@ -1,6 +1,6 @@
 # Session controls
 
-Hi-Fi Curve includes a local dashboard, a command line and an optional Noctalia panel. They use the same installed engine. Start by closing any foreground `hifi-curve run`. Keep the physical output selected.
+Otofex includes a local dashboard, a command line and an optional Noctalia panel. They use the same installed engine. To keep upgrades from Hi-Fi Curve working, the archive prefix, executable names, `hifi-curve.service`, configuration paths and Noctalia ID `rexllz/hifi-curve` stay the same. Start by closing any foreground `hifi-curve run`. Keep the physical output selected.
 
 ## Install
 
@@ -8,30 +8,30 @@ Use Linux with PipeWire, WirePlumber including `wpctl`, systemd user services an
 
 ### Prebuilt bundle
 
-The prebuilt bundle targets x86-64 Linux with glibc 2.43 or newer. Check with `uname -m` and `getconf GNU_LIBC_VERSION`. Use the source build for other systems. Review the release and installer before running it. From a new download directory, run the following commands.
+The prebuilt bundle targets x86-64 Linux with glibc 2.43 or newer. Check with `uname -m` and `getconf GNU_LIBC_VERSION`. Use the source build for other systems. Review the release and installer before running it. This installs files for your user only and leaves login startup unchanged.
 
 Run in a fresh directory. This checks the archive against the published checksum before extracting it.
 
 ```sh
 (
 set -eu
-url=https://github.com/rexllz/hifi-curve/releases/download/v0.4.0
-file=hifi-curve-0.4.0-linux-x86_64.tar.gz
+url=https://github.com/rexllz/otofex/releases/download/v0.4.1
+file=hifi-curve-0.4.1-linux-x86_64.tar.gz
 curl -fLO "$url/$file"
 curl -fLO "$url/SHA256SUMS"
 grep "  $file$" SHA256SUMS | sha256sum -c -
 tar -xzf "$file"
-cd hifi-curve-0.4.0-linux-x86_64
+cd hifi-curve-0.4.1-linux-x86_64
 ./install.sh --prebuilt
 ~/.local/bin/hifi-control web
 )
 ```
 
-For the volume shortcut use `./install.sh --prebuilt --bind-volume` in that directory. The checksum verifies file integrity against this release. It is unsigned.
+If the Noctalia panel is already installed, use `./install.sh --prebuilt --noctalia` in the extracted directory to update it too. See [restarting active sessions](#source-and-upgrades) before reopening the dashboard. For the volume shortcut use `./install.sh --prebuilt --bind-volume` in that directory. The checksum verifies file integrity against this release. It is unsigned.
 
 ### Source and upgrades
 
-Use the [build prerequisites](../README.md#build-and-try). Choose one installer invocation from the checkout.
+Use the [build prerequisites](../README.md#build-from-source). Choose one installer invocation from the checkout.
 
 | Command | Result |
 | --- | --- |
@@ -62,7 +62,7 @@ Only use these commands if you want persistent processing. End the dashboard ses
 
 ## Web UI
 
-Run `~/.local/bin/hifi-control web`. Choose **Air**, **Air+** or **Film**. Click the highlighted mode again to turn off treble enhancement. EQ stays as you set it. With EQ off and no mode selected, playback is direct.
+Run `~/.local/bin/hifi-control web`. The header in both the dashboard and the Noctalia panel shows the version of `hifi-control`. Use `~/.local/bin/hifi-curve --version` to check the installed engine. Choose **Air**, **Air+** or **Film**. Click the highlighted mode again to turn off treble enhancement. EQ stays as you set it. With EQ off and no mode selected, playback is direct.
 
 | Button | Processing | Delay at 48 kHz |
 | --- | --- | ---: |
@@ -70,9 +70,9 @@ Run `~/.local/bin/hifi-control web`. Choose **Air**, **Air+** or **Film**. Click
 | Air+ | Air 2 adaptive model, with cutoff detection | 5 ms |
 | Film | Air 2 plus a second model with more context | 90.33 ms |
 
-The [0.4.0 binary bundle](https://github.com/rexllz/hifi-curve/releases/tag/v0.4.0) has the earlier layout. Enable its Air switch and select **Classic**, **Air 2** or **Film** respectively. Build from source for the single-row controls in these examples.
+The [0.4.0 binary bundle](https://github.com/rexllz/otofex/releases/tag/v0.4.0) has the earlier layout. Enable its Air switch and select **Classic**, **Air 2** or **Film** respectively. Upgrade the engine, dashboard and any installed panel together for the single row of buttons in 0.4.1.
 
-With high rates off, Classic runs only at 48 kHz and Air+ follows all six supported clocks. Unsupported Air clocks keep EQ if selected. The buttons show the request. **Current path** and **DSP delay** show the running route. An ≈ marks an estimate. The dashboard refreshes every two seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
+With high rates off, Classic runs only at 48 kHz and Air+ follows all six supported clocks. Unsupported Air clocks keep EQ if selected. The screenshots here use sample readings for illustration. The buttons show the request. **Current path** and **DSP delay** show the running route. An ≈ marks an estimate. The dashboard refreshes every two seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
 
 Enable **High rates** while EQ or Air is active to suggest a higher graph rate for capable wired devices. This also allows [CPU Air processing](design.md#multirate-air) at 44.1, 88.2, 96, 176.4 and 192 kHz. A Bluetooth link retains its negotiated transport. The preference follows effect toggles and preset edits until both effects are off. Selecting an exact CLI mode replaces the preference. The legacy `air` mode keeps its original behavior. Upgrade both the engine and controls before using multirate Air.
 
@@ -80,19 +80,19 @@ When no mode is selected, the dashboard's **Auto setup** enables EQ, [Air+](adap
 
 Every current Air renderer shows an activity bar and a synthesis ceiling. Air 2 and Film can also estimate a spectral edge. Classic reports its gate activity without estimating a cutoff. The ceiling describes the highest band the processor can add on this route. The percentage shows how often synthesis ran over roughly 200 ms. Neither value measures hearing, quality or volume. Regular Air 2 updates every 2.5 ms. Film evaluates a second stage roughly every 10.7 ms and reports the surviving edits on the delayed output. The panels sample status periodically.
 
-**How much is Air adding?** Hover over the bar, open the panel or look below the activity bar in the dashboard. In the screenshot, Air ran for 73% of the recent analysis steps, yet its added signal was 54 dB below the original. That is about one five-hundredth of the original's RMS amplitude. Nothing turned the track down by 54 dB. The level describes the extra sound only, measured before EQ. It cannot predict how much you will like the result.
+**How much is Air adding?** Hover over the bar, open the panel or look below the activity bar in the dashboard. In the illustrated example, Air ran for 73% of the recent analysis steps, yet its added signal was 54 dB below the original. That is about one five-hundredth of the original's RMS amplitude. Nothing turned the track down by 54 dB. The level describes the extra sound only, measured before EQ. It cannot predict how much you will like the result.
 
 The [meter](adaptive.md#reading-the-live-status) needs 200 ms of aligned output on a verified single-source route. A gap of a few milliseconds in processing no longer hides the Air badge when recent activity and a measured edit agree. An invalid route, another player or a call clears the reading. If the signal is too quiet or no measurable addition is present, the level can be blank. Switching EQ alone does not change this measurement.
 
 ![Classic active on a single 48 kHz stream with EQ](control-classic.png)
 
-**Film is a listening trial.** Its second model can soften, omit or strengthen an Air 2 addition. Select it only if you can accept **90–94 ms of DSP buffering in every filtered app**, even when the model is waiting or several streams are playing. A movie player may compensate. Check speech against the picture. Use **Air+** for interactive playback or if speech lags. The [listening room](https://rexllz.github.io/hifi-curve/listening-room.html?compare=film) aligns the alternatives for a listening test. It cannot demonstrate lip sync.
+**Film is a listening trial.** Its second model can soften, omit or strengthen an Air 2 addition. Select it only if you can accept **90–94 ms of DSP buffering in every filtered app**, even when the model is waiting or several streams are playing. A movie player may compensate. Check speech against the picture. Use **Air+** for interactive playback or if speech lags. The [listening room](https://rexllz.github.io/otofex/listening-room.html?compare=film) aligns the alternatives for a listening test. It cannot demonstrate lip sync.
 
 EQ edits, rate changes, Retry and Reload preserve Film. Turning Air off, selecting Auto setup or starting a new login clears the trial. Closing a panel leaves the session running. Film has no login-service option.
 
 ![Example dashboard with Air+ and Warm selected on a stereo output](control.png)
 
-The controls run a transient user service. A profile change stops any active installed Hi-Fi Curve service for this session. Clearing the selected mode and disabling EQ stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
+The controls run a transient user service. A profile change stops any active installed Otofex service for this session. Clearing the selected mode and disabling EQ stops processing and leaves login settings intact. Closing the dashboard leaves processing active. After three minutes without an authenticated request the dashboard server exits. Reopen it with the command above. To return to the saved login service, run `hifi-control off` then `systemctl --user start hifi-curve.service`. Use `hifi-curve on` only if you also want to enable autostart.
 
 When a foreground command such as `hifi-curve run eq --high-rate --eq=1.5,0.75,0,-0.5,-0.5` owns the filters, both UIs show its settings and lock effect changes. The demo and output volume remain available. Stop the foreground process with Ctrl+C to edit the session. New workers also publish the current EQ choice on the live bar tooltip. A worker from a prior build can lack these fields. Stop it and start the new build once.
 
@@ -198,7 +198,7 @@ If game audio crosses the Film buffer, the bar tooltip, panel and dashboard [sho
 
 ### When Bluetooth sounds like a phone call
 
-Open the panel or hover over the badge. The dashboard, panel and tooltip identify the Bluetooth transport and show its codec when available. A player can send 48 kHz stereo while a headset uses 16 kHz for a call. Check the output and profile together. A low-rate music file playing over a stereo connection is a different case. For a call profile, Hi-Fi Curve leaves playback direct, even if you selected EQ and Air for your session. After a call, select the stereo profile in your system sound settings if it did not return. The app leaves the microphone and profile selection alone.
+Open the panel or hover over the badge. The dashboard, panel and tooltip identify the Bluetooth transport and show its codec when available. A player can send 48 kHz stereo while a headset uses 16 kHz for a call. Check the output and profile together. A low-rate music file playing over a stereo connection is a different case. For a call profile, Otofex leaves playback direct, even if you selected EQ and Air for your session. After a call, select the stereo profile in your system sound settings if it did not return. The app leaves the microphone and profile selection alone.
 
 ![Virtual call profile with 48 kHz player PCM, 16 kHz output and MSBC](bluetooth-call.png)
 
