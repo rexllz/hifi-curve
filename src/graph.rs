@@ -213,6 +213,9 @@ impl Endpoint {
 #[derive(Default)]
 struct Graph {
     nodes: BTreeMap<u32, Endpoint>,
+    // A playback monitor can receive a copy without changing the return
+    // route. Keep just the registry IDs, never bind or inspect capture.
+    monitors: BTreeSet<u32>,
     links: BTreeMap<u32, (u32, u32, bool)>,
     ports: BTreeMap<u32, (u32, u32)>,
     workers: BTreeMap<u32, Worker>,
@@ -276,8 +279,7 @@ impl Graph {
         }
         let mut returned = BTreeSet::new();
         let mut filled = BTreeSet::new();
-        let mut inputs = BTreeSet::new();
-        let mut origins = BTreeSet::new();
+        let mut stereo = BTreeMap::<u32, (usize, BTreeSet<u32>, BTreeSet<u32>)>::new();
         for (&link, &(from, to, active)) in &self.links {
             if !active {
                 continue;
@@ -290,17 +292,20 @@ impl Graph {
                     } else {
                         path.incomplete_ports = true;
                     }
-                } else {
+                } else if !self.monitors.contains(&to) {
                     path.conflict = true;
                 }
             } else if Some(to) == path.input.map(|p| p.0) {
                 path.feeding.insert(from);
                 path.incoming += 1;
-                if let Some(&(origin, input)) = self.ports.get(&link) {
-                    origins.insert(origin);
-                    inputs.insert(input);
-                } else {
-                    path.incomplete_ports = true;
+                let ports = self.ports.get(&link);
+                path.incomplete_ports |= ports.is_none();
+                if self.nodes.get(&from).is_some_and(|p| p.negotiated_stereo) {
+                    let (count, origins, inputs) = stereo.entry(from).or_default();
+                    *count += 1;
+                    if let Some(&(origin, input)) = ports {
+                        path.broken_input |= !origins.insert(origin) || !inputs.insert(input);
+                    }
                 }
             } else if to == id {
                 path.direct.insert(from);
@@ -308,14 +313,7 @@ impl Graph {
         }
         // A valid mono stream can fan out to both inputs. Only withdraw a
         // filter for a broken input pair when the source is confirmed stereo.
-        if path
-            .source()
-            .and_then(|id| self.nodes.get(&id))
-            .is_some_and(|p| p.negotiated_stereo)
-        {
-            path.broken_input = path.incoming != 2
-                || (!path.incomplete_ports && (inputs.len() != 2 || origins.len() != 2));
-        }
+        path.broken_input |= stereo.values().any(|(count, ..)| *count != 2);
         path
     }
     fn route(&self, id: u32, path: &Path, wireless: bool) -> Route {
@@ -740,6 +738,11 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                     return;
                 }
                 let media = obj.props.and_then(|p| p.get("media.class"));
+                if media == Some("Stream/Input/Audio") {
+                    graph.borrow_mut().monitors.insert(id);
+                    query();
+                    return;
+                }
                 if media != Some("Audio/Sink") && media != Some("Stream/Output/Audio") {
                     return;
                 }
@@ -881,6 +884,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 remove.borrow_mut().remove(&id);
                 let mut state = graph_remove.borrow_mut();
                 let removed_node = state.nodes.remove(&id).is_some();
+                let removed_monitor = state.monitors.remove(&id);
                 if removed_node {
                     for worker in state.workers.values_mut() {
                         worker.forget_source(id);
@@ -891,7 +895,7 @@ pub fn observe(host: Option<Host>) -> Result<Value> {
                 state.retire(id, remove_policy.borrow().as_ref().map(|(_, m)| m));
                 state.failed.remove(&id);
                 state.armed.remove(&id);
-                if follow && (removed_node || removed_link) {
+                if follow && (removed_node || removed_link || removed_monitor) {
                     removal_query();
                 }
             })
@@ -1075,6 +1079,29 @@ mod tests {
         let held = |g: &Graph| g.route(1, &g.path(1, 200), false).hold();
         use hifi_curve::live::State;
         assert_eq!(held(&graph), None);
+        // A monitor of the return may be connected in parallel. Unknown
+        // destinations or a second playback sink still invalidate the path.
+        graph.links.insert(40, (3, 127, true));
+        assert!(graph.path(1, 200).broken_path());
+        graph.monitors.insert(127);
+        assert_eq!(held(&graph), None);
+        graph.links.insert(41, (3, 128, true));
+        assert!(graph.path(1, 200).broken_path());
+        graph.links.remove(&41);
+        graph.monitors.remove(&127);
+        assert!(graph.path(1, 200).broken_path());
+        graph.links.remove(&40);
+        // Check each stereo pair even while a second stream is playing.
+        graph.links.insert(15, (5, 2, true));
+        graph.ports.insert(15, (70, 44));
+        assert!(graph.path(1, 200).broken_path());
+        graph.links.insert(16, (5, 2, true));
+        graph.ports.insert(16, (71, 45));
+        assert!(!graph.path(1, 200).broken_path());
+        graph.ports.insert(16, (71, 44));
+        assert!(graph.path(1, 200).broken_path());
+        graph.links.remove(&15);
+        graph.links.remove(&16);
         graph.links.get_mut(&11).unwrap().2 = false;
         assert_eq!(held(&graph), Some(State::NoRoute));
         graph.links.get_mut(&11).unwrap().2 = true;
