@@ -57,6 +57,8 @@ The top-level `stream_rates_hz`, `filter_rate_hz`, `rate_hz` and `air_model_rate
 
 The Linux adapter measures `10 log10(Σ(wet − dry)² / Σdry²)` across both channels after Air's output conversion, before EQ or the final overflow guard. It reads the existing dry delay, never subtracting signals at different timestamps. Ten 20 ms energy bins cover 200 ms. After a new route it skips the alignment delay and waits for a full window. Dry RMS below −90 dBFS or a difference below −120 dB relative to dry yields no number. The existing report word has room for the high 20 bits of a positive floating-point power ratio. Truncation costs under 0.003 dB. The status reader converts to decibels, rounded to tenths for JSON and whole dB for display.
 
+After 60 ms of silence, Air 2 discards its spectral history. The activity display keeps fading over the usual 200 ms. A change of route or mode clears the reading immediately. When switching back from EQ alone, measurement waits for the new mode’s full delay.
+
 `hifi-curve status --json` preserves the latest detector hop. `hifi-control status` describes recent playback. It can show `extending` through a short quiet or uncertain hop when a current verified route has both recent activity and a measured edit. It never carries a measurement across a hold, timing conflict, idle player or route revision. The two windows advance in different steps, so a boundary can differ by one update.
 
 For context, the [87-recording check](#final-87-recording-check) also measured differences over *whole clips*. Among the 57 qualifying recordings, the median addition was 38.94 dB below input at MP3 64 kb/s and 45.22 dB below at AAC 96 kb/s. At AAC 160 and Opus 96 the median was at the numerical floor. Across all 855 damaged examples, 444 edits were at least 60 dB below input, including unchanged clips. To repeat, group [the rows](results/adaptive/revised-independent.csv) with `ref12_db >= -55` and `case != clean` by case and take the median of `delta_db`. These levels measure the size of an edit. Only a comparison with a reference can measure its error.
@@ -97,6 +99,10 @@ On the 87 unencoded controls, Air 2 left 70 at the numerical floor. Three edits 
 ### Film
 
 Film adds a second model to Air 2. It can attenuate a proposed addition or strengthen it using upcoming audio. Its total DSP delay is 90.33 ms at 48 kHz and remains on the filtered path while synthesis waits. Use regular Air 2 for games and for any video where the sound lags.
+
+Film can reject the entire proposal for a window. A rejected window contributes exactly zero, while neighboring accepted windows can still overlap it. For accepted proposals, only the 8–20 kHz synthesis bins below the route ceiling enter the inverse transform. The delayed original has its own buffer.
+
+The results below describe the published 0.4.0 renderer. The stricter handling of rejected windows and out-of-band bins in the source build uses the same weights. Its listening effect has not been measured separately.
 
 Among [40 additional recordings](../model/adaptive/context.txt), 37 supplied 555 eligible damaged versions. Mean 12–20 kHz improvement over the decoded input was 2.287 pp with [Air 2](results/adaptive/live-context.csv) and 2.716 pp with [Film](results/adaptive/centered-context.csv). Film gained 0.429 pp on average relative to Air 2, with a 95% recording bootstrap interval of +0.132 to +0.823. The median difference was zero. At a one-point threshold, 47 versions improved, 495 changed little and 13 got worse.
 

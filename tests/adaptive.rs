@@ -127,7 +127,8 @@ fn a_nominally_identical_stream_changes_with_content_and_output() {
         fx.process(tone(i));
     }
     assert_eq!(fx.report().unwrap().ceiling_hz, 18000);
-    assert!(fx.report().unwrap().activity_percent > 5);
+    let playing = fx.report().unwrap().activity_percent;
+    assert!(playing > 5);
     for i in 0..N * 24 {
         let y = fx.process([0.; 2]);
         if i >= 2 * N {
@@ -135,6 +136,13 @@ fn a_nominally_identical_stream_changes_with_content_and_output() {
         }
     }
     assert_eq!(fx.report().unwrap().state, State::Quiet);
+    // At 120 ms the signal is silent but the 200 ms activity estimate
+    // still includes part of the preceding passage.
+    let recent = fx.report().unwrap().activity_percent;
+    assert!(recent > 0 && recent < playing);
+    for _ in 0..48000 {
+        assert_eq!(fx.process([0.; 2]), [0.; 2]);
+    }
     assert_eq!(fx.report().unwrap().activity_percent, 0);
 }
 

@@ -152,3 +152,99 @@ fn a_curve_switch_including_the_shared_word_needs_no_heap_work() {
         );
     }
 }
+
+#[cfg(all(target_os = "linux", feature = "neural"))]
+#[test]
+fn ladspa_callback_publishes_live_readings_without_heap_work() {
+    use hifi_curve::{
+        live::Route,
+        live_eq::{Curve, Session},
+        meter::{self, Meter},
+    };
+    use std::{env, ffi::c_ulong, process::Command};
+    use tympan_ladspa::raw::Descriptor;
+    const CHILD: &str = "HIFI_CURVE_CALLBACK_TEST";
+    // Exercise the exported ABI. Only an isolated child sees the plugin
+    // environment, so other tests never inherit a meter or initial profile.
+    if env::var_os(CHILD).is_none() {
+        let root = tempfile::tempdir().unwrap();
+        let dir = root.path().join("hifi-curve");
+        std::fs::create_dir(&dir).unwrap();
+        let id = Session::fresh();
+        let _control = id.create(&dir, Curve::parse(None).unwrap()).unwrap();
+        let route = Route {
+            source_hz: Some(48000),
+            device_hz: Some(48000),
+            streams: 1,
+            ..Route::default()
+        };
+        for (adaptive, film) in [(false, false), (true, false), (true, true)] {
+            let (file, _meter) = Meter::create_live(&dir, route, id, true, adaptive, film).unwrap();
+            let name = file.path().file_name().unwrap().to_str().unwrap();
+            let result = Command::new(env::current_exe().unwrap())
+                .args([
+                    "--exact",
+                    "ladspa_callback_publishes_live_readings_without_heap_work",
+                ])
+                .env_clear()
+                .env(CHILD, "1")
+                .env("XDG_RUNTIME_DIR", root.path())
+                .env(meter::ENV, name)
+                .env(hifi_curve::START_PROFILE, "eq-air")
+                .status()
+                .unwrap();
+            assert!(result.success());
+            let reading = Meter::reading(&dir, name).unwrap();
+            assert_eq!(reading.peak_guard_recent, Some(false));
+            assert!(reading.air.is_some_and(|v| v.activity_percent > 0));
+            assert!(reading.addition_tenths_db.is_some());
+        }
+        return;
+    }
+
+    unsafe extern "C" {
+        fn ladspa_descriptor(index: c_ulong) -> *const Descriptor;
+    }
+    const BLOCK: usize = 480;
+    let mut left: [f32; BLOCK] = std::array::from_fn(|i| 0.024 * probe::carriers(i, 48000));
+    let mut right = left.map(|x| -x);
+    let mut out_l = [0.; BLOCK];
+    let mut out_r = [0.; BLOCK];
+    let mut mode = Profile::Eq as u8 as f32;
+    let mut latency = 0.;
+    // SAFETY: The plugin exports descriptor 0. All six separate buffers
+    // live through cleanup. Calls run serially on this test thread.
+    unsafe {
+        let d = ladspa_descriptor(0).as_ref().expect("plugin descriptor");
+        let handle = d.instantiate.unwrap()(d, 48000);
+        assert!(!handle.is_null());
+        for (i, port) in [
+            left.as_mut_ptr(),
+            right.as_mut_ptr(),
+            out_l.as_mut_ptr(),
+            out_r.as_mut_ptr(),
+            &raw mut mode,
+            &raw mut latency,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            d.connect_port.unwrap()(handle, i as c_ulong, port);
+        }
+        d.activate.unwrap()(handle);
+        let run = d.run.unwrap();
+        COUNT.set(Some(0));
+        run(handle, BLOCK as c_ulong);
+        assert_eq!(latency, 0.);
+        mode = Profile::EqAir as u8 as f32;
+        std::hint::black_box(mode);
+        for _ in 0..40 {
+            run(handle, BLOCK as c_ulong);
+        }
+        let counted = COUNT.replace(None);
+        d.deactivate.unwrap()(handle);
+        d.cleanup.unwrap()(handle);
+        assert!(latency == 240. || latency == 4336.);
+        assert_eq!(counted, Some(0));
+    }
+}

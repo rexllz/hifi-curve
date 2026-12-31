@@ -22,6 +22,9 @@ mod peak;
 mod plugin;
 #[cfg(all(feature = "neural", any(test, target_arch = "wasm32")))]
 mod preview;
+#[cfg(all(feature = "neural", test))]
+#[path = "../tests/fixtures/air.rs"]
+mod probe;
 #[cfg(target_os = "linux")]
 mod runtime;
 pub mod tone;
@@ -262,16 +265,19 @@ impl Engine {
     #[cfg(feature = "neural")]
     pub(crate) fn change_route(&mut self, route: live::Route) {
         #[cfg(target_os = "linux")]
-        {
-            self.addition = (route.hold().is_none() && self.profile.uses_air())
-                .then(|| addition::Window::new(self.rate, self.latency()));
-        }
+        self.reset_addition(Some(route));
         if let Some(air) = &mut self.air {
             air.change_route(route);
         }
         if let Some(bridge) = &mut self.bridge {
             bridge.clear_residual();
         }
+    }
+
+    #[cfg(all(target_os = "linux", feature = "neural"))]
+    fn reset_addition(&mut self, route: Option<live::Route>) {
+        self.addition = (self.profile.uses_air() && route.is_some_and(|r| r.hold().is_none()))
+            .then(|| addition::Window::new(self.rate, self.latency()));
     }
 
     #[cfg(feature = "neural")]
@@ -303,9 +309,7 @@ impl Engine {
         }
         self.tone.reset();
         #[cfg(all(target_os = "linux", feature = "neural"))]
-        if self.addition.is_some() {
-            self.addition = Some(addition::Window::new(self.rate, self.latency()));
-        }
+        self.reset_addition(self.air.as_ref().and_then(neural::Stream::route));
         #[cfg(feature = "neural")]
         if let Some(air) = &mut self.air {
             air.reset();
@@ -320,9 +324,9 @@ impl Engine {
     pub(crate) fn set_profile(&mut self, profile: Profile) {
         let profile = profile.plan(self.rate, self.multirate).0;
         if self.profile != profile {
-            self.reset();
-            self.tone.set_adaptive(profile.adaptive());
             self.profile = profile;
+            self.tone.set_adaptive(profile.adaptive());
+            self.reset();
         }
     }
 
