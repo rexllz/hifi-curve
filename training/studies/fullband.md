@@ -39,6 +39,23 @@ Test once on the [37 new recordings](../../model/adaptive/treble.txt), excluding
 
 These limits are engineering checks. They cannot establish a listener preference, recover a lost master or validate a combined path with another model.
 
+## External results
+
+The frozen model passed this standalone test. **32 of 37 recordings** had enough reference treble. These are mostly short musical and percussive sounds. The [592 measurements](../../docs/results/adaptive/severity-treble.csv) include all 37 clean controls, 480 qualifying damaged versions and 75 weak-treble variants.
+
+| Condition | Band | Mean change [recording bootstrap interval] | Median change | Improved / small / worse |
+| --- | --- | ---: | ---: | ---: |
+| Opus 48 kb/s | 12–20 kHz | +1.268 [+0.919, +1.607] pp | +1.44 pp | 20 / 12 / 0 |
+| Opus 48 kb/s | 8–20 kHz | +0.766 [+0.546, +0.988] pp | +0.74 pp | 13 / 19 / 0 |
+| Opus 96 kb/s | 12–20 kHz | +0.716 [+0.474, +0.966] pp | +0.57 pp | 11 / 21 / 0 |
+| Opus 96 kb/s | 8–20 kHz | +0.295 [+0.169, +0.431] pp | +0.17 pp | 4 / 28 / 0 |
+| All 15 | 12–20 kHz | +0.138 [+0.097, +0.178] pp | 0.00 pp | 31 / 449 / 0 |
+| All 15 | 8–20 kHz | +0.074 [+0.051, +0.098] pp | 0.00 pp | 17 / 463 / 0 |
+
+Changes below 1 pp in either direction count as small. The largest losses were 0.12 and 0.18 pp, respectively. Of the clean controls, 36 were at the numerical floor and the largest edit was −70.00 dB. The largest weak-treble edit was −82.21 dB. There were no new sample overs. Most encodes other than Opus changed very little. This is a narrow improvement.
+
+The study and decision rule were frozen at `9bd8888`. Rebuilding the earlier 495 references with the stricter preparation tool reproduced every clean excerpt. Repeating extraction and fitting gave the same selected weights and development scores on this host. Repeating the external comparison with three and six workers produced identical reports.
+
 ## Reproduce
 
 Use a full Git checkout with `116457c` and the [training prerequisites](../README.md). Keep current preparation and statistics tools for the format checks, short external clips and per-condition intervals. Apply the study patches in a separate directory. Omit the second patch to test the encoded approach.

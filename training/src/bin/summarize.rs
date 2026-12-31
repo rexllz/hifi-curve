@@ -322,6 +322,7 @@ mod tests {
     fn later_panels_match_the_frozen_comparisons() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
         for (panel, count, models) in [
+            ("treble", 37, &[("severity", 31, 0)][..]),
             (
                 "challenge",
                 38,

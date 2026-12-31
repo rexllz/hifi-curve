@@ -193,6 +193,10 @@ Film uses **90.33 ms** of DSP delay at 48 kHz, **93.67 ms** at 44.1 kHz and abou
 
 On [two full shorts and one trailer](../training/studies/soundtracks.md#results), both systems reduced 12–20 kHz error on the low-rate MP3 and AAC encodes. Film had slightly lower average error on one soundtrack and slightly higher average error on the other two. Across 528 encoded sections, Film beat Air 2 by at least one percentage point on four and fell behind by at least one on six. The ordinary 5 ms path is the first choice even for movies. These are small case studies with no test of dialogue intelligibility or lip sync.
 
+### Compressed inputs with high frequencies still present
+
+In a [separate study with 16 fits](../training/studies/fullband.md#external-results), a network redistributed existing upper-band energy on a decoded input with no clear cutoff. It reduced mean 12–20 kHz magnitude error by 1.27 pp on Opus at 48 kb/s and 0.72 pp at 96 kb/s across 32 qualifying recordings. The median change across all 15 conditions was zero. This measures the standalone experimental model against decoded input.
+
 ## Real-time budget
 
 Three warm release runs on Linux x86-64 exercised active synthesis and EQ. The [first run](results/adaptive/cpu.csv) covers 129,513 blocks across six supported clocks. The table uses this first run. No block in the [combined 388,539 measurements](results/adaptive/cpu-repeat.csv) exceeded its duration. The slowest block across the three runs took 259.21 µs. Wall-clock compute time here excludes the audio server, drivers and device queues.
