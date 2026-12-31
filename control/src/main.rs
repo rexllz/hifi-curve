@@ -5,6 +5,7 @@ mod eq;
 mod playback;
 mod presets;
 mod web;
+use playback::effects;
 use serde_json::{Value, json};
 use std::{env, fs::File, path::PathBuf, process::Command, thread::sleep, time::Duration};
 
@@ -225,13 +226,6 @@ fn snapshot_from(graph: &Value, inspect: &str, bar: bool) -> Result<Value> {
         "sink":sink,"profile":profile,"high":high,"adaptive":adaptive,"eq":curve,
         "preferred_adaptive": if air_on {adaptive} else {prefer_adaptive()},
         "playback":current,"other_outputs":others,"attached":attached.is_some()}),
-    )
-}
-
-fn effects(mode: &str) -> (bool, bool) {
-    (
-        matches!(mode, "eq" | "eq-air" | "balanced" | "game" | "air"),
-        matches!(mode, "air-only" | "eq-air" | "air"),
     )
 }
 

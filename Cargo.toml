@@ -50,6 +50,10 @@ required-features = ["neural"]
 name = "predictors"
 required-features = ["neural"]
 
+[[example]]
+name = "guide"
+required-features = ["neural"]
+
 [workspace]
 members = ["control"]
 resolver = "3"

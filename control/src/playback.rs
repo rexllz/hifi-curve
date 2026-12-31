@@ -2,6 +2,13 @@
 //! Requested settings belong to the switches. Activity requires a live path.
 use serde_json::{Value, json};
 
+pub fn effects(mode: &str) -> (bool, bool) {
+    (
+        matches!(mode, "eq" | "eq-air" | "balanced" | "game" | "air"),
+        matches!(mode, "air-only" | "eq-air" | "air"),
+    )
+}
+
 fn count(node: &Value, key: &str) -> u64 {
     node[key].as_u64().unwrap_or(0)
 }
@@ -83,8 +90,8 @@ pub fn describe(node: &Value) -> Value {
     let report = &node["air_status"];
     let adaptive = node["adaptive"] == true;
     let known = linked && hz.is_some() && effective.is_some();
-    let eq = known && super::effects(effective.unwrap()).0;
-    let air = known && super::effects(effective.unwrap()).1;
+    let eq = known && effects(effective.unwrap()).0;
+    let air = known && effects(effective.unwrap()).1;
     let model = node["air_model_rate_hz"] == 48000;
     let mixed = incoming > 1 || (incoming != 0 && direct != 0);
     let hold = node["air_hold"].as_str();
@@ -118,7 +125,7 @@ pub fn describe(node: &Value) -> Value {
         "direct"
     } else if !known {
         "checking"
-    } else if super::effects(profile).1 && (!air || !model) {
+    } else if effects(profile).1 && (!air || !model) {
         "unsupported"
     } else if !air {
         if eq { "eq" } else { "bypass" }

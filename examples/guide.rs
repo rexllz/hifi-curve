@@ -1,0 +1,319 @@
+//! Build the standalone product guide, including actual matched audio and
+//! static example paths computed by the desktop's routing and display code.
+#[path = "../src/audition.rs"]
+mod audition;
+#[path = "../control/src/playback.rs"]
+mod playback;
+#[path = "../control/src/presets.rs"]
+mod presets;
+
+use base64::{Engine as _, engine::general_purpose::STANDARD};
+use ebur128::{EbuR128, Mode};
+use hifi_curve::{
+    Engine, Profile, Stereo,
+    adaptive::Network,
+    eq,
+    live::{Guard, Route, State},
+};
+use realfft::RealFftPlanner;
+use serde_json::{Value, json};
+use std::{env, f32::consts::TAU, fs, path::Path};
+
+const RATE: u32 = 48000;
+const FRAMES: usize = 5 * RATE as usize;
+// 100 Hz bins give the overview plot 201 samples up to 20 kHz.
+const N: usize = RATE as usize / 100;
+const POINTS: usize = 201;
+const DEMO: &[u8] = include_bytes!("../control/assets/minifunk.pcm");
+
+fn source() -> Route {
+    Route {
+        device_hz: Some(RATE),
+        source_hz: Some(RATE),
+        streams: 1,
+        ..Route::default()
+    }
+}
+
+fn loudness(y: &[Stereo]) -> (f64, f64) {
+    let mut meter = EbuR128::new(2, RATE, Mode::I | Mode::TRUE_PEAK).unwrap();
+    meter.add_frames_f32(y.as_flattened()).unwrap();
+    let peak = meter.true_peak(0).unwrap().max(meter.true_peak(1).unwrap());
+    (meter.loudness_global().unwrap(), 20. * peak.log10())
+}
+
+fn clips() -> [Vec<Stereo>; 3] {
+    let original: Vec<_> = DEMO
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|p| {
+            std::array::from_fn(|c| {
+                f32::from(i16::from_le_bytes([p[c * 2], p[c * 2 + 1]])) / 32768.
+            })
+        })
+        .collect();
+    let cut = audition::limit_10k(&original);
+    let mut fx = Engine::new(RATE, Profile::AirOnly).with_adaptive(Network::bundled());
+    fx.set_route(source());
+    let delay = fx.latency();
+    let air: Vec<_> = cut
+        .iter()
+        .take(FRAMES + delay)
+        .map(|&x| fx.process(x))
+        .skip(delay)
+        .collect();
+    let mut audio = [cut[..FRAMES].to_vec(), air, original[..FRAMES].to_vec()];
+    // Give all three versions the same short fade at the excerpt boundary.
+    for clip in &mut audio {
+        for (i, v) in clip.iter_mut().rev().take(N).enumerate() {
+            for s in v {
+                *s *= i as f32 / N as f32;
+            }
+        }
+    }
+    let measures = audio.each_ref().map(|a| loudness(a));
+    let target = measures
+        .iter()
+        .map(|(l, pk)| l + (-1. - pk).min(0.))
+        .fold(f64::INFINITY, f64::min);
+    for (clip, (level, _)) in audio.iter_mut().zip(measures) {
+        let gain = 10f64.powf((target - level) / 20.) as f32;
+        assert!((0.0..=1.0).contains(&gain));
+        for v in clip.as_flattened_mut() {
+            *v = (*v * gain * 32768.).round() / 32768.;
+        }
+        let (l, pk) = loudness(clip);
+        assert!((l - target).abs() < 0.05 && pk < -0.99);
+    }
+    audio
+}
+
+fn spectrum(input: &[Stereo]) -> [f64; POINTS] {
+    let fft = RealFftPlanner::<f32>::new().plan_fft_forward(N);
+    let window: [f32; N] = std::array::from_fn(|i| 0.5 - 0.5 * (TAU * i as f32 / N as f32).cos());
+    let mut scratch = fft.make_scratch_vec();
+    let mut buf = fft.make_input_vec();
+    let mut bins = fft.make_output_vec();
+    let mut power = [0.; POINTS];
+    for span in input.windows(N).step_by(N / 2) {
+        for c in [0, 1] {
+            for (i, s) in buf.iter_mut().enumerate() {
+                *s = span[i][c] * window[i];
+            }
+            fft.process_with_scratch(&mut buf, &mut bins, &mut scratch)
+                .unwrap();
+            for (sum, x) in power.iter_mut().zip(&bins) {
+                *sum += f64::from(x.norm_sqr());
+            }
+        }
+    }
+    power
+}
+
+fn demo() -> Value {
+    let audio = clips();
+    let spectra = audio.each_ref().map(|a| spectrum(a));
+    let peak = spectra.as_flattened().iter().copied().fold(0., f64::max);
+    let plots = spectra.map(|s| {
+        s.iter()
+            .map(|v| (10. * (v / peak).max(1e-10).log10()).round() as i32)
+            .collect::<Vec<_>>()
+    });
+    let pcm = audio.map(|a| {
+        STANDARD.encode(
+            a.as_flattened()
+                .iter()
+                .flat_map(|v| ((v * 32768.) as i16).to_le_bytes())
+                .collect::<Vec<_>>(),
+        )
+    });
+    json!({"rate":RATE,"plots":plots,"pcm":pcm,"frames":FRAMES})
+}
+
+// These are illustrative input scenarios. Route::hold, Profile::plan and
+// playback::describe determine the path, delay and badge for each selection.
+const SCENES: [&str; 12] = [
+    "video", "game", "music", "dac", "wireless", "mixed", "speech", "unknown", "call", "surround",
+    "odd", "idle",
+];
+fn example(scene: &str, switches: u8) -> Value {
+    let eq = switches & 1 != 0;
+    let air = switches & 2 != 0;
+    let high = switches & 4 != 0;
+    let mut route = source();
+    let mut expected = State::Extending;
+    match scene {
+        "game" => expected = State::NoGap,
+        "music" => {
+            route.device_hz = Some(44100);
+            route.source_hz = Some(44100);
+            expected = State::Uncertain;
+        }
+        "dac" if high && (eq || air) => route.device_hz = Some(192000),
+        "wireless" => {
+            route.wireless = true;
+            route.source_hz = Some(44100);
+        }
+        "mixed" => {
+            route.streams = 2;
+            route.source_hz = None;
+        }
+        "speech" => route.guard = Guard::Speech,
+        "unknown" => {
+            route.guard = Guard::Incomplete;
+            route.source_hz = None;
+        }
+        "call" => {
+            route.wireless = true;
+            route.device_hz = Some(16000);
+            route.source_hz = Some(16000);
+        }
+        "odd" => route.device_hz = Some(64000),
+        "idle" => route.streams = 0,
+        "video" | "dac" | "surround" => (),
+        _ => panic!("unknown scene"),
+    }
+    let clock = route.device_hz.unwrap();
+    let eligible = !matches!(scene, "call" | "surround");
+    let linked = eligible && (eq || air) && route.streams != 0;
+    let profile = match (eq, air) {
+        (true, true) => Profile::EqAir,
+        (true, false) => Profile::Eq,
+        (false, true) => Profile::AirOnly,
+        _ => Profile::Bypass,
+    };
+    let (effective, delay) = profile.plan(clock, true);
+    let mut rates: Vec<_> = route.source_hz.into_iter().collect();
+    if route.streams > 1 {
+        rates = vec![44100, 48000];
+    }
+    let node = json!({
+        "id":1,"eligible":eligible,"call":scene=="call","running":route.streams>0,
+        "streams_into_filter":if linked {route.streams}else{0},
+        "direct_streams":if linked{0}else{route.streams},"active_filter_channels":if linked{2}else{0},
+        "filter_linked":linked, "adaptive":eligible&&air,"profile":(eligible&&(eq||air)).then(||profile.name()),
+        "effective_profile":effective.name(),"filter_rate_hz":clock,"rate_hz":clock,"stream_rates_hz":rates,
+        "algorithmic_delay_frames":delay,"reported_delay_frames":delay,"air_model_rate_hz":effective.uses_air().then_some(RATE),
+        "air_hold":if air {route.hold().map(State::name)} else {None},
+        "air_status":{"state":expected.name(),"tracked_streams":route.streams,"mixed":route.streams>1,
+         "source_hz":route.source_hz,"device_hz":clock},
+    });
+    let list = [node];
+    let sink = playback::selected(&list, Some(1), None, false).0;
+    let view = playback::describe(sink);
+    let badge = playback::bar(&view, 0);
+    json!({"badge":badge["text"],"state":view["state"],"chain":view["chain"],"delay":view["delay_ms"],
+        "input":if view["live"]==true {view["source_rates"].as_str()} else {None},
+        "out":if view["live"]==true {view["output_rate"].as_str()} else {None},
+        "ceiling":(view["verified"]==true).then(||route.ceiling_hz()/1000)})
+}
+
+fn data() -> Value {
+    let paths: serde_json::Map<_, _> = SCENES
+        .into_iter()
+        .map(|scene| {
+            (
+                scene.to_owned(),
+                Value::Array((0..8).map(|s| example(scene, s)).collect()),
+            )
+        })
+        .collect();
+    let curves: Vec<_> = (0..presets::PRESETS.len())
+        .map(|i| {
+            // Walk in the same order as the next-preset button on the desktop.
+            let p = presets::step(i.checked_sub(1), true);
+            let manual = (p != "default").then_some(p);
+            let values = manual.map_or(eq::BASE_DB, |s| eq::parse(s).unwrap());
+            json!([presets::describe(None, manual).0, values])
+        })
+        .collect();
+    json!({"audio":demo(),"routes":paths,"curves":curves,"bands":eq::CENTERS})
+}
+
+fn main() -> Result<(), Box<dyn std::error::Error>> {
+    let mut args = env::args_os().skip(1);
+    let target = args.next().ok_or("usage: guide OUTPUT.html")?;
+    if args.next().is_some()
+        || Path::new(&target)
+            .canonicalize()
+            .is_ok_and(|p| p.starts_with(fs::canonicalize("site").unwrap()))
+    {
+        return Err("use one generated output path outside site/".into());
+    }
+    let encoded = data().to_string().replace('<', "\\u003c");
+    let image = STANDARD.encode(fs::read("docs/control.png")?);
+    let logo = STANDARD.encode(fs::read("site/logo.svg")?);
+    let mut html = fs::read_to_string("site/index.html")?;
+    for (marker, content) in [
+        (
+            "<link rel=\"stylesheet\" href=\"style.css\">",
+            format!("<style>{}</style>", fs::read_to_string("site/style.css")?),
+        ),
+        (
+            "<script src=\"app.js\"></script>",
+            format!("<script>{}</script>", fs::read_to_string("site/app.js")?),
+        ),
+        (
+            "<script id=\"guide-data\" type=\"application/json\">{}</script>",
+            format!("<script id=\"guide-data\" type=\"application/json\">{encoded}</script>"),
+        ),
+        (
+            "../docs/control.png",
+            format!("data:image/png;base64,{image}"),
+        ),
+        (
+            "href=\"logo.svg\"",
+            format!("href=\"data:image/svg+xml;base64,{logo}\""),
+        ),
+    ] {
+        assert_eq!(
+            html.matches(marker).count(),
+            1,
+            "guide placeholder {marker}"
+        );
+        html = html.replace(marker, &content);
+    }
+    fs::write(target, html)?;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn hold_keeps_selected_eq_and_delay_while_both_off_stays_direct() {
+        for s in SCENES {
+            if s != "idle" {
+                assert_eq!(example(s, 0)["badge"], "Direct");
+            }
+        }
+        for s in ["speech", "mixed", "unknown", "game"] {
+            assert_eq!(example(s, 3)["badge"], "EQ");
+            assert_eq!(example(s, 2)["badge"], "Dry");
+            assert_eq!(example(s, 3)["delay"], 5.);
+        }
+        for s in ["call", "surround"] {
+            assert_eq!(example(s, 7)["badge"], "Direct");
+            assert!(example(s, 7)["delay"].is_null());
+        }
+        assert_eq!(example("music", 3)["state"], "uncertain");
+        assert_eq!(example("music", 3)["out"], "44.1 kHz");
+        assert_eq!(example("wireless", 3)["ceiling"], 18);
+        assert_eq!(example("dac", 7)["out"], "192 kHz");
+        assert_eq!(example("dac", 3)["out"], "48 kHz");
+        assert_eq!(example("odd", 3)["badge"], "EQ");
+        assert_eq!(example("odd", 3)["delay"], 0.);
+        assert_eq!(example("video", 3)["badge"], "EQ+A2");
+    }
+    #[test]
+    fn matched_comparison_keeps_the_actual_treble_correction() {
+        let audio = clips();
+        assert!(audio.iter().all(|a| a.len() == FRAMES));
+        let [cut, air, original] = audio.each_ref().map(|a| spectrum(a));
+        let high = |s: &[f64]| s[120..190].iter().sum::<f64>();
+        assert!(high(&air) > 2. * high(&cut));
+        assert!(high(&original) > high(&air));
+        assert!(audio.iter().all(|a| a.last() == Some(&[0., 0.])));
+    }
+}

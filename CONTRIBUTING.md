@@ -37,6 +37,6 @@ See [rebuilding and verifying the index](data/README.md#updates). The submodule 
 ## Release checks
 
 - Review changes to the locked dependency tree. Run `cargo audit` with a current RustSec database. Regenerate the notices using `cargo about generate --workspace --all-features --frozen docs/licenses.hbs -o THIRD_PARTY.txt`, normalize line endings to LF and trim trailing whitespace and empty lines. Review the licenses as well as the generated report.
-- Build the [offline listening room](docs/browser.md) and verify a local clip, playback switching, loudness matching, ABX reset and the route diagram in a current browser. Test a narrow window.
+- Build the [offline listening room](docs/browser.md) and verify a local clip, playback switching, loudness matching, ABX reset and the route diagram in a current browser. Test a narrow window. Build and check the [standalone product guide](site/README.md) in both languages.
 - Check a staged install with `DESTDIR="$(mktemp -d)" ./install.sh`. Verify that it copies the library, both binaries and unit without enabling the service. Test the packaged sources from an empty directory using the locked build. Do not include local recordings, profiles, executable test clients or generated caches in the archive.
 - Include a checksum and preserve the version, MIT license, model card and dependency notices. Review the [reporting guidance](SECURITY.md) before making a public tracker available.
