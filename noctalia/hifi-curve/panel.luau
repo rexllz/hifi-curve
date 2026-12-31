@@ -102,12 +102,7 @@ render = function()
       effect("high", data.high, help, data.profile ~= "off")
     end
     if data.air_on and not data.legacy then
-      local report = route.verified and sink and sink.air_status
-      local summary = data.adaptive and "Air 2 · On hold" or "Classic Air"
-      if data.adaptive and report then
-        local edge = report.edge_hz and ("≈ " .. rate(report.edge_hz) .. " · ") or ""
-        summary = edge .. tostring(report.activity_percent) .. "% in ~200 ms · up to " .. rate(report.ceiling_hz)
-      end
+      local summary = route.analysis or (data.adaptive and "Air 2 · On hold" or "Classic Air")
       table.insert(rows, ui.row({ align = "center", gap = 6 }, {
         ui.label({ text = summary, fontSize = 12, maxLines = 2, flexGrow = 1 }),
         ui.button({ text = data.adaptive and "Use classic" or "Use Air 2", controlSize = "sm", enabled = editable,

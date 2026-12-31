@@ -27,8 +27,20 @@ pub fn run(rig: &Rig) -> Result<()> {
     };
     let mut filter = rig.run("eq-air", false)?;
     expect("idle", "Idle")?;
+    wait_for("idle filter settings on the top bar", || {
+        let bar = read("bar")?;
+        Ok(bar["text"] == "Idle"
+            && bar["tooltip"]
+                .as_str()
+                .is_some_and(|s| s.contains("EQ + Air 2") && !s.contains("% active")))
+    })?;
     let mut demo = Task(rig.cmd(&control).arg("demo-limited-worker").spawn()?);
     expect("extending", "EQ+A2")?;
+    wait_for("verified activity on the top bar", || {
+        Ok(read("bar")?["tooltip"]
+            .as_str()
+            .is_some_and(|s| s.contains("% active")))
+    })?;
     let talk = Task(
         rig.cmd("pw-play")
             .args([
@@ -43,6 +55,13 @@ pub fn run(rig: &Rig) -> Result<()> {
             .spawn()?,
     );
     expect("mixed", "EQ")?;
+    ensure(
+        !read("bar")?["tooltip"]
+            .as_str()
+            .unwrap_or_default()
+            .contains("% active"),
+        "previous activity remained visible during mixed playback",
+    )?;
     demo.stop()?;
     expect("communication", "EQ")?;
     drop(talk);

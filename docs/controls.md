@@ -131,7 +131,7 @@ left = "panel-toggle rexllz/hifi-curve:panel"
 right = "exec $HOME/.local/bin/hifi-control web"
 ```
 
-Input PCM describes the rates exposed by the players. DSP and Out refer to the filter clock and the device's negotiated PCM rate. The tooltip includes input rates when available. Activity averages about 200 ms. It may remain above zero just after the current path has switched from synthesis back to EQ or dry.
+Input PCM describes the rates exposed by the players. DSP and Out refer to the filter clock and the device's negotiated PCM rate. Hover the badge to see the attached filter’s settings even when idle. During playback the tooltip also shows input rates and the same verified cutoff, synthesis ceiling and activity summary as the panel and Web UI. Activity averages about 200 ms. It may remain above zero just after the current path has switched from synthesis back to EQ or dry.
 
 The Web UI and panel refresh independently. A brief difference is possible between snapshots, especially during a transient or a device change. A disconnected control clears its live reading. A badge alone cannot measure fidelity.
 

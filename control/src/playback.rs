@@ -11,6 +11,39 @@ fn rate(value: &Value) -> Option<String> {
     Some(format!("{} kHz", hz as f64 / 1000.))
 }
 
+// Describe the filter attached to this output even while idle. Keep it
+// separate from the actual path and from settings on a different device.
+fn selection(node: &Value) -> Option<String> {
+    let adaptive = node["adaptive"] == true;
+    let mode = match node["profile"].as_str()? {
+        "eq" => "EQ",
+        "air-only" if adaptive => "Air 2",
+        "air-only" => "Classic",
+        "eq-air" if adaptive => "EQ + Air 2",
+        "eq-air" => "EQ + Classic",
+        "reference" | "balanced" | "game" | "air" => "Legacy",
+        _ => return None,
+    };
+    Some(if node["high_preference"] == true {
+        format!("{mode} · prefer high wired rates")
+    } else {
+        mode.to_owned()
+    })
+}
+
+fn analysis(report: &Value) -> Option<String> {
+    let pct = report["activity_percent"].as_u64().filter(|&p| p <= 100)?;
+    let mut parts = Vec::new();
+    if let Some(edge) = rate(&report["edge_hz"]) {
+        parts.push(format!("Cutoff ≈ {edge}"));
+    }
+    if let Some(ceiling) = rate(&report["ceiling_hz"]) {
+        parts.push(format!("Up to {ceiling}"));
+    }
+    parts.push(format!("{pct}% active over ~200 ms"));
+    Some(parts.join(" · "))
+}
+
 pub fn selected<'a>(
     outputs: &'a [Value],
     id: Option<u64>,
@@ -196,11 +229,12 @@ pub fn describe(node: &Value) -> Value {
         ("Direct", _) => "Direct",
         (s, _) => s,
     };
-    let eq_detail = (eq
-        && node.get("manual_eq").is_some()
-        && !matches!(effective, Some("balanced" | "air" | "game")))
-    .then(|| super::presets::describe(node["autoeq"].as_str(), node["manual_eq"].as_str()).1);
+    let eq_setting = (matches!(profile, "eq" | "eq-air") && node.get("manual_eq").is_some())
+        .then(|| super::presets::describe(node["autoeq"].as_str(), node["manual_eq"].as_str()).1);
+    let eq_detail = eq_setting.as_ref().filter(|_| eq);
+    let analysis = verified.then(|| analysis(report)).flatten();
     json!({"state":state,"live":live,"linked":linked,"eq":eq,"eq_detail":eq_detail,"adding":adding,"verified":verified,
+      "selection":selection(node),"eq_setting":eq_setting,"analysis":analysis,
       "chain":chain,"label":label,"detail":detail,"reason":explanation,"badge":badge,
       "source_rates":sources,"delay_ms":delay_ms,"delay_confirmed":delay_confirmed,"input_streams":incoming,
       "direct_streams":direct,"output_rate":output,"filter_rate":hz})
@@ -214,8 +248,14 @@ pub fn bar(play: &Value, other: usize) -> Value {
     if play["live"] == true && play["source_rates"].as_str().is_some_and(|s| !s.is_empty()) {
         tips.push(json!(["Input PCM", play["source_rates"]]));
     }
-    if let Some(eq) = play["eq_detail"].as_str() {
-        tips.push(json!(["EQ", eq]));
+    if let Some(selected) = play["selection"].as_str() {
+        tips.push(json!(["Selected", selected]));
+    }
+    if let Some(eq) = play["eq_setting"].as_str() {
+        tips.push(json!(["EQ setting", eq]));
+    }
+    if let Some(summary) = play["analysis"].as_str() {
+        tips.push(json!(["Air 2", summary]));
     }
     if other > 0 {
         tips.push(json!(["Other active outputs", other.to_string()]));
@@ -265,6 +305,35 @@ mod tests {
         node["rate_hz"] = json!(44100);
         assert_eq!(describe(&node)["adding"], false);
         assert_eq!(describe(&node)["chain"], "EQ");
+    }
+
+    #[test]
+    fn idle_settings_and_recent_activity_have_distinct_lifetimes() {
+        let mut n = fixture();
+        n["high_preference"] = json!(true);
+        n["manual_eq"] = json!("0,0,0,0,0");
+        n["air_status"]["edge_hz"] = json!(11600);
+        n["air_status"]["ceiling_hz"] = json!(20000);
+        n["air_status"]["activity_percent"] = json!(65);
+        let active = describe(&n);
+        assert_eq!(
+            active["analysis"],
+            "Cutoff ≈ 11.6 kHz · Up to 20 kHz · 65% active over ~200 ms"
+        );
+        assert!(bar(&active, 0)["tooltip"].as_str().unwrap().contains("65%"));
+        n["air_hold"] = json!("communication");
+        assert!(describe(&n)["analysis"].is_null());
+        n["running"] = json!(false);
+        let idle = describe(&n);
+        assert_eq!(idle["selection"], "EQ + Air 2 · prefer high wired rates");
+        assert!(idle["eq_detail"].is_null() && idle["analysis"].is_null());
+        let badge = bar(&idle, 0);
+        assert_eq!(badge["text"], "Idle");
+        assert!(badge["tooltip"].as_str().unwrap().contains("Flat"));
+        assert!(!badge["tooltip"].as_str().unwrap().contains("65%"));
+        n["profile"] = Value::Null;
+        assert!(describe(&n)["selection"].is_null());
+        assert!(describe(&n)["eq_setting"].is_null());
     }
 
     #[test]

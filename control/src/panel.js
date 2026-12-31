@@ -101,13 +101,10 @@ function drawAir(s) {
   $("airHelp").textContent = (s.preferred_adaptive?"Air 2":"Classic")+" · 48 kHz CPU";
   $("activity").hidden = !report;
   $("activity").firstChild.style.width = (report?.activity_percent || 0)+"%";
-  $("analysis").textContent = report ?
-    [report.edge_hz && "Cutoff ≈ "+khz(report.edge_hz),
-     report.ceiling_hz && "Up to "+khz(report.ceiling_hz),
-     report.activity_percent+"% active over ~200 ms"].filter(Boolean).join(" · ") :
+  $("analysis").textContent = p.analysis || (
     !choose ? "Auto setup selects EQ, Air 2 and a wired high-rate preference." :
     !s.adaptive ? "Classic uses the original high-band model." :
-    p.linked ? "Air 2 is holding the high frequencies unchanged." : "Air 2 is selected. Waiting for stereo playback.";
+    p.linked ? "Air 2 is holding the high frequencies unchanged." : "Air 2 is selected. Waiting for stereo playback.");
 }
 function draw(s) {
   const out=s.sink, p=s.playback;
