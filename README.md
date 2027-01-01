@@ -1,6 +1,6 @@
 <h1 align="center"><img src="docs/otofex-banner.svg" alt="Otofex" width="100%"></h1>
 
-<p align="center"><b>A system-wide equalizer for Linux. EQ, treble repair and up to 192 kHz output, for every app.</b><br>The treble repair is optional and made for low-bitrate audio. Everything runs offline.</p>
+<p align="center"><b>A system-wide equalizer for Linux. EQ, treble repair and up to 192 kHz output, for every app.</b><br>Stop worrying about the source. The treble repair is optional and made for low-bitrate audio. Everything runs offline.</p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b76b8" alt="License: MIT"></a>
