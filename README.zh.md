@@ -1,6 +1,6 @@
 <h1 align="center"><img src="docs/otofex-banner.svg" alt="Otofex" width="100%"></h1>
 
-<p align="center"><b>Linux 全局均衡器，可选修复低码率音源的高频。</b><br>告别音源焦虑，全程离线。</p>
+<p align="center"><b>Linux 全局均衡器。调音色、补高频，最高 192 kHz 输出，所有应用都能用。</b><br>补高频是可选的，为低码率音源准备。全程离线。</p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-MIT-0b76b8" alt="许可证：MIT"></a>

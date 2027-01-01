@@ -1,6 +1,6 @@
 # Otofex @VERSION@ for Linux
 
-One equalizer for every app on your Linux desktop, with optional treble repair for low-bitrate audio. Everything runs on your computer.
+A system-wide equalizer for Linux. EQ, treble repair and up to 192 kHz output, for every app. The treble repair is optional and made for low-bitrate audio. Everything runs on your computer.
 
 You need x86-64, glibc 2.39 or newer, PipeWire, WirePlumber 0.5 or newer, systemd user services, `wpctl`, `xdg-open` and a browser. The installer checks the first three.
 
