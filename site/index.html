@@ -172,7 +172,7 @@
           <tr>
             <th scope="row" data-zh="压缩录音发闷">Dull recordings</th>
             <td class="hi" data-col="建议先试" data-col-en="Start with" data-zh="Air+">Air+</td>
-            <td data-col="怎么比较" data-col-en="How to compare" data-zh="选择低码率 MP3，反复点 A 和 B。">Select MP3 at 64 kb/s. Replay A and B.</td>
+            <td data-col="怎么比较" data-col-en="How to compare" data-zh="选 MP3 · 64 kb/s，反复点 A 和 B。">Select MP3 at 64 kb/s. Replay A and B.</td>
             <td data-col="需要留意" data-col-en="What to listen for" data-zh="镲片尾音更清楚，还是齿音更刺耳？">Do cymbals sound clearer? Is speech too sharp?</td>
           </tr>
           <tr>
@@ -184,7 +184,7 @@
           <tr>
             <th scope="row" data-zh="电影对白">Movie dialogue</th>
             <td class="hi" data-col="建议先试" data-col-en="Start with" data-zh="先试 Dialogue，再试 Film">Dialogue, then Film</td>
-            <td data-col="怎么比较" data-col-en="How to compare" data-zh="先听对白，再用同一段对比 Air+ 和 Film。">Try the dialogue preset, then compare Air+ with Film on the same passage.</td>
+            <td data-col="怎么比较" data-col-en="How to compare" data-zh="先选 Dialogue 预设，再用同一段对比 Air+ 和 Film。">Try the dialogue preset, then compare Air+ with Film on the same passage.</td>
             <td data-col="需要留意" data-col-en="What to listen for" data-zh="用实际视频看口型。如果声音落后，取消 Film。">Check lip sync on a video. Clear Film if speech lags.</td>
           </tr>
         </tbody>
@@ -295,7 +295,7 @@
   <section class="chapter" id="rates">
     <div class="sectionhead">
       <div><span class="over" data-zh="06 / 高采样率">06 / HIGH RATES</span><h2 data-zh="让耳放跑到它支持的最高采样率。">Let your DAC run at its highest rate.</h2></div>
-      <p data-zh="很多 USB 耳放支持 192 kHz，桌面却一直用 48 kHz 播放。打开「优先高采样率」，Otofex 就按有线设备支持的最高一档去请求：192、176.4、96 或 88.2 kHz。">Many USB DACs accept 192 kHz while the desktop keeps playing at 48. Turn on High rates, and Otofex asks for the best rate your wired device offers: 192, 176.4, 96 or 88.2 kHz.</p>
+      <p data-zh="很多 USB 耳放支持 192 kHz，桌面却一直用 48 kHz 播放。打开 High rates（优先高采样率），Otofex 就按有线设备支持的最高一档去请求：192、176.4、96 或 88.2 kHz。">Many USB DACs accept 192 kHz while the desktop keeps playing at 48. Turn on High rates, and Otofex asks for the best rate your wired device offers: 192, 176.4, 96 or 88.2 kHz.</p>
     </div>
     <div class="card rates requires">
       <div class="switches"><label><input type="checkbox" id="rateSwitch" checked><span></span><b data-zh="优先高采样率">High rates</b></label></div>
@@ -318,7 +318,7 @@
         <div class="over" data-zh="留出测试集 / 12–20 kHz">HELD-OUT TEST / 12–20 kHz</div>
         <div class="big"><strong>855</strong><span data-zh="个受损音频样本">degraded clips measured</span></div>
         <div class="stack" aria-hidden="true"><i></i><i></i><i></i></div>
-        <div class="counts"><div><b>392</b><span data-zh="更接近原声">Closer</span></div><div><b>442</b><span data-zh="变化极微">Small change</span></div><div><b>21</b><span data-zh="略逊原样">Further away</span></div></div>
+        <div class="counts"><div><b>392</b><span data-zh="更接近原声">Closer</span></div><div><b>442</b><span data-zh="变化不大">Small change</span></div><div><b>21</b><span data-zh="离原声更远">Further away</span></div></div>
         <p data-zh="87 段留出录音中，57 段有足够的高频可比较。每段制作 15 个受损版本。以 1 个百分点为分组阈值，平均误差下降 3.59 个百分点，中位数下降 0.42 个百分点。">Of 87 held-out recordings, 57 had enough treble to compare. We made 15 degraded copies of each. Groups use a one percentage point threshold. Mean error fell 3.59 points and the median fell 0.42.</p>
         <p class="caption" data-zh="频谱更接近原声，不代表你一定更喜欢。可以在试听室用熟悉的歌做盲测。">A closer spectrum may still sound worse to you. Try a blind comparison with music you know.</p>
       </article>
@@ -335,7 +335,7 @@
         <h3 data-zh="Air 和 Air+ 增加 5 毫秒，Film 增加 90.33 毫秒。">Air and Air+ add 5 ms. Film adds 90.33 ms.</h3>
         <p data-zh="Air+ 会先找出高频在哪里被切掉，Air 没有这一步。Film 在 Air+ 之上再用第二个模型微调。此前在另一个测试集的 555 个受损版本中，Film 比 Air+ 的平均误差少 0.43 个百分点。其中 47 个更接近原声，495 个变化小，13 个更差。">Air+ first finds where the treble was cut off. Air skips that step. Film adds a second model on top of Air+. In an earlier test of 555 degraded clips, Film lowered mean error by another 0.43 points over Air+. It brought 47 clips closer, changed 495 little and made 13 worse.</p>
         <details><summary data-zh="为什么 Film 仅作可选项？">Why is Film optional?</summary>
-          <p data-zh="Film 会给经过滤镜的所有应用增加约 90 毫秒缓冲（打游戏请选回 Air / Air+ 或只开 EQ，看视频也请留意口型）。此外低采样率测试中有个别女声在 Air+ 和 Film 上都偏亮；若人声齿音发尖，关掉 Air 保留喜欢的 EQ 即可。">Film buffers every filtered app by ~90 ms (keep Air, Air+ or EQ alone for games and check lip sync on video). Low-rate tests also showed occasional vocal sharpness in both Air+ and Film — if voices sound sharp, switch Air off and keep your EQ.</p>
+          <p data-zh="Film 会给经过滤镜的所有应用增加约 90 毫秒缓冲（打游戏请选回 Air / Air+ 或只开 EQ，看视频也请留意口型）。此外低采样率测试中有个别人声在 Air+ 和 Film 上都偏尖；若人声齿音发尖，关掉 Air 保留喜欢的 EQ 即可。">Film buffers every filtered app by ~90 ms (keep Air, Air+ or EQ alone for games and check lip sync on video). Low-rate tests also showed occasional vocal sharpness in both Air+ and Film — if voices sound sharp, switch Air off and keep your EQ.</p>
           <a href="https://github.com/rexllz/otofex/blob/main/docs/adaptive.md#low-rate-inputs" data-zh="查看低采样率测试与人声案例 ↗">Low-rate &amp; vocal edge cases ↗</a> · <a href="https://github.com/rexllz/otofex/blob/main/docs/adaptive.md#film" data-zh="查看电影原声对比 ↗">Film &amp; soundtrack notes ↗</a>
         </details>
       </div>
@@ -407,7 +407,7 @@ cd otofex &amp;&amp;
       </div>
 
       <figure class="preview">
-        <button type="button" id="enlarge" aria-label="Enlarge the Linux dashboard" data-label-zh="放大查看桌面控制面板"><img id="screen" src="../docs/control.png" width="1170" height="1470" alt="Local desktop dashboard showing the current output, Air / Air+ / Film selector, EQ and High rates switches, expandable Demo controls and live five-band equalizer" data-alt-zh="桌面控制面板实拍截图，展示当前耳机、Air / Air+ / Film 三档切换、EQ 与高采样率开关、可展开的 Demo 试听以及五段均衡器"></button>
+        <button type="button" id="enlarge" aria-label="Enlarge the Linux dashboard" data-label-zh="放大查看桌面控制面板"><img id="screen" src="../docs/control.png" width="1170" height="1470" alt="Local desktop dashboard showing the current output, Air / Air+ / Film selector, EQ and High rates switches, expandable Demo controls and live five-band equalizer" data-alt-zh="桌面控制面板实拍截图，展示当前输出设备、Air / Air+ / Film 三档切换、EQ 与高采样率开关、可展开的 Demo 试听以及五段均衡器"></button>
         <figcaption data-zh="点击放大。示例设备上的 Otofex 控制面板，已选择 Air+ 和 Warm。">Click to enlarge. The Otofex dashboard shows Air+ and Warm on an example device.</figcaption>
         <details>
           <summary data-zh="支持 Noctalia 顶栏与 Niri 快捷键">Noctalia bar &amp; Niri shortcut integration</summary>
