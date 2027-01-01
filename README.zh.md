@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-MIT-0b76b8" alt="许可证：MIT"></a>
-  <a href="https://github.com/rexllz/otofex/releases/tag/v0.4.3"><img src="https://img.shields.io/badge/预发布-v0.4.3-e09b3d" alt="预发布版 0.4.3"></a>
+  <a href="https://github.com/rexllz/otofex/releases/tag/v0.4.3"><img src="https://img.shields.io/badge/版本-v0.4.3-2f8f5b" alt="版本 0.4.3"></a>
   <a href="#快速上手"><img src="https://img.shields.io/badge/平台-Linux%20%C2%B7%20PipeWire-3d6f86" alt="平台：使用 PipeWire 的 Linux"></a>
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/语言-Rust-c2562d" alt="使用 Rust 编写"></a>
 </p>

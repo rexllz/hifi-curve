@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b76b8" alt="License: MIT"></a>
-  <a href="https://github.com/rexllz/otofex/releases/tag/v0.4.3"><img src="https://img.shields.io/badge/pre--release-v0.4.3-e09b3d" alt="Pre-release 0.4.3"></a>
+  <a href="https://github.com/rexllz/otofex/releases/tag/v0.4.3"><img src="https://img.shields.io/badge/release-v0.4.3-2f8f5b" alt="Release 0.4.3"></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20PipeWire-3d6f86" alt="Platform: Linux with PipeWire"></a>
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/language-Rust-c2562d" alt="Written in Rust"></a>
 </p>
