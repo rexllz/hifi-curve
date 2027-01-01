@@ -49,6 +49,7 @@ img,svg{display:block;max-width:100%;height:auto}
 .brand .tag{font:.71rem/1 var(--mono);border:0;background:none;padding:0;color:var(--sub);font-weight:500;letter-spacing:0}
 button#menu{display:none}
 nav{gap:clamp(.9rem,1.9vw,1.85rem)}
+nav a{white-space:nowrap}
 nav a,footer a{color:var(--muted);font-size:.9rem;text-decoration:none;transition:color .15s ease}
 nav a:hover,footer a:hover{color:var(--ink)}
 .actions,.endingActions{gap:.72rem;flex-wrap:wrap}
@@ -374,13 +375,21 @@ footer a{font-size:.85rem}
 :lang(zh) p{line-height:1.82}
 :lang(zh) .over{letter-spacing:.06em}
 
+/* Below this width the links do not fit beside the name on one line. */
+@media(max-width:1240px){
+  .barInner{flex-wrap:wrap}
+  .topbar nav{display:none;order:3;flex-wrap:wrap;gap:.35rem 1.15rem;width:100%;padding-top:.65rem;border-top:1px solid var(--line-soft)}
+  .topbar nav a{padding:.34rem 0}
+  .topbar nav.open{display:flex}
+  button#menu{display:block;font-size:.82rem}
+}
+
 @media(max-width:1080px){
   .wrap{width:calc(100% - 56px)}
   .transport button{gap:.28rem;font-size:.78rem}
   .getGrid,.faq{gap:2rem}
   .hero{gap:2rem}
   .level{font-size:.77rem}
-  nav{gap:.95rem}
 }
 
 @media(max-width:900px){
@@ -399,11 +408,6 @@ footer a{font-size:.85rem}
   .research,.ending{flex-direction:column;align-items:flex-start;gap:1.2rem}
   .preview{position:static;max-width:620px}
   .panelGrid figure{order:2;max-width:420px}
-  .barInner{flex-wrap:wrap}
-  .topbar nav{display:none;order:3;flex-wrap:wrap;gap:.35rem 1.15rem;width:100%;padding-top:.65rem;border-top:1px solid var(--line-soft)}
-  .topbar nav a{padding:.34rem 0}
-  .topbar nav.open{display:flex}
-  button#menu{display:block;font-size:.82rem}
   .eqIntro p{min-height:0}
   .level input{width:115px}
   .tune h2{font-size:1.48rem}

@@ -99,6 +99,12 @@ Film 会延迟所有经过滤镜的声音。如果声音和画面对不上，请
 
 如果音源接近后两种，通常只开 EQ 就够了。
 
+## 模型和引擎
+
+- **专为补高频训练的小模型。** Air+ 用一个网络，Film 再加一个，每个 295,384 个参数、1.2 MB。两个都用 202 段 CC0 录音从头训练，方法是拿受损的版本对照原声。权重采用 MIT 许可，录音清单和局限见[模型卡（英文）](model/adaptive/README.md)。
+- **用 Rust 写，处理时间很宽裕。** 48 kHz 下，每 128 个采样要在 2.67 毫秒内算完。在 Ryzen 9 9955HX 上，EQ 和 Film 一起开平均 0.03 毫秒，最慢的一次 0.21 毫秒（[原始数据](docs/results/adaptive/film-cpu.csv)）。播放时，处理声音的代码[不申请内存、不加锁、不读文件](docs/design.md#audio-thread-constraints)。
+- **和你的应用分开运行。** 每个输出一个独立进程。送进网络的是一份 48 kHz 的副本，原声保持原来的采样率。
+
 ## 从源码编译
 
 需要当前稳定版 Rust 工具链、Git、pkg-config、libclang，以及 PipeWire 和 SPA 开发头文件。桌面还需要支持 PipeWire filter-chain、LADSPA 和 WirePlumber 智能滤镜。

@@ -99,6 +99,12 @@ Film delays all filtered playback. Switch back to Air+ if sound and picture drif
 
 For streams near the last two, EQ alone is usually enough.
 
+## Models and engine
+
+- **Small models trained for treble.** Air+ uses one network and Film adds a second, each with 295,384 parameters and 1.2 MB. Both were trained from scratch on 202 CC0 recordings, by comparing damaged versions with the original. The weights are MIT, and the [model card](model/adaptive/README.md) lists the recordings and the limits.
+- **Rust, with time to spare.** At 48 kHz, a block of 128 samples has to be ready within 2.67 ms. EQ and Film together take 0.03 ms on average and took 0.21 ms at worst on a Ryzen 9 9955HX ([raw data](docs/results/adaptive/film-cpu.csv)). While it plays, the audio code [requests no memory, takes no locks and opens no files](docs/design.md#audio-thread-constraints).
+- **Separate from your apps.** Each output has its own process. The network sees a 48 kHz copy, and the original keeps its full rate.
+
 <a id="build-and-try"></a>
 
 ## Build from source
