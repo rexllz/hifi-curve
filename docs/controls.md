@@ -4,7 +4,7 @@ Otofex includes a local dashboard, a command line and an optional Noctalia panel
 
 ## Install
 
-Use Linux with PipeWire, WirePlumber including `wpctl`, systemd user services and `xdg-open`. Set a local graphical browser as the HTML file handler. The dashboard uses a private `XDG_RUNTIME_DIR` for its [one-time launch page](../SECURITY.md). The panel targets Noctalia 5.8, plugin API 60. The Web UI works without Noctalia or Niri.
+Use Linux with PipeWire, WirePlumber 0.5 or newer including `wpctl`, systemd user services and `xdg-open`. Set a local graphical browser as the HTML file handler. The dashboard uses a private `XDG_RUNTIME_DIR` for its [one-time launch page](../SECURITY.md). The panel targets Noctalia 5.8, plugin API 60. The Web UI works without Noctalia or Niri.
 
 ### Prebuilt bundle
 

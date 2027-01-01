@@ -127,7 +127,7 @@ instruction:["Play A twice, then B. Try the original for context. Switch off the
 before:["Before you compare","试听前先确认"],
 caution:["Turn off any system effects to avoid a second pass. The browser renders 48 kHz audio here. The route menu simulates decisions without changing your devices.","先关闭系统里的音效，避免处理两次。页面按 48 kHz 渲染。播放环境菜单只模拟判断条件，不会更改设备。"],
 blindnote:["The six choices hide the names, balance the order and allow a tie. ABX asks whether X matches A or B. Both use matched loudness. Results stay on this page.","6 轮偏好测试隐藏版本名称，轮换左右顺序，可选平手。ABX 让你判断 X 和 A、B 中哪一段相同。两种测试都对齐响度，结果只留在本页。"],
-credit:["Air uses Classic. Air+ uses Air 2. The demo comes from the Classic training set. Use it for listening only. You can also open a mono or stereo file and select up to 20 seconds. Files stay in this tab.","Air 对应 Classic，Air+ 对应 Air 2。示例来自 Classic 训练集，只用于试听。也可以打开自己的单声道或立体声音频，每次试听最长 20 秒。文件仅在当前标签页处理。"],
+credit:["Air+ also finds where the treble was cut off. Air does not. The demo is one of the recordings Air was trained on, so use it for listening only. You can also open a mono or stereo file and select up to 20 seconds. Files stay in this tab.","Air+ 会先找出高频被切掉的位置，Air 不会。示例是 Air 训练时用过的录音，只用于试听。也可以打开自己的单声道或立体声音频，每次试听最长 20 秒。文件仅在当前标签页处理。"],
 learn:["Product guide","使用指南"],licenses:["Project and dependency licenses","项目及依赖许可"],
 dry:["Direct","原声"],cut:["10 kHz cut","限带音源"],active:["Air+ activity","Air+ 工作占比"],flat:["Fixed EQ","固定 EQ"],filmActive:["Film activity","Film 工作占比"],
 curve:["The default curve nudges bass and presence. It cannot measure your headphones.","默认曲线轻调低频和人声清晰度。它无法直接测量耳机的频响。"],

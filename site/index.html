@@ -53,8 +53,8 @@
   <section class="hero" id="listen">
     <div class="intro">
       <div class="kicker"><i></i> <span data-zh="OTOFEX · 免费开源 · LINUX 桌面调音面板">OTOFEX · FREE &amp; OPEN SOURCE · LINUX AUDIO</span></div>
-      <h1><span data-zh="告别音源焦虑，">Stop worrying</span><br><em data-zh="好声音全程离线。">about the source.</em></h1>
-      <p class="lead" data-zh="AI 高频增强加全局均衡器，浏览器、游戏和播放器共用，全部在本机运行。低码率录音的变化最明显。先听五秒，再决定要不要装。">AI treble enhancement and one equalizer for your browser, games and music player, all on your computer. Low-bitrate recordings change the most. Hear five seconds before you install.</p>
+      <h1><span data-zh="告别音源焦虑，">One equalizer</span><br><em data-zh="好声音全程离线。">for every app.</em></h1>
+      <p class="lead" data-zh="AI 高频增强加全局均衡器，浏览器、游戏和播放器共用，全部在本机运行。低码率录音的变化最明显。先听五秒，再决定要不要装。">Shape the sound of your browser, games and music player on Linux, with optional treble repair for low-bitrate audio. Everything runs on your computer. Hear five seconds before you install.</p>
       <div class="actions">
         <a class="primary" href="#start" data-zh="免费获取 Otofex ↓">Get Otofex free ↓</a>
         <a class="secondary" data-page="listening-room" href="https://rexllz.github.io/otofex/listening-room.html?lang=en" data-zh="用自己的歌盲听对比 ↗">Try your own song ↗</a>
@@ -273,7 +273,7 @@
     <div class="research" id="film">
       <div><span class="over" data-zh="48 kHz 下的处理延时">PROCESSING DELAY AT 48 kHz</span>
         <h3 data-zh="Air 和 Air+ 增加 5 毫秒，Film 增加 90.33 毫秒。">Air and Air+ add 5 ms. Film adds 90.33 ms.</h3>
-        <p data-zh="Air 用 Classic 模型，Air+ 用 Air 2，Film 再用第二个模型微调高频。此前在另一个测试集的 555 个受损版本中，Film 比 Air+ 的平均误差少 0.43 个百分点。其中 47 个更接近原声，495 个变化小，13 个更差。">Air uses Classic, Air+ uses Air 2 and Film adds a second model. In an earlier test of 555 degraded clips, Film lowered mean error by another 0.43 points over Air+. It brought 47 clips closer, changed 495 little and made 13 worse.</p>
+        <p data-zh="Air+ 会先找出高频在哪里被切掉，Air 没有这一步。Film 在 Air+ 之上再用第二个模型微调。此前在另一个测试集的 555 个受损版本中，Film 比 Air+ 的平均误差少 0.43 个百分点。其中 47 个更接近原声，495 个变化小，13 个更差。">Air+ first finds where the treble was cut off. Air skips that step. Film adds a second model on top of Air+. In an earlier test of 555 degraded clips, Film lowered mean error by another 0.43 points over Air+. It brought 47 clips closer, changed 495 little and made 13 worse.</p>
         <details><summary data-zh="为什么 Film 仅作可选项？">Why is Film optional?</summary>
           <p data-zh="Film 会给经过滤镜的所有应用增加约 90 毫秒缓冲（打游戏请选回 Air / Air+ 或只开 EQ，看视频也请留意口型）。此外低采样率测试中有个别女声在 Air+ 和 Film 上都偏亮；若人声齿音发尖，关掉 Air 保留喜欢的 EQ 即可。">Film buffers every filtered app by ~90 ms (keep Air, Air+ or EQ alone for games and check lip sync on video). Low-rate tests also showed occasional vocal sharpness in both Air+ and Film — if voices sound sharp, switch Air off and keep your EQ.</p>
           <a href="https://github.com/rexllz/otofex/blob/main/docs/adaptive.md#low-rate-inputs" data-zh="查看低采样率测试与人声案例 ↗">Low-rate &amp; vocal edge cases ↗</a> · <a href="https://github.com/rexllz/otofex/blob/main/docs/adaptive.md#film" data-zh="查看电影原声对比 ↗">Film &amp; soundtrack notes ↗</a>

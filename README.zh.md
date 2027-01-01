@@ -1,6 +1,6 @@
 <h1 align="center"><img src="docs/otofex-banner.svg" alt="Otofex" width="100%"></h1>
 
-<p align="center"><b>告别音源焦虑。</b><br>AI 高频增强加全局均衡器，高品质声音，全程离线。</p>
+<p align="center"><b>Linux 全局均衡器，可选修复低码率音源的高频。</b><br>告别音源焦虑，全程离线。</p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-MIT-0b76b8" alt="许可证：MIT"></a>
@@ -44,7 +44,7 @@ Otofex 原名 Hi-Fi Curve。已安装的用户可以保留原有设置。命令�
 
 ## 快速上手
 
-需要使用 PipeWire 和 WirePlumber 的 Linux 桌面、双声道输出、systemd 用户服务、`wpctl` 和 `xdg-open`。安装只写入你的用户目录。
+需要使用 PipeWire 和 WirePlumber 0.5 或更高版本的 Linux 桌面、双声道输出、systemd 用户服务、`wpctl` 和 `xdg-open`。安装只写入你的用户目录。
 
 **Linux x86-64，glibc 2.43 或更高** · [下载 0.4.2 安装包](https://github.com/rexllz/otofex/releases/download/v0.4.2/hifi-curve-0.4.2-linux-x86_64.tar.gz)，[校验文件](docs/controls.md#prebuilt-bundle)，然后以普通用户在下载目录运行：
 
@@ -54,7 +54,7 @@ tar -xzf hifi-curve-0.4.2-linux-x86_64.tar.gz &&
 ~/.local/bin/hifi-control web
 ```
 
-不确定 glibc 版本？运行 `getconf GNU_LIBC_VERSION`。其他 Linux 系统请[从源码编译](#从源码编译)。
+不确定版本？运行 `getconf GNU_LIBC_VERSION` 和 `wireplumber --version`。Ubuntu 24.04 自带的 WirePlumber 是 0.4，无法使用 Otofex。其他 Linux 系统请[从源码编译](#从源码编译)。
 
 **从旧版升级？** 先关闭已打开的面板。如果在用 Noctalia 面板，请在 `--prebuilt` 后加上 `--noctalia`，一起更新。正在运行的滤镜需要[重新加载](docs/controls.md#source-and-upgrades)。
 

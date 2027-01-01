@@ -1,6 +1,6 @@
 <h1 align="center"><img src="docs/otofex-banner.svg" alt="Otofex" width="100%"></h1>
 
-<p align="center"><b>Stop worrying about the source.</b><br>AI treble enhancement and one equalizer for every app, fully offline.</p>
+<p align="center"><b>One equalizer for every app on Linux, with optional treble repair for low-bitrate audio.</b><br>Enjoy the music you have. Everything runs offline.</p>
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b76b8" alt="License: MIT"></a>
@@ -44,7 +44,7 @@ With [Noctalia](docs/controls.md#noctalia-and-niri), a badge in the top bar show
 
 ## Quick start
 
-Use a Linux desktop with PipeWire, WirePlumber, stereo output, systemd user services, `wpctl` and `xdg-open`. Installation writes to your user directories.
+Use a Linux desktop with PipeWire, WirePlumber 0.5 or newer, stereo output, systemd user services, `wpctl` and `xdg-open`. Installation writes to your user directories.
 
 **Linux x86-64 with glibc 2.43 or newer** · [Download the 0.4.2 bundle](https://github.com/rexllz/otofex/releases/download/v0.4.2/hifi-curve-0.4.2-linux-x86_64.tar.gz), [verify it](docs/controls.md#prebuilt-bundle), then run these commands from the download folder as your normal user.
 
@@ -54,7 +54,7 @@ tar -xzf hifi-curve-0.4.2-linux-x86_64.tar.gz &&
 ~/.local/bin/hifi-control web
 ```
 
-Unsure about glibc? Run `getconf GNU_LIBC_VERSION`. For other Linux systems, [build from source](#build-from-source).
+Unsure about the versions? Run `getconf GNU_LIBC_VERSION` and `wireplumber --version`. Ubuntu 24.04 has WirePlumber 0.4, so Otofex cannot run there. For other Linux systems, [build from source](#build-from-source).
 
 **Upgrading?** Close earlier dashboards first. If you use the Noctalia panel, add `--noctalia` after `--prebuilt` to update it too. A running filter needs a [reload](docs/controls.md#source-and-upgrades).
 
