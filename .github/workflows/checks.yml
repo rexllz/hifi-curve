@@ -26,3 +26,93 @@ jobs:
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --locked --all-targets -- -D warnings
       - run: cargo test --workspace --locked
+
+  linux-package:
+    runs-on: ubuntu-24.04
+    # The oldest distribution with WirePlumber 0.5. Its glibc decides where the bundle runs.
+    container: debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+    timeout-minutes: 25
+    steps:
+      - name: Install the build requirements
+        run: |
+          apt-get update
+          apt-get install -y --no-install-recommends ca-certificates curl git gcc libc6-dev pkg-config libclang-dev libpipewire-0.3-dev libspa-0.2-dev libsdl2-dev
+          curl -fsS --proto '=https' https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain 1.101.0
+          echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git config --global --add safe.directory "$PWD"
+      - run: ./package-linux.sh
+      - name: Check the oldest glibc the programs accept
+        run: |
+          needs=$(objdump -T target/release/hifi-curve target/release/hifi-control target/release/libhifi_curve.so | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -n 1)
+          echo "$needs"
+          [ "$(printf '%s\n' "$needs" GLIBC_2.39 | sort -V | tail -n 1)" = GLIBC_2.39 ]
+      - name: Build the private sound session used by the package check
+        run: |
+          cargo build --release --locked --features neural --example session
+          install -Dm755 target/release/examples/session dist-test/examples/session
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: linux-package
+          path: dist/
+          if-no-files-found: error
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: session-test
+          path: dist-test/
+          if-no-files-found: error
+
+  package-runs:
+    name: package on ${{ matrix.system }}
+    needs: linux-package
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - system: Debian 13
+            image: debian:13@sha256:db311a288aef4e4e0a3c2c1de9a948150774c7a16ac449fc117c899faff8902c
+            setup: apt-get update && apt-get install -y --no-install-recommends pipewire pipewire-pulse pipewire-bin wireplumber dbus pulseaudio-utils libsdl2-2.0-0 xdg-utils
+          - system: Ubuntu 26.04
+            image: ubuntu:26.04@sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd
+            setup: apt-get update && apt-get install -y --no-install-recommends pipewire pipewire-pulse pipewire-bin wireplumber dbus pulseaudio-utils libsdl2-2.0-0 xdg-utils
+          - system: Fedora 43
+            image: fedora:43@sha256:f01112b9a1f1d0504ad962d9adfa401425033f8ab067e0a821904ebdde5b8ca5
+            setup: dnf install -y pipewire pipewire-pulseaudio pipewire-utils wireplumber dbus-daemon pulseaudio-utils sdl2-compat xdg-utils util-linux tar gzip
+    container: ${{ matrix.image }}
+    timeout-minutes: 15
+    steps:
+      - run: ${{ matrix.setup }}
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: /tmp/check
+      - name: Install, play through a private sound session and uninstall
+        run: |
+          useradd -m listener
+          chown -R listener /tmp/check
+          cat > /tmp/run.sh <<'RUN'
+          set -eux
+          cd /tmp/check
+          (cd linux-package && sha256sum -c SHA256SUMS && tar -xzf ./*.tar.gz)
+          cd linux-package/hifi-curve-*/
+          ./install.sh --prebuilt
+          ~/.local/bin/hifi-control --version
+          pw-cli --version
+          wireplumber --version
+          mkdir -p ~/test/examples
+          cp bin/* ~/test/
+          install -m755 /tmp/check/session-test/examples/session ~/test/examples/session
+          # PipeWire 1.4.2 keeps reporting 48 kHz after a forced switch to 44.1 kHz. Air then
+          # says it is waiting instead of naming the EQ fallback. Skip that one check there.
+          classic=--controls
+          if pw-cli --version | grep -q 'Linked with libpipewire 1\.4\.2$'; then classic=; fi
+          for checks in "--eq-only --headroom" $classic "--adaptive --controls" "--adaptive --policy-restart" "--film --headroom"; do
+            ~/test/examples/session $checks || failed="${failed:-}[$checks] "
+          done
+          test -z "${failed:-}"
+          ./install.sh --uninstall
+          test ! -e ~/.local/bin/hifi-curve
+          RUN
+          su listener -c 'bash /tmp/run.sh'

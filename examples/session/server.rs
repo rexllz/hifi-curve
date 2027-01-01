@@ -199,6 +199,17 @@ impl Rig {
         Ok(())
     }
 
+    /// PipeWire before 1.5.81 does not pass a filter's delay on, so nothing can confirm it.
+    pub fn reports_delay(&self) -> Result<bool> {
+        let text = self.output("pw-cli", &["--version"])?;
+        let version = text
+            .split_ascii_whitespace()
+            .next_back()
+            .ok_or("no version")?;
+        let mut parts = version.split('.').map(|n| n.parse().unwrap_or(0));
+        Ok((parts.next(), parts.next()) >= (Some(1), Some(5)))
+    }
+
     pub fn default(&self) -> Result<String> {
         self.output("pactl", &["get-default-sink"])
     }

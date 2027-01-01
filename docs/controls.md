@@ -8,20 +8,20 @@ Use Linux with PipeWire, WirePlumber 0.5 or newer including `wpctl`, systemd use
 
 ### Prebuilt bundle
 
-The prebuilt bundle targets x86-64 Linux with glibc 2.43 or newer. Check with `uname -m` and `getconf GNU_LIBC_VERSION`. Use the source build for other systems. Review the release and installer before running it. This installs files for your user only and leaves login startup unchanged.
+The prebuilt bundle targets x86-64 Linux with glibc 2.39 or newer. Check with `uname -m` and `getconf GNU_LIBC_VERSION`. Use the source build for other systems. Review the release and installer before running it. This installs files for your user only and leaves login startup unchanged.
 
 Run in a fresh directory. This checks the archive against the published checksum before extracting it.
 
 ```sh
 (
 set -eu
-url=https://github.com/rexllz/otofex/releases/download/v0.4.2
-file=hifi-curve-0.4.2-linux-x86_64.tar.gz
+url=https://github.com/rexllz/otofex/releases/download/v0.4.3
+file=hifi-curve-0.4.3-linux-x86_64.tar.gz
 curl -fLO "$url/$file"
 curl -fLO "$url/SHA256SUMS"
 grep "  $file$" SHA256SUMS | sha256sum -c -
 tar -xzf "$file"
-cd hifi-curve-0.4.2-linux-x86_64
+cd hifi-curve-0.4.3-linux-x86_64
 ./install.sh --prebuilt
 ~/.local/bin/hifi-control web
 )
@@ -70,7 +70,7 @@ Run `~/.local/bin/hifi-control web`. The header in both the dashboard and the No
 | Air+ | Air 2 adaptive model, with cutoff detection | 5 ms |
 | Film | Air 2 plus a second model with more context | 90.33 ms |
 
-The [0.4.0 binary bundle](https://github.com/rexllz/otofex/releases/tag/v0.4.0) has the earlier layout. Enable its Air switch and select **Classic**, **Air 2** or **Film** respectively. Upgrade the engine, dashboard and any installed panel together for the single row of buttons in 0.4.2.
+The [0.4.0 binary bundle](https://github.com/rexllz/otofex/releases/tag/v0.4.0) has the earlier layout. Enable its Air switch and select **Classic**, **Air 2** or **Film** respectively. Upgrade the engine, dashboard and any installed panel together for the single row of buttons in 0.4.3.
 
 With high rates off, Classic runs only at 48 kHz and Air+ follows all six supported clocks. Unsupported Air clocks keep EQ if selected. The screenshots here use sample readings for illustration. The buttons show the request. **Current path** and **DSP delay** show the running route. An ≈ marks an estimate. The dashboard refreshes every two seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
 
@@ -251,7 +251,11 @@ Volume and mute affect the real system output. Lower the listening level before 
 
 ## Remove the integration
 
-1. Stop the session with `~/.local/bin/hifi-control off` and close the dashboard.
-2. If installed, disable the panel with `noctalia msg plugins disable rexllz/hifi-curve`. Remove only the installer-created `hifi-curve.toml` in the Noctalia config directory or the action you added by hand. Remove the `hifi-curve` plugin directory under the Noctalia data directory. Defaults are `~/.config/noctalia` and `~/.local/share/noctalia/plugins/hifi-curve`. Run `noctalia msg config-reload`.
-3. Remove `~/.local/bin/hifi-control`. The engine can stay installed.
-4. For a full uninstall, first run `~/.local/bin/hifi-curve off`. Remove `~/.local/bin/hifi-curve`, `~/.local/lib/hifi-curve/libhifi_curve.so` and `~/.config/systemd/user/hifi-curve.service`. Run `systemctl --user daemon-reload`. To forget saved profiles, remove just `service-v4.conf` and `service.conf` in `~/.config/hifi-curve/` if present. If you set `XDG_CONFIG_HOME`, use it in place of `~/.config`.
+Close the dashboard, then run this in the unpacked bundle or the checkout:
+
+```sh
+./install.sh --uninstall
+```
+
+It turns processing off and removes the programs, the user service, the Noctalia panel and the shortcut file the installer made. A shortcut you added or changed by hand stays. Saved settings stay in `~/.config/hifi-curve/`. Delete that folder too if you no longer want them.
+

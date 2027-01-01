@@ -122,6 +122,7 @@ pub fn run(rig: &Rig) -> Result<()> {
     })?;
     let mut demo = stimulus(rig)?;
     expect("extending", active_badge)?;
+    let reports = rig.reports_delay()?;
     wait_for("renderer and confirmed delay", || {
         let view = read("status")?;
         let expected = if rig.film { 4336 } else { 240 };
@@ -129,8 +130,8 @@ pub fn run(rig: &Rig) -> Result<()> {
             && view["sink"]["classic_meter"] == !rig.adaptive
             && view["playback"]["classic_meter"] == !rig.adaptive
             && view["playback"]["film"] == rig.film
-            && view["sink"]["reported_delay_frames"] == expected
-            && view["playback"]["delay_confirmed"] == true)
+            && (!reports || view["sink"]["reported_delay_frames"] == expected)
+            && view["playback"]["delay_confirmed"] == reports)
     })?;
     wait_for("measured addition on the top bar", || {
         Ok(read("bar")?["tooltip"]
@@ -241,7 +242,7 @@ pub fn run(rig: &Rig) -> Result<()> {
             .contains("Game audio");
         Ok(view["sink"]["filtered_game"] == true
             && view["playback"]["linked"] == true
-            && view["playback"]["delay_confirmed"] == true
+            && view["playback"]["delay_confirmed"] == reports
             && note == rig.film
             && tip == rig.film)
     })?;

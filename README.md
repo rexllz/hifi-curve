@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b76b8" alt="License: MIT"></a>
-  <a href="https://github.com/rexllz/otofex/releases/tag/v0.4.2"><img src="https://img.shields.io/badge/pre--release-v0.4.2-e09b3d" alt="Pre-release 0.4.2"></a>
+  <a href="https://github.com/rexllz/otofex/releases/tag/v0.4.3"><img src="https://img.shields.io/badge/pre--release-v0.4.3-e09b3d" alt="Pre-release 0.4.3"></a>
   <a href="#quick-start"><img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20PipeWire-3d6f86" alt="Platform: Linux with PipeWire"></a>
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/language-Rust-c2562d" alt="Written in Rust"></a>
 </p>
@@ -46,11 +46,11 @@ With [Noctalia](docs/controls.md#noctalia-and-niri), a badge in the top bar show
 
 Use a Linux desktop with PipeWire, WirePlumber 0.5 or newer, stereo output, systemd user services, `wpctl` and `xdg-open`. Installation writes to your user directories.
 
-**Linux x86-64 with glibc 2.43 or newer** · [Download the 0.4.2 bundle](https://github.com/rexllz/otofex/releases/download/v0.4.2/hifi-curve-0.4.2-linux-x86_64.tar.gz), [verify it](docs/controls.md#prebuilt-bundle), then run these commands from the download folder as your normal user.
+**Linux x86-64 with glibc 2.39 or newer**, such as Debian 13, Ubuntu 26.04, Fedora 43 and Arch · [Download the 0.4.3 bundle](https://github.com/rexllz/otofex/releases/download/v0.4.3/hifi-curve-0.4.3-linux-x86_64.tar.gz), [verify it](docs/controls.md#prebuilt-bundle), then run these commands from the download folder as your normal user.
 
 ```sh
-tar -xzf hifi-curve-0.4.2-linux-x86_64.tar.gz &&
-./hifi-curve-0.4.2-linux-x86_64/install.sh --prebuilt &&
+tar -xzf hifi-curve-0.4.3-linux-x86_64.tar.gz &&
+./hifi-curve-0.4.3-linux-x86_64/install.sh --prebuilt &&
 ~/.local/bin/hifi-control web
 ```
 
@@ -62,7 +62,7 @@ Unsure about the versions? Run `getconf GNU_LIBC_VERSION` and `wireplumber --ver
 2. Turn on **EQ** to use a matching headphone profile or a gentle default. Try **Warm** for more bass. **Flat** sets all five bands to zero.
 3. Select **Air+**, then open **Demo** and press **Play 10 kHz cut** to compare the same passage from the start. If voices sound sharp, turn it off and keep EQ.
 
-**To return to direct playback**, switch both effects off or run `~/.local/bin/hifi-control off`. See [how to remove Otofex](docs/controls.md#remove-the-integration).
+**To return to direct playback**, switch both effects off or run `~/.local/bin/hifi-control off`. **To remove Otofex**, run `./install.sh --uninstall` in the unpacked folder or the checkout. Your settings stay. See [what it removes](docs/controls.md#remove-the-integration).
 
 ## Which mode to use
 
@@ -73,7 +73,7 @@ Unsure about the versions? Run `getconf GNU_LIBC_VERSION` and `wireplumber --ver
 | Low-bitrate MP3 or AAC that sounds dull | Air+ or Air, with EQ if desired | 5 ms |
 | Comparing films and albums | [Film](https://rexllz.github.io/otofex/listening-room.html?lang=en&compare=film) | 90.33 ms |
 
-Film delays all filtered playback. Switch back to Air+ if speech falls behind the picture. Enhancement waits when several streams overlap or the route is uncertain, while EQ continues. Headset call outputs play directly.
+Film delays all filtered playback. Switch back to Air+ if sound and picture drift apart. PipeWire 1.6 tells players about the delay. Older versions, such as 1.4 in Debian 13 and Fedora 43, do not. Enhancement waits when several streams overlap or the route is uncertain, while EQ continues. Headset call outputs play directly.
 
 **Air+ helps some recordings and not others.** It estimates missing treble and cannot recover the original. In a [test of 855 damaged versions](docs/adaptive.md#final-87-recording-check) of 57 recordings, the 12–20 kHz error changed by these averages. Positive values are closer to the original.
 

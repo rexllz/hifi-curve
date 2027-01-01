@@ -4,7 +4,7 @@
 
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/许可证-MIT-0b76b8" alt="许可证：MIT"></a>
-  <a href="https://github.com/rexllz/otofex/releases/tag/v0.4.2"><img src="https://img.shields.io/badge/预发布-v0.4.2-e09b3d" alt="预发布版 0.4.2"></a>
+  <a href="https://github.com/rexllz/otofex/releases/tag/v0.4.3"><img src="https://img.shields.io/badge/预发布-v0.4.3-e09b3d" alt="预发布版 0.4.3"></a>
   <a href="#快速上手"><img src="https://img.shields.io/badge/平台-Linux%20%C2%B7%20PipeWire-3d6f86" alt="平台：使用 PipeWire 的 Linux"></a>
   <a href="Cargo.toml"><img src="https://img.shields.io/badge/语言-Rust-c2562d" alt="使用 Rust 编写"></a>
 </p>
@@ -46,11 +46,11 @@ Otofex 原名 Hi-Fi Curve。已安装的用户可以保留原有设置。命令�
 
 需要使用 PipeWire 和 WirePlumber 0.5 或更高版本的 Linux 桌面、双声道输出、systemd 用户服务、`wpctl` 和 `xdg-open`。安装只写入你的用户目录。
 
-**Linux x86-64，glibc 2.43 或更高** · [下载 0.4.2 安装包](https://github.com/rexllz/otofex/releases/download/v0.4.2/hifi-curve-0.4.2-linux-x86_64.tar.gz)，[校验文件](docs/controls.md#prebuilt-bundle)，然后以普通用户在下载目录运行：
+**Linux x86-64，glibc 2.39 或更高**，例如 Debian 13、Ubuntu 26.04、Fedora 43 和 Arch · [下载 0.4.3 安装包](https://github.com/rexllz/otofex/releases/download/v0.4.3/hifi-curve-0.4.3-linux-x86_64.tar.gz)，[校验文件](docs/controls.md#prebuilt-bundle)，然后以普通用户在下载目录运行：
 
 ```sh
-tar -xzf hifi-curve-0.4.2-linux-x86_64.tar.gz &&
-./hifi-curve-0.4.2-linux-x86_64/install.sh --prebuilt &&
+tar -xzf hifi-curve-0.4.3-linux-x86_64.tar.gz &&
+./hifi-curve-0.4.3-linux-x86_64/install.sh --prebuilt &&
 ~/.local/bin/hifi-control web
 ```
 
@@ -62,7 +62,7 @@ tar -xzf hifi-curve-0.4.2-linux-x86_64.tar.gz &&
 2. 打开 **EQ**，会使用匹配到的耳机曲线或温和的默认曲线。想要更多低音可以试 **Warm**。**Flat** 会把五个频段归零。
 3. 点选 **Air+**，展开 **Demo**，按 **Play 10 kHz cut**，从头对比同一段声音。如果人声发尖，关掉它，保留 EQ。
 
-**想恢复直接播放**，关掉两种效果，或运行 `~/.local/bin/hifi-control off`。另见[如何卸载](docs/controls.md#remove-the-integration)。
+**想恢复直接播放**，关掉两种效果，或运行 `~/.local/bin/hifi-control off`。**想卸载**，在解压后的文件夹或源码目录运行 `./install.sh --uninstall`，设置会保留。[会删除哪些文件](docs/controls.md#remove-the-integration)。
 
 ## 该用哪一档
 
@@ -73,7 +73,7 @@ tar -xzf hifi-curve-0.4.2-linux-x86_64.tar.gz &&
 | 听起来发闷的低码率 MP3 或 AAC | Air+ 或 Air，可搭配 EQ | 5 ms |
 | 对比电影和专辑 | [Film](https://rexllz.github.io/otofex/listening-room.html?lang=zh&compare=film) | 90.33 ms |
 
-Film 会延迟所有经过滤镜的声音。如果对白落后于画面，请切回 Air+。多路声音同时播放或路径不明确时，增强会暂停，EQ 继续工作。耳机处于通话模式时，声音直接播放。
+Film 会延迟所有经过滤镜的声音。如果声音和画面对不上，请切回 Air+。PipeWire 1.6 会把延迟告诉播放器，Debian 13 和 Fedora 43 自带的 1.4 不会。多路声音同时播放或路径不明确时，增强会暂停，EQ 继续工作。耳机处于通话模式时，声音直接播放。
 
 **Air+ 对有些录音有用，对有些没用。** 它只能推测缺失的高频，无法还原原声。我们用 57 段录音的 [855 个受损版本](docs/adaptive.md#final-87-recording-check)做了测试，12–20 kHz 误差的平均变化如下，正数表示更接近原声。
 
