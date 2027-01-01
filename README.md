@@ -1,51 +1,96 @@
-# Otofex
+<h1 align="center"><img src="docs/otofex-banner.svg" alt="Otofex" width="100%"></h1>
 
-<img src="docs/logo.svg" width="64" height="64" align="right" alt="">
+<p align="center"><b>Stop worrying about the source.</b><br>AI treble enhancement and one equalizer for every app, fully offline.</p>
 
-Tune games, music and video on your Linux desktop with a shared equalizer and optional treble enhancement. Keep your usual headphones selected.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b76b8" alt="License: MIT"></a>
+  <a href="https://github.com/rexllz/otofex/releases/tag/v0.4.2"><img src="https://img.shields.io/badge/pre--release-v0.4.2-e09b3d" alt="Pre-release 0.4.2"></a>
+  <a href="#quick-start"><img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20PipeWire-3d6f86" alt="Platform: Linux with PipeWire"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/language-Rust-c2562d" alt="Written in Rust"></a>
+</p>
 
-Otofex was previously called Hi-Fi Curve. Existing installations keep their settings, the commands `hifi-curve` and `hifi-control`, and the `hifi-curve` download prefix.
+<p align="center">
+  <a href="README.zh.md">简体中文</a> ·
+  <a href="https://rexllz.github.io/otofex/?lang=en">Listen in your browser</a> ·
+  <a href="#quick-start">Install</a> ·
+  <a href="docs/controls.md">Controls</a> ·
+  <a href="docs/adaptive.md">Measurements</a>
+</p>
 
-[**Download 0.4.1 pre-release**](https://github.com/rexllz/otofex/releases/tag/v0.4.1) · [**Try it in your browser**](https://rexllz.github.io/otofex/?lang=en) · [**中文介绍与试听**](https://rexllz.github.io/otofex/?lang=zh)
+## What is Otofex?
+
+Otofex is one equalizer for everything your Linux desktop plays. Tune games, music and video from a local dashboard and keep your usual headphones selected.
+
+- **One EQ across apps.** Choose from nine presets or adjust five bands. Presets blend over 20 ms while you listen, and EQ adds no buffering. Otofex can also look up your headphones in its local [AutoEq](data/README.md) index.
+- **Optional treble enhancement.** Select **Air**, **Air+** or **Film** when compressed audio sounds dull. Select it again to turn it off and keep your EQ.
+- **Off until you turn it on.** A new installation leaves processing and login startup off. Everything runs on your CPU, with no account, GPU or microphone access.
+
+Otofex was previously called Hi-Fi Curve. Existing installations keep their settings. The commands are still `hifi-curve` and `hifi-control`, and downloads keep the `hifi-curve` prefix.
+
+## Hear it first
+
+- **[Five-second examples](https://rexllz.github.io/otofex/?lang=en)** compare compressed audio, Air+ and the original at matched loudness. You can also try all nine EQ presets.
+- **[The listening room](https://rexllz.github.io/otofex/listening-room.html?lang=en)** plays your own files offline, with six blind rounds or a 12-trial ABX test.
+
+<p align="center">
+  <a href="docs/controls.md"><img src="docs/control.png" alt="Otofex dashboard with the current output, the Air, Air+ and Film buttons, EQ and High rates switches, a collapsed Demo section and the five-band equalizer" width="680"></a>
+</p>
+
+With [Noctalia](docs/controls.md#noctalia-and-niri), a badge in the top bar shows what is running now. Click it for the same controls and the actual output rate.
+
+<p align="center">
+  <a href="docs/controls.md#noctalia-and-niri"><img src="docs/panel.png" alt="Otofex badge in the Noctalia bar and its panel, with the output device at 48 kHz, Air+ selected and EQ on" width="360"></a>
+</p>
 
 ## Quick start
 
-Use a Linux desktop with PipeWire, WirePlumber, stereo output, systemd user services, `wpctl` and `xdg-open`. Installation writes to your user directories. A new installation leaves processing and login startup off. Playback runs on the CPU. No account, GPU or model download is required.
+Use a Linux desktop with PipeWire, WirePlumber, stereo output, systemd user services, `wpctl` and `xdg-open`. Installation writes to your user directories.
 
-**Linux x86-64 with glibc 2.43 or newer** · [Download the binary bundle](https://github.com/rexllz/otofex/releases/download/v0.4.1/hifi-curve-0.4.1-linux-x86_64.tar.gz), [verify it](docs/controls.md#prebuilt-bundle), then run these commands from the download folder as your normal user. [See upgrade steps](docs/controls.md#source-and-upgrades) for a running filter or an existing Noctalia panel.
+**Linux x86-64 with glibc 2.43 or newer** · [Download the 0.4.2 bundle](https://github.com/rexllz/otofex/releases/download/v0.4.2/hifi-curve-0.4.2-linux-x86_64.tar.gz), [verify it](docs/controls.md#prebuilt-bundle), then run these commands from the download folder as your normal user.
 
 ```sh
-tar -xzf hifi-curve-0.4.1-linux-x86_64.tar.gz &&
-./hifi-curve-0.4.1-linux-x86_64/install.sh --prebuilt &&
+tar -xzf hifi-curve-0.4.2-linux-x86_64.tar.gz &&
+./hifi-curve-0.4.2-linux-x86_64/install.sh --prebuilt &&
 ~/.local/bin/hifi-control web
 ```
 
-Already using the top bar? Run `./hifi-curve-0.4.1-linux-x86_64/install.sh --prebuilt --noctalia` to update the panel too. Close earlier dashboards before upgrading. For other Linux systems, [build from source](#build-from-source). Unsure about glibc? Run `getconf GNU_LIBC_VERSION`.
+Unsure about glibc? Run `getconf GNU_LIBC_VERSION`. For other Linux systems, [build from source](#build-from-source).
 
-## Hear the difference
+**Upgrading?** Close earlier dashboards first. If you use the Noctalia panel, add `--noctalia` after `--prebuilt` to update it too. A running filter needs a [reload](docs/controls.md#source-and-upgrades).
 
-1. Play something familiar at a comfortable volume. Check **Current path** for your headphones. A fresh installation starts with both effects off.
-2. Turn on **EQ** to use a matching [AutoEq](data/README.md) profile or a gentle default. Try **Warm** for more bass. **Flat** sets all five bands to zero.
-3. Select **Air** (Classic), **Air+** (Air 2) or **Film**. Open **Demo** and press **Play 10 kHz cut** to compare the same passage from the start. Click the selected mode again to switch it off while keeping EQ.
+1. Play something familiar at a comfortable volume. Check that **Default output** shows your headphones.
+2. Turn on **EQ** to use a matching headphone profile or a gentle default. Try **Warm** for more bass. **Flat** sets all five bands to zero.
+3. Select **Air+**, then open **Demo** and press **Play 10 kHz cut** to compare the same passage from the start. If voices sound sharp, turn it off and keep EQ.
 
-**Return to direct playback** by switching both effects off or running `~/.local/bin/hifi-control off`. Installation leaves login startup disabled on a new system.
+**To return to direct playback**, switch both effects off or run `~/.local/bin/hifi-control off`. See [how to remove Otofex](docs/controls.md#remove-the-integration).
 
-[![Dashboard showing the current output, EQ and Air controls](docs/control.png)](docs/controls.md)
+## Which mode to use
 
-| For | Start with | Added processing delay at 48 kHz |
+| For | Start with | Added buffering at 48 kHz |
 | --- | --- | ---: |
 | Calls or unmodified playback | Both off | 0 ms |
-| Changing tone | EQ only | 0 ms |
-| Music, video and games | Air or Air+, with EQ if desired | 5 ms |
-| Comparing movie soundtracks | Optional [Film comparison](https://rexllz.github.io/otofex/listening-room.html?lang=en&compare=film) | 90.33 ms |
+| Changing tone, or games where timing matters | EQ only | 0 ms |
+| Low-bitrate MP3 or AAC that sounds dull | Air+ or Air, with EQ if desired | 5 ms |
+| Comparing films and albums | [Film](https://rexllz.github.io/otofex/listening-room.html?lang=en&compare=film) | 90.33 ms |
 
-Film adds delay across the whole filtered output. Switch back to Air+ if speech falls behind the picture. Air estimates missing detail and can make some recordings worse. A 192 kHz output still depends on the source, device and PipeWire.
+Film delays all filtered playback. Switch back to Air+ if speech falls behind the picture. Enhancement waits when several streams overlap or the route is uncertain, while EQ continues. Headset call outputs play directly.
+
+**Air+ helps some recordings and not others.** It estimates missing treble and cannot recover the original. In a [test of 855 damaged versions](docs/adaptive.md#final-87-recording-check) of 57 recordings, the 12–20 kHz error changed by these averages. Positive values are closer to the original.
+
+| MP3 64 kb/s | AAC 96 kb/s | AAC 160 kb/s | Opus 96 kb/s |
+| ---: | ---: | ---: | ---: |
+| +9.48 points | +3.53 points | −0.25 points | −0.04 points |
+
+For streams near the last two, EQ alone is usually enough.
 
 <a id="build-and-try"></a>
 
 ## Build from source
 
-Use a current stable Rust toolchain, Git, pkg-config, libclang and the PipeWire and SPA development headers. Your desktop needs PipeWire filter-chain and LADSPA support plus WirePlumber smart filters. On Debian-family systems the development packages include `pkg-config`, `libclang-dev`, `libpipewire-0.3-dev` and `libspa-0.2-dev`. On Arch use `pkgconf`, `clang` and `pipewire`.
+Use a current stable Rust toolchain, Git, pkg-config, libclang and the PipeWire and SPA development headers. Your desktop needs PipeWire filter-chain and LADSPA support plus WirePlumber smart filters.
+
+- **Debian and Ubuntu** packages include `pkg-config`, `libclang-dev`, `libpipewire-0.3-dev` and `libspa-0.2-dev`.
+- **Arch** packages include `pkgconf`, `clang` and `pipewire`.
 
 ```sh
 git clone --depth 1 https://github.com/rexllz/otofex.git &&
@@ -54,19 +99,20 @@ cd otofex &&
 ~/.local/bin/hifi-control web
 ```
 
-Prefer to try the engine without installing? Follow [foreground playback](docs/controls.md#foreground-playback) and stop with Ctrl+C.
+Prefer to try the engine without installing? Follow [foreground playback](docs/controls.md#foreground-playback) and stop with **Ctrl+C**.
 
 ## Troubleshooting
-
-**Still seeing the old Air switch?** The 0.4.0 panel has a separate switch and mode picker. [Upgrade both the dashboard and panel](docs/controls.md#source-and-upgrades), then reopen the dashboard.
 
 | Symptom | What to check |
 | --- | --- |
 | No change | Run `~/.local/bin/hifi-curve status` during playback. Exclusive audio and streams pinned directly to hardware can bypass the filter. |
 | Air is waiting | Play one stereo source. Air waits on mixed or uncertain routes. EQ can continue. |
-| Bluetooth sounds muffled | Check for a [headset call profile](docs/controls.md#when-bluetooth-sounds-like-a-phone-call). Return to stereo playback after the call. |
-| A peak warning appears | Lower boosted bands or try Flat. The session EQ has no fixed volume cut. |
+| Bluetooth sounds muffled | Check for a [hands-free call profile](docs/controls.md#when-bluetooth-sounds-like-a-phone-call). Switch back to stereo after the call. |
+| A peak warning (`!`) appears | Lower boosted EQ bands or try **Flat**. |
+| You still see a separate Air switch | That is the 0.4.0 panel. [Upgrade the dashboard and panel](docs/controls.md#source-and-upgrades), then reopen it. |
 
-[Controls, shortcuts and removal](docs/controls.md) · [Noctalia and Niri](docs/controls.md#noctalia-and-niri) · [Measurements and limits](docs/adaptive.md) · [Training](training/README.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+## Documentation and license
 
-[MIT](LICENSE) for the code and original [model weights](model/README.md). See [third-party notices](THIRD_PARTY.txt), [AutoEq terms](data/AutoEq-LICENSE.txt) and [demo credits](control/assets/README.md).
+[Controls, shortcuts and removal](docs/controls.md) · [Noctalia and Niri](docs/controls.md#noctalia-and-niri) · [Measurements and limits](docs/adaptive.md) · [System tests](docs/integration.md) · [Offline player](docs/browser.md) · [Training](training/README.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
+
+The code and original [model weights](model/README.md) use the [MIT license](LICENSE). See the [third-party notices](THIRD_PARTY.txt), [AutoEq terms](data/AutoEq-LICENSE.txt) and [demo credits](control/assets/README.md).

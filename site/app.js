@@ -381,7 +381,7 @@
   }
   function language() {
     document.documentElement.lang = zh ? "zh-CN" : "en";
-    document.title = tr("Otofex · Listen first","Otofex · Linux 桌面音效试听");
+    document.title = tr("Otofex · One EQ for your Linux desktop","Otofex · 一个面板，调好 Linux 桌面的声音");
     $("lang").textContent = tr("中文", "English");
     $("lang").lang = tr("zh-CN","en");
     for (const e of all("[data-zh]")) e.textContent = tr(e.dataset.en,e.dataset.zh);

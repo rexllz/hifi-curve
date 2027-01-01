@@ -66,21 +66,33 @@ render = function()
     -- Keep the output tied to this rendering, even during a later poll.
     local output = data.output_ref
     local detail = route.detail
-    if route.live and route.source_rates and route.source_rates ~= "" then detail ..= " · In " .. route.source_rates end
+    -- Several players already list their own rates in the format line.
+    local formats = route.pcm
+    if route.live and route.source_rates and route.source_rates ~= "" then
+      local input = "In " .. route.source_rates
+      if not formats then
+        formats = input
+      elseif string.sub(formats, 1, 3) ~= "In " then
+        formats = input .. " → " .. formats
+      elseif route.input_streams + route.direct_streams == 1 then
+        formats = input .. " " .. string.sub(formats, 4)
+      end
+    end
     local transport = route.transport or data.codec
     local idle = route.state == "idle"
     local path = {}
-    if idle then
-      table.insert(path, ui.row({ gap = 8, align = "center" }, {
-        ui.label({ text = data.name, fontWeight = "semibold", flexGrow = 1, maxLines = 1 }),
-        ui.label({ text = detail, color = "on_surface_variant" }),
-      }))
-    else
-      table.insert(path, ui.label({ text = data.name, fontWeight = "semibold", maxLines = 1 }))
+    -- A suspended device has no rate. Show one only while PipeWire reports it.
+    local corner = route.output_rate or ""
+    if idle then corner = corner ~= "" and (corner .. " · " .. detail) or detail end
+    table.insert(path, ui.row({ gap = 8, align = "center" }, {
+      ui.label({ text = data.name, fontWeight = "semibold", flexGrow = 1, maxLines = 1 }),
+      ui.label({ text = corner, color = idle and "on_surface_variant" or "primary" }),
+    }))
+    if not idle then
       table.insert(path, ui.label({ text = detail, color = route.adding and "primary" or "on_surface_variant", maxLines = 2 }))
     end
-    if route.pcm then
-      table.insert(path, ui.label({ text = route.pcm, fontSize = 12, color = "on_surface_variant", maxLines = 3 }))
+    if formats then
+      table.insert(path, ui.label({ text = formats, fontSize = 12, color = "on_surface_variant", maxLines = 3 }))
     end
     if not idle or transport then
       local reason = idle and transport or ((transport and (transport .. " · ") or "") .. route.reason)

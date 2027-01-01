@@ -15,13 +15,13 @@ Run in a fresh directory. This checks the archive against the published checksum
 ```sh
 (
 set -eu
-url=https://github.com/rexllz/otofex/releases/download/v0.4.1
-file=hifi-curve-0.4.1-linux-x86_64.tar.gz
+url=https://github.com/rexllz/otofex/releases/download/v0.4.2
+file=hifi-curve-0.4.2-linux-x86_64.tar.gz
 curl -fLO "$url/$file"
 curl -fLO "$url/SHA256SUMS"
 grep "  $file$" SHA256SUMS | sha256sum -c -
 tar -xzf "$file"
-cd hifi-curve-0.4.1-linux-x86_64
+cd hifi-curve-0.4.2-linux-x86_64
 ./install.sh --prebuilt
 ~/.local/bin/hifi-control web
 )
@@ -70,7 +70,7 @@ Run `~/.local/bin/hifi-control web`. The header in both the dashboard and the No
 | Air+ | Air 2 adaptive model, with cutoff detection | 5 ms |
 | Film | Air 2 plus a second model with more context | 90.33 ms |
 
-The [0.4.0 binary bundle](https://github.com/rexllz/otofex/releases/tag/v0.4.0) has the earlier layout. Enable its Air switch and select **Classic**, **Air 2** or **Film** respectively. Upgrade the engine, dashboard and any installed panel together for the single row of buttons in 0.4.1.
+The [0.4.0 binary bundle](https://github.com/rexllz/otofex/releases/tag/v0.4.0) has the earlier layout. Enable its Air switch and select **Classic**, **Air 2** or **Film** respectively. Upgrade the engine, dashboard and any installed panel together for the single row of buttons in 0.4.2.
 
 With high rates off, Classic runs only at 48 kHz and Air+ follows all six supported clocks. Unsupported Air clocks keep EQ if selected. The screenshots here use sample readings for illustration. The buttons show the request. **Current path** and **DSP delay** show the running route. An ≈ marks an estimate. The dashboard refreshes every two seconds while visible. Effects cover eligible stereo devices. Changes can briefly interrupt playback.
 
@@ -142,7 +142,13 @@ Run the panel installer while Noctalia is running. The optional middle-click act
 middle = "panel-toggle rexllz/hifi-curve:panel"
 ```
 
-Open the panel without a mouse using `noctalia msg panel-toggle rexllz/hifi-curve:panel`. The panel shows the effective filter rate, output rate and DSP delay. Pick one mode or click the selected one to clear it. The arrows next to EQ change presets. The panel can also toggle system mute and launch the Web UI. The [panel source](../noctalia/hifi-curve/) calls the controller by its installed path.
+Open the panel without a mouse using `noctalia msg panel-toggle rexllz/hifi-curve:panel`. During playback the device row ends with the actual output rate, such as **48 kHz**, and the line below adds the filter rate and DSP delay. The next line pairs the player's rate and sample format with the output format. When playback stops, the row changes to **Idle**. The rate disappears once PipeWire suspends the device, because a suspended device has none.
+
+Panels from 0.4.1 and earlier show the output rate only in the line below the name. Run the installer with `--noctalia` to update one.
+
+![Bar badge and open Noctalia panel with the device, its output rate, the three modes, EQ, High rates, Demo and volume](panel.png)
+
+Pick one mode or click the selected one to clear it. The arrows next to EQ change presets. The panel can also toggle system mute and launch the Web UI. The [panel source](../noctalia/hifi-curve/) calls the controller by its installed path.
 
 In Niri you can open the dashboard directly. Add the shortcut inside your existing `binds` block, picking an unused key combination. Validate your changes with `niri validate`.
 
@@ -153,6 +159,8 @@ binds {
 ```
 
 ## Read the top bar at a glance
+
+The badge beside the volume in [the picture above](#noctalia-and-niri) is the bar text described here. Click it to open the panel or right-click it to open the dashboard.
 
 All three displays use one Rust implementation. The mode buttons and switches show what you selected for the session. The label says what the default output is doing now. Other active outputs appear separately by their temporary PipeWire ID in the tooltip, panel and dashboard. A pinned player can keep playing on a second device while the default is idle. A superscript ⁺ on the bar means another output or a direct stream is active too.
 

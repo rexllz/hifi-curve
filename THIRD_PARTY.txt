@@ -1222,7 +1222,7 @@ SOFTWARE.
 
 
 MIT License
-  hifi-curve 0.4.1
+  hifi-curve 0.4.2
 
 MIT License
 
@@ -1275,7 +1275,7 @@ SOFTWARE.
 
 
 MIT License
-  hifi-control 0.4.1
+  hifi-control 0.4.2
   cookie-factory 0.3.3
   dasp_frame 0.11.0
   dasp_sample 0.11.0

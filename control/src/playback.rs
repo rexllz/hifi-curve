@@ -526,6 +526,16 @@ mod tests {
         "air_status":{"tracked_streams":1,"mixed":false,"state":"extending","device_hz":192000,"source_hz":44100}})
     }
     #[test]
+    fn output_rate_follows_the_open_device() {
+        let mut n = fixture();
+        assert_eq!(describe(&n)["output_rate"], "192 kHz");
+        n["running"] = json!(false);
+        n["rate_hz"] = Value::Null;
+        let view = describe(&n);
+        assert_eq!(view["state"], "idle");
+        assert!(view["output_rate"].is_null());
+    }
+    #[test]
     fn current_renderer_and_recent_additions_are_distinct() {
         let mut n = fixture();
         n["wireless"] = json!(true);
