@@ -76,7 +76,7 @@ impl Plugin for Curve {
     const UNIQUE_ID: u32 = 0x48f1c802;
     const LABEL: &'static str = "hifi_curve";
     const NAME: &'static str = "Otofex";
-    const MAKER: &'static str = "Hi-Fi Curve contributors";
+    const MAKER: &'static str = "rexllz";
     const COPYRIGHT: &'static str = "MIT";
     fn ports() -> &'static [PortDescriptor] {
         static PORTS: &[PortDescriptor] = &[

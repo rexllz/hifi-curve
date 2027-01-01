@@ -113,4 +113,10 @@ cd otofex &&
 
 [操作、快捷键与卸载](docs/controls.md) · [Noctalia 与 Niri](docs/controls.md#noctalia-and-niri) · [实测数据与局限](docs/adaptive.md) · [系统测试](docs/integration.md) · [离线播放器](docs/browser.md) · [模型训练](training/README.md) · [安全说明](SECURITY.md) · [参与开发](CONTRIBUTING.md)
 
-代码和原创[模型权重](model/README.md)采用 [MIT 许可证](LICENSE)。另见[第三方声明](THIRD_PARTY.txt)、[AutoEq 条款](data/AutoEq-LICENSE.txt)和[试听素材致谢](control/assets/README.md)。
+Copyright (c) 2026 rexllz。代码和原创[模型权重](model/README.md)采用 [MIT 许可证](LICENSE)。另见[第三方声明](THIRD_PARTY.txt)、[AutoEq 条款](data/AutoEq-LICENSE.txt)和[试听素材致谢](control/assets/README.md)。
+
+如果你基于它开发，请注明出处并附上链接：
+
+```md
+Based on [Otofex](https://github.com/rexllz/otofex) by rexllz
+```

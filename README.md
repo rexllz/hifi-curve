@@ -115,4 +115,10 @@ Prefer to try the engine without installing? Follow [foreground playback](docs/c
 
 [Controls, shortcuts and removal](docs/controls.md) · [Noctalia and Niri](docs/controls.md#noctalia-and-niri) · [Measurements and limits](docs/adaptive.md) · [System tests](docs/integration.md) · [Offline player](docs/browser.md) · [Training](training/README.md) · [Security](SECURITY.md) · [Contributing](CONTRIBUTING.md)
 
-The code and original [model weights](model/README.md) use the [MIT license](LICENSE). See the [third-party notices](THIRD_PARTY.txt), [AutoEq terms](data/AutoEq-LICENSE.txt) and [demo credits](control/assets/README.md).
+Copyright (c) 2026 rexllz. The code and original [model weights](model/README.md) use the [MIT license](LICENSE). See the [third-party notices](THIRD_PARTY.txt), [AutoEq terms](data/AutoEq-LICENSE.txt) and [demo credits](control/assets/README.md).
+
+If you build on it, please credit it with a link:
+
+```md
+Based on [Otofex](https://github.com/rexllz/otofex) by rexllz
+```
