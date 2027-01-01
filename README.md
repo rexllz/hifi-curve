@@ -21,8 +21,11 @@
 
 Otofex is one equalizer for everything your Linux desktop plays. Tune games, music and video from a local dashboard and keep your usual headphones selected.
 
-- **One EQ across apps.** Choose from nine presets or adjust five bands. Presets blend over 20 ms while you listen, and EQ adds no buffering. Otofex can also look up your headphones in its local [AutoEq](data/README.md) index.
+- **One EQ across apps.** Choose from nine presets or adjust five bands. Presets blend over 20 ms while you listen, and EQ adds no buffering.
+- **It looks up your headphones.** Otofex compares the name of the connected device with about 6,000 [AutoEq](data/README.md) entries stored on your computer and applies a gentle correction for the model. A `WH-1000XM5` is found by its Bluetooth name. A DAC cannot tell which headphones are plugged in, so choose a preset there. Your own curve always wins.
 - **Optional treble enhancement.** Select **Air**, **Air+** or **Film** when compressed audio sounds dull. Select it again to turn it off and keep your EQ.
+- **High rates for a wired DAC.** Turn on **High rates**, and Otofex asks for the highest rate the device offers: 192, 176.4, 96 or 88.2 kHz. EQ and Air+ run at that rate too. The system can decline, Bluetooth keeps its own rate, and a higher rate alone does not add detail.
+- **A badge and panel in the top bar.** With [Noctalia](#in-the-top-bar) you see what the sound is going through at this moment and change it in one click.
 - **Off until you turn it on.** A new installation leaves processing and login startup off. Everything runs on your CPU, with no account, GPU or microphone access.
 
 Otofex was previously called Hi-Fi Curve. Existing installations keep their settings. The commands are still `hifi-curve` and `hifi-control`, and downloads keep the `hifi-curve` prefix.
@@ -36,11 +39,24 @@ Otofex was previously called Hi-Fi Curve. Existing installations keep their sett
   <a href="docs/controls.md"><img src="docs/control.png" alt="Otofex dashboard with the current output, the Air, Air+ and Film buttons, EQ and High rates switches, a collapsed Demo section and the five-band equalizer" width="680"></a>
 </p>
 
-With [Noctalia](docs/controls.md#noctalia-and-niri), a badge in the top bar shows what is running now. Click it for the same controls and the actual output rate.
+## In the top bar
+
+With [Noctalia](docs/controls.md#noctalia-and-niri), a badge beside the volume shows what is running now, not just what you switched on. Click it for the same controls and the actual output rate.
+
+| Badge | What you hear |
+| --- | --- |
+| `EQ+A2` | Equalizer and Air+ are both working |
+| `EQ` | Only the equalizer. Air+ is off or waiting |
+| `Direct` | Nothing in between, as in a headset call |
+| `!` at the end | The boost was too strong and the peak guard stepped in |
+
+Add `--noctalia` when you install to get the panel. The badge takes [a few lines in your bar configuration](docs/controls.md#read-the-top-bar-at-a-glance).
 
 <p align="center">
   <a href="docs/controls.md#noctalia-and-niri"><img src="docs/panel.png" alt="Otofex badge in the Noctalia bar and its panel, with the output device at 48 kHz, Air+ selected and EQ on" width="360"></a>
 </p>
+
+Also: **Auto setup** turns on EQ, Air+ and high rates in one click, a dashed line [previews a curve](docs/controls.md#session-equalizer) before you apply it, calls and surround outputs stay untouched, a peak guard catches too much boost, it can [start at login](docs/controls.md#start-on-login), and a source build [runs without installing](docs/controls.md#foreground-playback).
 
 ## Quick start
 

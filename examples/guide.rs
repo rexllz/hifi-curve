@@ -2,6 +2,8 @@
 //! static example paths computed by the desktop's routing and display code.
 #[path = "../src/audition.rs"]
 mod audition;
+#[path = "../src/autoeq.rs"]
+mod autoeq;
 #[path = "../control/src/playback.rs"]
 mod playback;
 #[path = "../control/src/presets.rs"]
@@ -391,6 +393,25 @@ fn example(scene: &str, mode: Option<Renderer>, eq: bool, high: bool) -> Value {
         "ceiling":(view["verified"]==true).then(||route.ceiling_hz()/1000)})
 }
 
+/// Names as Bluetooth headphones and a USB DAC report them.
+const DEVICES: [&str; 4] = [
+    "WH-1000XM5",
+    "Bose QuietComfort 45",
+    "Soundcore Liberty Air 2 Pro",
+    "USB Audio DAC",
+];
+
+/// What the desktop applies to each of these outputs while no manual curve is set.
+fn devices() -> Value {
+    DEVICES
+        .map(|name| {
+            let found = autoeq::lookup(name);
+            let weights = found.map_or(eq::BASE_DB, |m| eq::parse(m.weights).unwrap());
+            json!({"name":name,"match":found.map(|m| m.name),"weights":weights})
+        })
+        .into()
+}
+
 fn data() -> Result<Value> {
     let paths: serde_json::Map<_, _> = SCENES
         .into_iter()
@@ -406,7 +427,9 @@ fn data() -> Result<Value> {
         })
         .collect();
     let curves = curves();
-    Ok(json!({"audio":demo(&curves)?,"routes":paths,"curves":curves,"bands":eq::CENTERS}))
+    Ok(
+        json!({"audio":demo(&curves)?,"routes":paths,"curves":curves,"bands":eq::CENTERS,"devices":devices()}),
+    )
 }
 
 fn main() -> Result<()> {
@@ -421,6 +444,7 @@ fn main() -> Result<()> {
     }
     let encoded = data()?.to_string().replace('<', "\\u003c");
     let image = STANDARD.encode(fs::read("docs/control.png")?);
+    let panel = STANDARD.encode(fs::read("docs/panel.png")?);
     let logo = STANDARD.encode(fs::read("site/logo.svg")?);
     let mut html = fs::read_to_string("site/index.html")?;
     for (marker, content) in [
@@ -441,6 +465,10 @@ fn main() -> Result<()> {
             format!("data:image/png;base64,{image}"),
         ),
         (
+            "../docs/panel.png",
+            format!("data:image/png;base64,{panel}"),
+        ),
+        (
             "href=\"logo.svg\"",
             format!("href=\"data:image/svg+xml;base64,{logo}\""),
         ),
@@ -459,6 +487,16 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn example_devices_show_matches_and_one_miss() {
+        let shown = devices();
+        let found: Vec<_> = (0..DEVICES.len())
+            .map(|i| shown[i]["match"].as_str())
+            .collect();
+        assert!(found[..3].iter().all(Option::is_some), "{found:?}");
+        assert_eq!(found[3], None);
+        assert_eq!(shown[3]["weights"], json!(eq::BASE_DB));
+    }
     #[test]
     fn impulse_responses_replay_the_desktop_presets_with_matched_levels() {
         let curves = curves();

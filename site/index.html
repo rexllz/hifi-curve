@@ -32,11 +32,14 @@
       <small class="tag">0.4.3</small>
     </a>
     <nav id="sections">
-      <a href="#why" data-zh="怎么开始">Where to start</a>
-      <a href="#tone" data-zh="选音色">Tone</a>
+      <a href="#tone" data-zh="音色">Tone</a>
+      <a href="#headphones" data-zh="耳机匹配">Headphones</a>
+      <a href="#panel" data-zh="顶栏面板">Top bar</a>
       <a href="#route" data-zh="播放路径">Playback</a>
+      <a href="#rates" data-zh="高采样率">High rates</a>
       <a href="#results" data-zh="实测数据">Measurements</a>
-      <a href="#start" data-zh="三步安装">Get Started</a>
+      <a href="#more" data-zh="更多">More</a>
+      <a href="#start" data-zh="安装">Install</a>
       <a href="#help" data-zh="常见问题">FAQ</a>
     </nav>
     <div class="actions">
@@ -62,6 +65,8 @@
       <ul class="trust" aria-label="Key highlights" data-label-zh="核心特性">
         <li data-zh="EQ 不增加缓冲">EQ adds no buffering</li>
         <li data-zh="三档可选增强">Air · Air+ · Film</li>
+        <li data-zh="自动匹配耳机">Finds your headphones</li>
+        <li data-zh="最高 192 kHz">Up to 192 kHz</li>
         <li data-zh="本地 CPU 处理">Runs on your CPU</li>
         <li data-zh="默认关闭">Off by default</li>
       </ul>
@@ -219,9 +224,48 @@
     </div>
   </section>
 
+  <section class="chapter" id="headphones">
+    <div class="sectionhead">
+      <div><span class="over" data-zh="03 / 你的耳机">03 / YOUR HEADPHONES</span><h2 data-zh="它会自动查找你的耳机。">It looks up your headphones for you.</h2></div>
+      <p data-zh="打开 EQ，Otofex 就拿已连接设备的名字，在存放于本机的近 6,000 条 AutoEq 数据里查找。找到型号，就用上对应的温和修正。每个输出各用各的。">Turn on EQ, and Otofex compares the name of the connected device with about 6,000 AutoEq entries stored on your computer. If it finds the model, it applies a gentle correction for it. Each output gets its own.</p>
+    </div>
+    <div class="eqpanel card requires">
+      <div class="eqIntro">
+        <p class="ask" data-zh="选一个已连接的设备">Choose the device that is connected</p>
+        <div id="devices" class="choices" role="group" aria-label="Connected device" data-label-zh="已连接的设备"></div>
+        <div aria-live="polite" class="found"><span class="over" id="foundLabel"></span><h3 id="foundName"></h3><p id="foundText"></p></div>
+      </div>
+      <div>
+        <div class="levels" id="deviceBands" role="img"></div>
+        <p class="caption" data-zh="这些就是程序自己查到的结果。修正只用一半强度，每个频段不超过 ±2 dB。它是一个起点，没有测量你的耳朵。你自己选的预设或曲线始终优先。">Results of the program’s own lookup. Corrections run at half strength and stay within ±2 dB per band. They are a starting point, not a measurement of your ears. Your own preset or curve always wins.</p>
+      </div>
+    </div>
+  </section>
+
+  <section class="chapter" id="panel">
+    <div class="panelGrid">
+      <figure>
+        <img id="panelShot" src="../docs/panel.png" width="840" height="926" alt="The EQ+A2 badge in the Noctalia bar and the open Otofex panel: the output device at 48 kHz, the Air, Air+ and Film buttons, the EQ and High rates switches and the volume" data-alt-zh="Noctalia 顶栏里的 EQ+A2 标记和展开的 Otofex 面板：48 kHz 的输出设备、Air / Air+ / Film 按钮、EQ 和高采样率开关，以及音量">
+      </figure>
+      <div>
+        <span class="over" data-zh="04 / 顶栏面板">04 / TOP BAR</span>
+        <h2 data-zh="现在开了什么，顶栏一眼看到，点开就能换。">See what is working. Change it in one click.</h2>
+        <p data-zh="用 Noctalia 桌面的话，音量旁边会有一个标记，告诉你声音此刻真正经过了哪些处理，而不只是你打开了什么。点开就能切换模式、EQ 和音量，也看得到输入和输出的采样率。">On a Noctalia desktop, a badge beside the volume tells you what the sound is going through at this moment, not just what you switched on. Click it for the modes, EQ, volume and the rates going in and out.</p>
+        <dl class="badges">
+        <div><dt>EQ+A2</dt><dd data-zh="均衡器和 Air+ 都在工作。">Equalizer and Air+ are both working.</dd></div>
+        <div><dt>EQ</dt><dd data-zh="只有均衡器。Air+ 关着，或者在等待。">Only the equalizer. Air+ is off or waiting.</dd></div>
+        <div><dt>Direct</dt><dd data-zh="直接播放，中间什么都没有，比如蓝牙通话时。">Nothing in between, as in a headset call.</dd></div>
+        <div><dt class="warn">EQ!</dt><dd data-zh="提升过头了，峰值保护刚刚介入。">The boost was too strong. The peak guard stepped in.</dd></div>
+        </dl>
+        <p class="caption" data-zh="安装时加上 --noctalia 就有面板，顶栏标记还需要在配置里加几行。不用 Noctalia 也没关系，浏览器里的控制面板功能一样。">Add --noctalia when you install to get the panel. The badge takes a few lines in your bar configuration. Without Noctalia, the dashboard in your browser has the same controls.</p>
+        <a class="textlink" href="https://github.com/rexllz/otofex/blob/main/docs/controls.md#noctalia-and-niri" data-zh="顶栏、面板和快捷键设置 ↗">Set up the bar, panel and shortcuts ↗</a>
+      </div>
+    </div>
+  </section>
+
   <section class="chapter" id="route">
     <div class="sectionhead">
-      <div><span class="over" data-zh="03 / 播放路径">03 / PLAYBACK</span><h2 data-zh="此刻哪些效果在工作？">Which effects are active?</h2></div>
+      <div><span class="over" data-zh="05 / 播放路径">05 / PLAYBACK</span><h2 data-zh="此刻哪些效果在工作？">Which effects are active?</h2></div>
       <p data-zh="选个场景，点 Air、Air+ 或 Film，再点一次关闭。这里演示桌面版的判断规则，不会读取设备或改变上面的试听。">Pick a scene and select Air, Air+ or Film. Click it again to clear it. This simulation uses the desktop rules and leaves your device and the audio above alone.</p>
     </div>
     <div class="routeGrid requires">
@@ -248,9 +292,25 @@
     </div>
   </section>
 
+  <section class="chapter" id="rates">
+    <div class="sectionhead">
+      <div><span class="over" data-zh="06 / 高采样率">06 / HIGH RATES</span><h2 data-zh="让耳放跑到它支持的最高采样率。">Let your DAC run at its highest rate.</h2></div>
+      <p data-zh="很多 USB 耳放支持 192 kHz，桌面却一直用 48 kHz 播放。打开「优先高采样率」，Otofex 就按有线设备支持的最高一档去请求：192、176.4、96 或 88.2 kHz。">Many USB DACs accept 192 kHz while the desktop keeps playing at 48. Turn on High rates, and Otofex asks for the best rate your wired device offers: 192, 176.4, 96 or 88.2 kHz.</p>
+    </div>
+    <div class="card rates requires">
+      <div class="switches"><label><input type="checkbox" id="rateSwitch" checked><span></span><b data-zh="优先高采样率">High rates</b></label></div>
+      <div class="flow" aria-live="polite">
+        <div><small data-zh="应用送来">From the app</small><b id="rateIn"></b></div><span>→</span>
+        <div><small>Otofex</small><b id="rateChain"></b></div><span>→</span>
+        <div><small data-zh="USB 耳放收到">To the USB DAC</small><b id="rateOut"></b></div>
+      </div>
+      <p class="caption" data-zh="EQ 和 Air+ 也会在高采样率下工作。系统可能拒绝请求，蓝牙保持自己的采样率。单靠提高采样率，补不回录音里没有的细节。">EQ and Air+ run at the higher rate too. The system can decline the request, and Bluetooth keeps its own rate. A higher rate alone does not bring back detail that the recording lacks.</p>
+    </div>
+  </section>
+
   <section class="chapter" id="results">
     <div class="sectionhead">
-      <div><span class="over" data-zh="04 / 效果与局限">04 / MEASUREMENTS</span><h2 data-zh="哪些录音值得试试 Air+？">When is Air+ worth trying?</h2></div>
+      <div><span class="over" data-zh="07 / 效果与局限">07 / MEASUREMENTS</span><h2 data-zh="哪些录音值得试试 Air+？">When is Air+ worth trying?</h2></div>
       <p data-zh="模型只能推测丢失的高频。我们给录音制作不同的压缩和截频版本，再比较处理前后的高频和原声有多接近。">Air+ estimates missing treble. We compressed or filtered recordings, then compared their high frequencies with the originals before and after processing.</p>
     </div>
     <div class="resultgrid">
@@ -283,9 +343,30 @@
     </div>
   </section>
 
+  <section class="chapter" id="more">
+    <span class="over" data-zh="08 / 更多功能">08 / MORE</span>
+    <h2 data-zh="还有这些">And much more</h2>
+    <dl class="more">
+      <div><dt data-zh="用自己的歌盲听">Blind-test your own songs</dt><dd><span data-zh="6 轮盲选或 12 轮 ABX，在浏览器里离线完成，不用安装。">Six blind rounds or a 12-trial ABX test, offline in your browser. Nothing to install.</span> <a data-page="listening-room" href="https://rexllz.github.io/otofex/listening-room.html?lang=en" data-zh="打开试听室 ↗">Open the listening room ↗</a></dd></div>
+      <div><dt data-zh="边听边换音色">Change presets while you listen</dt><dd data-zh="新曲线在 20 毫秒内平滑过渡，播放不中断。">The new curve blends in over 20 ms. Playback does not stop.</dd></div>
+      <div><dt data-zh="峰值保护">Peak guard</dt><dd data-zh="提升过头时，只压低超限的那一瞬间。">Boost too much, and only the moments that go over the limit are turned down.</dd></div>
+      <div><dt data-zh="不打扰通话">Calls stay untouched</dt><dd data-zh="蓝牙通话模式和环绕声直接播放，从不读取麦克风。">Headset call mode and surround outputs play directly. The microphone is never read.</dd></div>
+      <div><dt data-zh="两个应用同时出声">Two players at once</dt><dd data-zh="混在一起的声音容易误判，所以 Air 先等着，EQ 照常工作。">Air waits, because mixed sound is easy to misjudge. EQ carries on.</dd></div>
+      <div><dt data-zh="从音量图标直达">One click from the volume icon</dt><dd data-zh="中键点 Noctalia 的音量图标就能打开面板，Niri 可以绑定快捷键。">A middle click on the Noctalia volume icon opens the controls. Niri can have a key for it.</dd></div>
+      <div><dt data-zh="只在你的电脑上">Stays on your computer</dt><dd data-zh="不需要账号、显卡和网络，控制面板只有本机能访问。">No account, no graphics card, no network. The dashboard answers only to this computer.</dd></div>
+      <div><dt data-zh="随时撤销">Easy to undo</dt><dd data-zh="点 Turn off 恢复直连。在解压的文件夹里运行 ./install.sh --uninstall 就能卸载，设置会保留。">Turn off returns to direct playback. ./install.sh --uninstall in the unpacked folder removes Otofex and keeps your settings.</dd></div>
+      <div><dt data-zh="一键开始">One click to start</dt><dd data-zh="Auto setup 一次打开 EQ、Air+ 和高采样率。">Auto setup turns on EQ, Air+ and high rates together.</dd></div>
+      <div><dt data-zh="先看曲线再应用">See the curve first</dt><dd data-zh="拖动滑块，虚线显示新曲线，旁边就是正在听的那条。">Move a slider, and a dashed line shows the new curve beside the one you hear.</dd></div>
+      <div><dt data-zh="不安装也能试">Try it without installing</dt><dd data-zh="从源码编译后直接在终端运行，按 Ctrl+C 停止。">Run a source build in a terminal. Ctrl+C stops it.</dd></div>
+      <div><dt data-zh="登录时启动">Start at login</dt><dd data-zh="默认关闭，一条命令打开。">Off by default. One command turns it on.</dd></div>
+      <div><dt data-zh="看得到真实数字">The real numbers</dt><dd data-zh="控制面板显示此刻输入和输出的采样率与格式。">The dashboard shows which rate and format go in and come out right now.</dd></div>
+      <div><dt data-zh="多个输出各管各的">Several outputs at once</dt><dd data-zh="一个应用用耳机，另一个用音箱，各自的处理分开显示。">Headphones for one app, speakers for another. Each shows its own state.</dd></div>
+    </dl>
+  </section>
+
   <section class="chapter" id="start">
     <div class="sectionhead">
-      <div><span class="over" data-zh="05 / 三步免费上手">05 / THREE-STEP SETUP</span><h2 data-zh="装好默认关闭，按需开启，随时一键恢复直连。">Starts off. Switch on only what you want.</h2></div>
+      <div><span class="over" data-zh="09 / 三步免费上手">09 / THREE-STEP SETUP</span><h2 data-zh="装好默认关闭，按需开启，随时一键恢复直连。">Starts off. Switch on only what you want.</h2></div>
       <p data-zh="Otofex 原名 Hi-Fi Curve。0.4.3 版支持更多 Linux 系统，并增加了卸载命令。为兼容原有安装，压缩包前缀和命令名保持不变。">Otofex was previously called Hi-Fi Curve. Version 0.4.3 runs on more Linux systems and adds an uninstall command. Existing commands and the hifi-curve archive prefix stay the same for upgrades.</p>
     </div>
     <div class="getGrid">
@@ -339,7 +420,7 @@ cd otofex &amp;&amp;
   </section>
 
   <section class="chapter faq" id="help">
-    <div><span class="over" data-zh="06 / 常见问题">06 / FAQ</span><h2 data-zh="使用前后，可能遇到的问题">Everyday questions</h2>
+    <div><span class="over" data-zh="10 / 常见问题">10 / FAQ</span><h2 data-zh="使用前后，可能遇到的问题">Everyday questions</h2>
     <a class="textlink" href="https://github.com/rexllz/otofex/blob/main/docs/controls.md" data-zh="查看完整操作手册 ↗">Full controls manual ↗</a></div>
     <div>
       <details><summary data-zh="刷网页视频、听高码率流媒体时，开不开 Air+ 有区别吗？">Does Air+ help on high-bitrate streaming or web video?</summary>

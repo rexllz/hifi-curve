@@ -2,7 +2,7 @@
 
 [English](https://rexllz.github.io/otofex/?lang=en) · [中文](https://rexllz.github.io/otofex/?lang=zh)
 
-Build the single-file offline Otofex showcase page on Linux from the repository root. Packaging requires FFmpeg with libmp3lame, AAC and libopus. The built page needs only a browser. The [Rust packager](../examples/guide.rs) embeds the audio, plots, [dashboard screenshot](../docs/control.png), CSS, script, logo and example routing decisions. Opening the source template directly omits the generated sections.
+Build the single-file offline Otofex showcase page on Linux from the repository root. Packaging requires FFmpeg with libmp3lame, AAC and libopus. The built page needs only a browser. The [Rust packager](../examples/guide.rs) embeds the audio, plots, [dashboard](../docs/control.png) and [panel](../docs/panel.png) screenshots, CSS, script, logo, example routing decisions and the headphone matches of four example devices. Opening the source template directly omits the generated sections.
 
 ```sh
 cargo test --release --locked --features neural --example guide
@@ -12,6 +12,8 @@ target/release/examples/guide dist/index.html
 ```
 
 The first five seconds of the [desktop loop](../control/assets/README.md) have the same signal on the left and right. Use them for tone comparisons. Use your own stereo recording for imaging. The packager encodes the local PCM once at MP3 64 kb/s, AAC 96 kb/s and Opus 96 kb/s and decodes each version to 48 kHz, two-channel signed 16-bit PCM. The fourth case uses the desktop 97-tap 10 kHz filter. Different encoder builds can change the exact samples and activity. No network is used by the packager. Each B example uses the installed model through a simulated single wired stereo route with EQ off. The packager removes its 240-frame delay, fades the last 10 ms, matches integrated loudness without boosting, and verifies true peaks below −0.99 dBTP after 16-bit quantization. Equal channels and duplicate renders share storage. The activity percentage counts 2.5 ms hops where Air+ (the Air 2 model) reported active synthesis. The equality label requires sample-for-sample equality before matching. Each chart uses the actual packed samples in 480-sample Hann windows with 50% overlap. It sums power across time and both channels, in 100 Hz bins relative to a shared peak.
+
+The headphone examples run the desktop lookup on four device names, one of them without a match. The High rates switch shows the USB DAC route with Air+.
 
 The route explorer covers 14 example scenes. Its three buttons work like the dashboard. Select Air (Classic), Air+ (Air 2) or Film. Press the selected button again to leave only EQ or return to direct playback. Try a virtual mixer or an unknown source with EQ on. The enhancement waits while EQ continues. With 44.1 kHz music and High rates off, Air skips synthesis and Air+ uses the rate bridge. Choose the game and Film to check the delay reminder. The strong EQ example models a recent guard event. The exclamation mark clears here when EQ is switched off. All these notices come from the desktop presenter. The dedicated [Film comparison](https://rexllz.github.io/otofex/listening-room.html?lang=en&compare=film) changes the player in the listening room. The comparison at the top always uses Air+. Rust computes the badge, clock, processing delay and decision with the desktop policy. The controls on this page have no connection to a real audio session. No application-specific detection is involved.
 

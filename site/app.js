@@ -8,7 +8,7 @@
   const tr = (en, cn) => zh ? cn : en;
   for (const item of all("[data-zh]")) item.dataset.en = item.textContent;
   for (const item of all("[data-label-zh]")) item.dataset.labelEn = item.getAttribute("aria-label");
-  const alt = $("screen").alt;
+  for (const item of all("[data-alt-zh]")) item.dataset.altEn = item.alt;
   let scene = "video", preset = 0, mode = "Air+";
   let audio, gain, current, tail, frame = 0, requestNo = 0, selected = 0;
   const cache = [];
@@ -336,8 +336,11 @@
     $("toneName").textContent = $("preset").textContent = name;
     $("advice").textContent = tr(...presetTips[name]);
     all("#curves button").forEach((b,i) => b.setAttribute("aria-pressed", String(i === preset)));
-    $("bands").setAttribute("aria-label", db.map((v,i) => guide.bands[i] + " Hz " + v + " dB").join(", "));
-    all(".band").forEach((band,i) => {
+    drawBands("bands", db);
+  }
+  function drawBands(id, db) {
+    $(id).setAttribute("aria-label", db.map((v,i) => guide.bands[i] + " Hz " + v + " dB").join(", "));
+    all("#" + id + " .band").forEach((band,i) => {
       const value = db[i], bar = band.querySelector("i");
       band.querySelector("b").textContent = (value > 0 ? "+" : "") + value + " dB";
       bar.style.height = (Math.abs(value) * 12.5) + "%";
@@ -345,7 +348,33 @@
       bar.classList.toggle("down", value < 0);
     });
   }
+  let device = 0;
+  function drawDevice() {
+    const {name, match, weights} = guide.devices[device];
+    all("#devices button").forEach((b,i) => b.setAttribute("aria-pressed", String(i === device)));
+    $("foundLabel").textContent = match ? tr("Found", "找到了") : tr("No match", "没有找到");
+    $("foundName").textContent = match || tr("Default curve", "Default 曲线");
+    $("foundText").textContent = match ?
+      tr("The device calls itself “" + name + "”. That is enough to find the model.", "设备报的名字是“" + name + "”，凭它就能找到型号。") :
+      tr("A DAC does not know which headphones are plugged in. Otofex starts with a mild curve, and you choose the preset.",
+        "耳放不知道插着哪副耳机。Otofex 先用温和的默认曲线，预设由你来选。");
+    drawBands("deviceBands", weights);
+  }
+  function drawRates() {
+    const path = guide.routes.dac["Air+"][$("rateSwitch").checked ? 3 : 1];
+    $("rateIn").textContent = path.input;
+    $("rateChain").textContent = path.chain;
+    $("rateOut").textContent = path.out;
+  }
   function setupExamples() {
+    $("rateSwitch").onchange = drawRates;
+    guide.devices.forEach(({name}, i) => {
+      const b = document.createElement("button");
+      b.type = "button";
+      b.textContent = name;
+      b.onclick = () => { device = i; drawDevice(); };
+      $("devices").append(b);
+    });
     for (const id of ["toggleEQ", "toggleHigh"]) $(id).onchange = drawRoute;
     for (const button of all(".routeModes button")) {
       button.onclick = () => {
@@ -371,12 +400,12 @@
       };
       $("curves").append(b);
     });
-    guide.bands.forEach(hz => {
+    for (const id of ["bands", "deviceBands"]) guide.bands.forEach(hz => {
       const section = document.createElement("div");
       section.className = "band";
       section.innerHTML = '<b></b><div class="shade"><i></i></div><span></span>';
       section.querySelector("span").textContent = (hz >= 1000 ? hz / 1000 + " kHz" : hz + " Hz");
-      $("bands").append(section);
+      $(id).append(section);
     });
   }
   function language() {
@@ -391,13 +420,15 @@
       link.searchParams.set("lang", zh ? "zh" : "en");
       e.href = link.href;
     }
-    $("screen").alt = tr(alt,$("screen").dataset.altZh);
+    for (const e of all("[data-alt-zh]")) e.alt = tr(e.dataset.altEn,e.dataset.altZh);
     if (guide.audio) {
       for (const e of all("#scenes button")) e.textContent = tr(...scenes[e.dataset.scene]);
       audioCaption();
       statusText();
       drawRoute();
       drawCurve();
+      drawDevice();
+      drawRates();
     }
     $("copyNote").textContent = "";
   }

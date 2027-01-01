@@ -21,8 +21,11 @@
 
 Otofex 是一套给 Linux 桌面用的全局均衡器。游戏、音乐和视频都在一个本地面板里调，系统里照常选着你平时用的耳机。
 
-- **一套 EQ，多个应用共用。** 九种预设任选，也可以手动调五个频段。边听边切，预设在 20 毫秒内平滑过渡，EQ 不增加缓冲。Otofex 还会在本地 [AutoEq](data/README.md) 索引里查找你的耳机。
+- **一套 EQ，多个应用共用。** 九种预设任选，也可以手动调五个频段。边听边切，预设在 20 毫秒内平滑过渡，EQ 不增加缓冲。
+- **自动查找你的耳机。** Otofex 拿已连接设备的名字，在存放于本机的近 6,000 条 [AutoEq](data/README.md) 数据里查找，用上这个型号的温和修正。比如 `WH-1000XM5`，凭蓝牙名字就能找到。耳放不知道插着哪副耳机，这时请自己选预设。你自己调的曲线始终优先。
 - **可选的高频增强。** 压缩过的声音听起来发闷时，点选 **Air**、**Air+** 或 **Film**。再点一次就关闭，EQ 保持不变。
+- **让有线耳放跑高采样率。** 打开 **High rates**，Otofex 就按设备支持的最高一档去请求：192、176.4、96 或 88.2 kHz，EQ 和 Air+ 也在这个采样率下工作。系统可能拒绝请求，蓝牙保持自己的采样率，单靠提高采样率也不会多出细节。
+- **顶栏标记和面板。** 用 [Noctalia](#顶栏面板) 时，一眼就能看到声音此刻经过了哪些处理，点一下就能切换。
 - **默认关闭。** 首次安装不启用任何处理，也不开启登录自启。全部在本机 CPU 上运行，不需要账号和显卡，也不使用麦克风。
 
 Otofex 原名 Hi-Fi Curve。已安装的用户可以保留原有设置。命令仍然是 `hifi-curve` 和 `hifi-control`，下载文件也沿用 `hifi-curve` 前缀。
@@ -36,11 +39,24 @@ Otofex 原名 Hi-Fi Curve。已安装的用户可以保留原有设置。命令�
   <a href="docs/controls.md"><img src="docs/control.png" alt="Otofex 控制面板，显示当前输出、Air / Air+ / Film 按钮、EQ 与高采样率开关、折叠的 Demo 区域和五段均衡器" width="680"></a>
 </p>
 
-用 [Noctalia](docs/controls.md#noctalia-and-niri) 的话，顶栏会显示当前生效的处理。点一下就能打开面板，直接切换，也能看到实际输出采样率。
+## 顶栏面板
+
+用 [Noctalia](docs/controls.md#noctalia-and-niri) 的话，音量旁边会显示此刻真正生效的处理，而不只是你打开了什么。点一下就能打开面板，直接切换，也能看到实际输出采样率。
+
+| 标记 | 你听到的是 |
+| --- | --- |
+| `EQ+A2` | 均衡器和 Air+ 都在工作 |
+| `EQ` | 只有均衡器，Air+ 关着或在等待 |
+| `Direct` | 直接播放，比如蓝牙通话时 |
+| 末尾的 `!` | 提升过头，峰值保护刚刚介入 |
+
+安装时加上 `--noctalia` 就有面板，顶栏标记还需要[在配置里加几行](docs/controls.md#read-the-top-bar-at-a-glance)。
 
 <p align="center">
   <a href="docs/controls.md#noctalia-and-niri"><img src="docs/panel.png" alt="Noctalia 顶栏上的 Otofex 标记和展开的面板，输出设备为 48 kHz，已选 Air+，EQ 已开启" width="360"></a>
 </p>
+
+另外：**Auto setup** 一键打开 EQ、Air+ 和高采样率，应用曲线前可以先看[虚线预览](docs/controls.md#session-equalizer)，通话和环绕声不受影响，提升过头时有峰值保护，可以设为[登录时启动](docs/controls.md#start-on-login)，也可以从源码[不安装直接运行](docs/controls.md#foreground-playback)。
 
 ## 快速上手
 
