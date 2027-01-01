@@ -71,6 +71,7 @@ img,svg{display:block;max-width:100%;height:auto}
 .brand .tag{font:.71rem/1 var(--mono);border:0;background:none;padding:0;color:var(--sub);font-weight:500;letter-spacing:0}
 button#menu{display:none}
 nav{gap:clamp(.9rem,1.9vw,1.85rem)}
+nav a{white-space:nowrap}
 nav a,footer a{color:var(--muted);font-size:.9rem;text-decoration:none;transition:color .15s ease}
 nav a:hover,footer a:hover{color:var(--ink)}
 .actions,.endingActions{gap:.72rem;flex-wrap:wrap}
@@ -396,13 +397,21 @@ footer a{font-size:.85rem}
 :lang(zh) p{line-height:1.82}
 :lang(zh) .over{letter-spacing:.06em}
 
+/* Below this width the links do not fit beside the name on one line. */
+@media(max-width:1240px){
+  .barInner{flex-wrap:wrap}
+  .topbar nav{display:none;order:3;flex-wrap:wrap;gap:.35rem 1.15rem;width:100%;padding-top:.65rem;border-top:1px solid var(--line-soft)}
+  .topbar nav a{padding:.34rem 0}
+  .topbar nav.open{display:flex}
+  button#menu{display:block;font-size:.82rem}
+}
+
 @media(max-width:1080px){
   .wrap{width:calc(100% - 56px)}
   .transport button{gap:.28rem;font-size:.78rem}
   .getGrid,.faq{gap:2rem}
   .hero{gap:2rem}
   .level{font-size:.77rem}
-  nav{gap:.95rem}
 }
 
 @media(max-width:900px){
@@ -421,11 +430,6 @@ footer a{font-size:.85rem}
   .research,.ending{flex-direction:column;align-items:flex-start;gap:1.2rem}
   .preview{position:static;max-width:620px}
   .panelGrid figure{order:2;max-width:420px}
-  .barInner{flex-wrap:wrap}
-  .topbar nav{display:none;order:3;flex-wrap:wrap;gap:.35rem 1.15rem;width:100%;padding-top:.65rem;border-top:1px solid var(--line-soft)}
-  .topbar nav a{padding:.34rem 0}
-  .topbar nav.open{display:flex}
-  button#menu{display:block;font-size:.82rem}
   .eqIntro p{min-height:0}
   .level input{width:115px}
   .tune h2{font-size:1.48rem}
@@ -564,6 +568,7 @@ footer a{font-size:.85rem}
       <a href="#route" data-zh="播放路径">Playback</a>
       <a href="#rates" data-zh="高采样率">High rates</a>
       <a href="#results" data-zh="实测数据">Measurements</a>
+      <a href="#models" data-zh="模型">Models</a>
       <a href="#more" data-zh="更多">More</a>
       <a href="#start" data-zh="安装">Install</a>
       <a href="#help" data-zh="常见问题">FAQ</a>
@@ -862,6 +867,34 @@ footer a{font-size:.85rem}
       </div>
       <a class="primary" data-page="listening-room" href="https://rexllz.github.io/otofex/listening-room.html?lang=en&amp;compare=film" data-zh="盲听对比 Air+ 与 Film ↗">Blind-test Air+ vs Film ↗</a>
     </div>
+  </section>
+
+  <section class="chapter" id="models">
+    <div class="sectionhead">
+      <div><h2 data-zh="为补高频从头训练的小模型">Small models, trained from scratch for treble</h2></div>
+      <p data-zh="Air+ 用一个神经网络，Film 再加一个。两个都是专为 Otofex 训练的，只做一件事：估计高频少了多少。">Air+ runs one neural network, and Film adds a second. Both were trained for Otofex and do one job: estimate how much treble is missing.</p>
+    </div>
+    <dl class="more">
+      <div><dt data-zh="每个只有 1.2 MB">1.2 MB each</dt><dd data-zh="每个网络 295,384 个参数，边放音乐边在 CPU 上算。Air 用的是更早的模型，只有 1,768 个参数。">295,384 parameters per network, small enough to run on the CPU while music plays. Air is the older model with 1,768 parameters.</dd></div>
+      <div><dt data-zh="拿受损的声音对照原声训练">Trained on damaged and clean pairs</dt><dd data-zh="202 段 CC0 公有领域录音，共约一小时。每段最多做成 15 种压缩和截频版本，让网络学会原声的高频有多强。">202 public-domain (CC0) recordings, about an hour in all. Each was compressed or cut off in up to 15 ways, and the network learned how strong the original treble was.</dd></div>
+      <div><dt data-zh="只凭声音判断">It judges by the sound alone</dt><dd data-zh="Air+ 看最近约 60 毫秒的声音，估计 8–20 kHz 里 12 个频段的强度，不看歌名，也不看是哪个应用。Film 还会往后多看 85 毫秒，所以有延迟。">Air+ looks at about the last 60 ms and estimates 12 bands between 8 and 20 kHz. Titles and app names play no part. Film also looks 85 ms ahead, which is why it adds a delay.</dd></div>
+      <div><dt data-zh="用剩下的声音来补">Made from what is still there</dt><dd data-zh="网络只决定补多少。补进去的高频由还留着的那部分声音生成，所以丢掉的细节找不回来。">The network only says how much to add. The added treble is built from the part of the sound that survived, so lost details do not come back.</dd></div>
+    </dl>
+    <p class="caption"><a href="https://github.com/rexllz/otofex/blob/main/model/adaptive/README.md" data-zh="模型卡：权重（MIT）、录音清单和训练方法 ↗">Model card: weights (MIT), list of recordings and training ↗</a></p>
+  </section>
+
+  <section class="chapter" id="engine">
+    <div class="sectionhead">
+      <div><h2 data-zh="用 Rust 写，处理时间很宽裕">Written in Rust, with time to spare</h2></div>
+      <p data-zh="48 kHz 下，每 128 个采样必须在 2.67 毫秒内算完，否则会有爆音。EQ 和 Film 一起开，平均只要 0.03 毫秒，最慢的一次 0.21 毫秒。">At 48 kHz, each block of 128 samples has to be ready within 2.67 ms, or you hear a crackle. EQ and Film together take 0.03 ms on average and took 0.21 ms at worst.</p>
+    </div>
+    <dl class="more">
+      <div><dt data-zh="播放时不等任何东西">Nothing to wait for</dt><dd data-zh="播放时，处理声音的代码不申请内存、不加锁、不读文件。有一项自动测试专门统计内存申请。">While it plays, the code that handles the sound requests no memory, takes no locks and opens no files. An automatic test counts memory requests.</dd></div>
+      <div><dt data-zh="原声走自己的路">The original takes its own path</dt><dd data-zh="送进网络的只是一份 48 kHz 的副本。原声保持原来的采样率，最高 192 kHz，最后再混入补出的高频。">Only a copy goes to the network at 48 kHz. The sound itself stays at its full rate, up to 192 kHz, and the added treble is mixed in.</dd></div>
+      <div><dt data-zh="每个输出一个独立进程">One process per output</dt><dd data-zh="处理不在你的应用里运行。一个输出出了问题，其他输出照常工作。">The processing runs outside your apps. If it fails for one output, the others keep theirs.</dd></div>
+      <div><dt data-zh="浏览器里是同一个引擎">The same engine in your browser</dt><dd data-zh="试听室把这套 Rust 代码编译成 WebAssembly 运行，所以在那里听自己的歌，文件也不会离开电脑。">The listening room runs the Rust code as WebAssembly, so your own files stay on your computer there too.</dd></div>
+    </dl>
+    <p class="caption"><span data-zh="在一台 Ryzen 9 9955HX 电脑上测得，六种采样率共 388,539 块，没有一块超时。">Measured on a Ryzen 9 9955HX. None of 388,539 blocks at six sample rates was late.</span> <a href="https://github.com/rexllz/otofex/blob/main/docs/results/adaptive/film-cpu.csv" data-zh="原始数据 ↗">Raw data ↗</a></p>
   </section>
 
   <section class="chapter" id="more">
