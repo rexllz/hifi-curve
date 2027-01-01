@@ -192,7 +192,7 @@ progress::-webkit-progress-value{background:var(--current)}
 .routeModes{display:inline-flex;align-items:center;padding:.22rem;gap:.15rem;background:var(--base);border-radius:2px}
 .routeModes button{font-weight:650;border:1px solid transparent;padding:.42rem .88rem;min-height:2.45rem;border-radius:2px}
 .routeModes button[aria-pressed=true]{background:var(--mint);color:#0b2222}
-.slogan{font-size:1.1rem;color:var(--ink);margin-bottom:1.1rem}
+.what{font-size:1.1rem;color:var(--ink);margin-bottom:1.1rem;text-wrap:balance}
 .trust li:before{content:"";width:7px;height:7px;background:var(--mint)}
 .benefit:last-child{border-bottom:1px solid var(--line-soft)}
 .intro{padding-top:1.2rem}
