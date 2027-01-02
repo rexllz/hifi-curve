@@ -105,6 +105,20 @@ For streams near the last two, EQ alone is usually enough.
 - **Rust, with time to spare.** At 48 kHz, a block of 128 samples has to be ready within 2.67 ms. EQ and Film together take 0.03 ms on average and took 0.21 ms at worst on a Ryzen 9 9955HX ([raw data](docs/results/adaptive/film-cpu.csv)). While it plays, the audio code [requests no memory, takes no locks and opens no files](docs/design.md#audio-thread-constraints).
 - **Separate from your apps.** Each output has its own process. The network sees a 48 kHz copy, and the original keeps its full rate.
 
+### Arch Linux package
+
+To let pacman manage Otofex, build a package:
+
+```sh
+sudo pacman -S --needed git base-devel
+git clone --depth 1 https://github.com/rexllz/otofex.git
+cd otofex/packaging/arch
+makepkg -si
+```
+
+Then run `hifi-control web`. [The recipe](packaging/arch/PKGBUILD) compiles the released version as your user, runs its tests and then asks for your password to install it.
+If you used `./install.sh` before, run `./install.sh --uninstall` first. The package has no Noctalia panel, so use the bundle above if you want that. To remove the package, run `hifi-control off` and `sudo pacman -R otofex`.
+
 <a id="build-and-try"></a>
 
 ## Build from source

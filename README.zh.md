@@ -105,6 +105,19 @@ Film 会延迟所有经过滤镜的声音。如果声音和画面对不上，请
 - **用 Rust 写，处理时间很宽裕。** 48 kHz 下，每 128 个采样要在 2.67 毫秒内算完。在 Ryzen 9 9955HX 上，EQ 和 Film 一起开平均 0.03 毫秒，最慢的一次 0.21 毫秒（[原始数据](docs/results/adaptive/film-cpu.csv)）。播放时，处理声音的代码[不申请内存、不加锁、不读文件](docs/design.md#audio-thread-constraints)。
 - **和你的应用分开运行。** 每个输出一个独立进程。送进网络的是一份 48 kHz 的副本，原声保持原来的采样率。
 
+### Arch Linux 软件包
+
+想让 pacman 管理 Otofex，可以自己打包：
+
+```sh
+sudo pacman -S --needed git base-devel
+git clone --depth 1 https://github.com/rexllz/otofex.git
+cd otofex/packaging/arch
+makepkg -si
+```
+
+装好后运行 `hifi-control web`。[打包配方](packaging/arch/PKGBUILD)会以当前用户编译已发布的版本、跑一遍测试，安装时才要求输入密码。以前用过 `./install.sh` 的话，先运行 `./install.sh --uninstall`。软件包里没有 Noctalia 面板，需要它请用上面的安装包。卸载时运行 `hifi-control off` 和 `sudo pacman -R otofex`。
+
 ## 从源码编译
 
 需要当前稳定版 Rust 工具链、Git、pkg-config、libclang，以及 PipeWire 和 SPA 开发头文件。桌面还需要支持 PipeWire filter-chain、LADSPA 和 WirePlumber 智能滤镜。

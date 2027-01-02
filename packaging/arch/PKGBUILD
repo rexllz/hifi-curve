@@ -1,0 +1,43 @@
+# Maintainer: rexllz <rexllz at users dot noreply dot github dot com>
+pkgname=otofex
+pkgver=0.4.3
+pkgrel=1
+pkgdesc="System-wide equalizer for PipeWire with headphone correction, treble enhancement and up to 192 kHz output"
+arch=('x86_64')
+url="https://github.com/rexllz/otofex"
+license=('MIT')
+depends=('glibc' 'libgcc' 'libpipewire' 'pipewire' 'systemd' 'wireplumber' 'xdg-utils')
+makedepends=('cargo' 'clang')
+# GCC's LTO objects of the C parts cannot be linked into the Rust program.
+# Without '!debug' makepkg also installs otofex-debug, which stays behind when the package is removed.
+options=('!lto' '!debug')
+source=("$pkgname-$pkgver.tar.gz::$url/archive/refs/tags/v$pkgver.tar.gz")
+sha256sums=('e03f8d12f7b42d748fcbf616b70165cc143e7b3cee4d734b4ff29390069bf458')
+
+prepare() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable
+  cargo fetch --locked --target "$(rustc --print host-tuple)"
+}
+
+build() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+  cargo build --frozen --release --workspace --lib --bins --features neural
+}
+
+check() {
+  cd "$pkgname-$pkgver"
+  export RUSTUP_TOOLCHAIN=stable CARGO_TARGET_DIR=target
+  cargo test --frozen --release --workspace --lib --bins --features neural
+}
+
+package() {
+  cd "$pkgname-$pkgver"
+  install -Dm755 target/release/{hifi-control,hifi-curve} -t "$pkgdir/usr/bin/"
+  install -Dm755 target/release/libhifi_curve.so -t "$pkgdir/usr/lib/hifi-curve/"
+  sed "s|%h/.local/bin/|/usr/bin/|" hifi-curve.service |
+    install -Dm644 /dev/stdin "$pkgdir/usr/lib/systemd/user/hifi-curve.service"
+  install -Dm644 LICENSE THIRD_PARTY.txt data/AutoEq-LICENSE.txt -t "$pkgdir/usr/share/licenses/$pkgname/"
+  install -Dm644 README.md SECURITY.md -t "$pkgdir/usr/share/doc/$pkgname/"
+}
